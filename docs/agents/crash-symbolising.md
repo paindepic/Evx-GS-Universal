@@ -22,10 +22,10 @@ name, pending kill). Read that first: it often answers the question without symb
 git -C $env:USERPROFILE\Documents\GitHub\CoreV2 worktree add --detach D:\CoreWork\sym-<commit> <commit>
 cd D:\CoreWork\sym-<commit>
 git submodule update --init
-"C:\Program Files\Microsoft Visual Studio\2022\Community\MSBuild\Current\Bin\MSBuild.exe" Core.sln /p:Configuration=Release /p:Platform=x64 /m /v:minimal /nologo
+"C:\Program Files\Microsoft Visual Studio\2022\Community\MSBuild\Current\Bin\MSBuild.exe" Evx.sln /p:Configuration=Release /p:Platform=x64 /m /v:minimal /nologo
 ```
 
-Check the DLL size matches the release's `Core.dll` (`gh release download build-N -R PongooDev/CoreV2 -p Core.dll -D <scratch>`).
+Check the DLL size matches the release's `Evx.dll` (or its identical compatibility copy `Core.dll`): `gh release download build-N -R paindepic/Evx-GS-Universal -p Evx.dll -D <scratch>`.
 A different size means a different commit or toolchain: the names would be wrong.
 
 ## 3. Name the frames

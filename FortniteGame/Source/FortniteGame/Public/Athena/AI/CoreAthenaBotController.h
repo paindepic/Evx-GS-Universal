@@ -449,6 +449,9 @@ public:
     // Test bot (cheat testbot): never removed as surplus by the manager.
     bool IsTestBot() const { return bTestBot; }
     void SetTestBot(bool bInTestBot) { bTestBot = bInTestBot; }
+    // CustomBots directive pushed by CustomBotsRuntime on each staggered brain tick. BrainState is the
+    // CustomBots::EBrainState value; the flags are plain so this shared header stays independent of Server/CustomBots.
+    void SetCustomBotsDirective(uint8_t InBrainState, const FVector& InFocusLocation, bool bInHasFocus, bool bInTurboBuild, bool bInEndgameTarp);
     void InitializeSkills(int32_t Level);
     // Spawns the warmup pawn at Location and possesses it.
     bool SpawnPawnAt(const FVector& Location, float Yaw, bool bSkydive);
@@ -827,6 +830,10 @@ private:
     // an enemy it hadn't seen shoots it (OddsToBeUsedAgainstUnknownThreat), with a cone roof (OddsToUseRoofBuilding) and a
     // ramp inside towards the threat (OddsToBuildForwardRamp). Threat may be null (the way the bot faces then).
     bool Bunker(float Now, AFortPawn* Threat, bool bUnknownThreat);
+    // CustomBots Lot B: deterministic wall + ramp (max maxRampFloors ramps per burst) when shot with materials.
+    bool CustomBotsTurboBuild(float Now, AFortPawn* Threat);
+    // CustomBots Lot C: low endgame shelter (walls and a roof) in the final circles when low or under fire.
+    bool CustomBotsEndgameTarp(float Now);
     // Starts a build: the origin cell is the bot's, forward the grid axis nearest the way to Towards. Pieces the bot can't
     // afford or whose place isn't clear are left out; false when none is left.
     bool StartBuildingQueue(float Now, const FVector& Towards, const TArray<FCoreAthenaBotBuildDescriptor>& Descriptors, float InitialDelay, float SameDelay, float SameDeviation,
@@ -1014,6 +1021,16 @@ private:
     // DefensiveBuilding's CanBuildNextTimeDelay and the bunker perk's cooldown: no build of that kind before these times.
     float NextDefensiveBuildTime = 0.0f;
     float NextBunkerTime = 0.0f;
+    // CustomBots runtime directive and executor state (SetCustomBotsDirective / CustomBotsTurboBuild / CustomBotsEndgameTarp).
+    uint8_t CustomBrainState = 0;
+    FVector CustomFocusLocation;
+    bool bCustomHasFocus = false;
+    bool bCustomTurboBuild = false;
+    bool bCustomEndgameTarp = false;
+    float NextCustomTurboBuildAt = 0.0f;
+    float LastCustomTurboBuildAt = -100.0f;
+    int32_t CustomRampFloors = 0;
+    float NextCustomTarpAt = 0.0f;
     // UFortAthenaAIBotBuildingComponent: the build under way (BuildQueue), the next piece's index, when the last piece went
     // up (LastBuildTime) and the wait before the next (DelayBeforeNextBuildPiece).
     FCoreAthenaBotBuildingQueue BuildQueue;

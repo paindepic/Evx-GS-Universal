@@ -18,7 +18,7 @@ Depth: `docs/agents/crash-symbolising.md`.
    git -C $env:USERPROFILE\Documents\GitHub\CoreV2 worktree add --detach D:\CoreWork\sym-<commit> <commit>
    git -C D:\CoreWork\sym-<commit> submodule update --init
    cd D:\CoreWork\sym-<commit>
-   "C:\Program Files\Microsoft Visual Studio\2022\Community\MSBuild\Current\Bin\MSBuild.exe" Core.sln /p:Configuration=Release /p:Platform=x64 /m /v:minimal /nologo
+   "C:\Program Files\Microsoft Visual Studio\2022\Community\MSBuild\Current\Bin\MSBuild.exe" Evx.sln /p:Configuration=Release /p:Platform=x64 /m /v:minimal /nologo
    ```
 5. Check `x64\Release\Core.dll`'s size equals the release's `Core.dll`. Different size: wrong commit, stop.
 6. Symbolise (PowerShell; image base + offset, Core.dll's base is 0x180000000):

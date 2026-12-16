@@ -1,5 +1,5 @@
 name: Server asset data
-description: Share FModel exports of server-only assets, so Core can match a build without anyone installing them
+description: Share FModel exports of server-only assets, so Evx can match a build without anyone installing them
 title: "Server asset data: <build> <asset>"
 labels: ["server assets"]
 body:
@@ -7,16 +7,16 @@ body:
     attributes:
       value: |
         PC builds from 1.10 on are missing some assets that only the server uses, such as the Save the World AI director.
-        Core has a stand-in for each one. With the real data from a build's server assets, Core can make that stand-in match Epic's exactly.
+        Evx has a stand-in for each one. With the real data from a build's server assets, Evx can make that stand-in match Epic's exactly.
 
         **Please don't upload pak, utoc, ucas or uasset files here.** Upload FModel's JSON export instead: right-click the asset in FModel and choose **Save Properties (.json)**.
 
-        **Made a pak of a build's server assets?** Contribute it to [Core-ServerAssets](https://github.com/PongooDev/Core-ServerAssets) with its [Server assets pak form](https://github.com/PongooDev/Core-ServerAssets/issues/new?template=server_assets_pak.yml). Its README lists the assets to include. Core-Launcher installs those paks for server hosts. JSON exports are still welcome here: the data helps Core's stand-ins match Epic's for everyone without the pak.
+        **Made a pak of a build's server assets?** Contribute it to [Core-ServerAssets](https://github.com/PongooDev/Core-ServerAssets) with its [Server assets pak form](https://github.com/PongooDev/Core-ServerAssets/issues/new?template=server_assets_pak.yml). Its README lists the assets to include. Core-Launcher installs those paks for server hosts. JSON exports are still welcome here: the data helps Evx's stand-ins match Epic's for everyone without the pak.
   - type: input
     id: build
     attributes:
       label: Fortnite build and changelist
-      description: The exact version. It has to match the PC build Core supports.
+      description: The exact version. It has to match the PC build Evx supports.
       placeholder: "2.2 (CL-3841827)"
     validations:
       required: true
@@ -34,7 +34,7 @@ body:
     id: assets
     attributes:
       label: Assets included
-      description: Any server-only asset is welcome, the more the better. These are the ones Core already knows it needs.
+      description: Any server-only asset is welcome, the more the better. These are the ones Evx already knows it needs.
       options:
         - label: "/Game/AIDirector/AIDirector_Fortnite (AIDirector_Fortnite and its Default__AIDirector_Fortnite_C)"
         - label: "3.0 (CL-3901517): /Game/Athena/Maps/Athena_LocationVolumes and /Game/Athena/Maps/Streaming/Athena_GameplayActors, with each FortPoiVolume's BrushComponent (its transform and BrushBodySetup)"

@@ -29,7 +29,7 @@ The owner's rule: agents review every open PR, make it right and merge it themse
 6. Rework what is wrong or not Epic-accurate. If `gh pr view <n> -R PongooDev/CoreV2 --json maintainerCanModify`
    is true, commit on the PR branch and `git push`. If not, merge first (step 8) and fix on main right after, in this
    session. Commit messages and trailers as AGENTS.md section 7 (Freebuff/Codebuff: `Agent: Freebuff`).
-7. Build the full `Core.sln` (`build_corev2`, or the VS 2022 MSBuild) and boot-test where it touches start-up,
+7. Build the full `Evx.sln` (`build_corev2`, or the VS 2022 MSBuild) and boot-test where it touches start-up,
    finders or shared code (`boot-test-server`, with the regression builds).
 8. Merge: `gh pr merge <n> -R PongooDev/CoreV2 --merge`.
 9. Comment on the PR: what you changed and why (with the evidence), what was verified live and what statically.

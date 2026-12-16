@@ -28,8 +28,8 @@ Rules: AGENTS.md sections 1 and 2 apply in full. Depth: `docs/agents/*.md`.
    trigger (`restore-stripped-function` skill). No polling loops, no hooks on intact engine code, no `Client/` change.
 8. Gate every new member, UFunction (`FindStaticFunction_X`, `IsAvailable()`) and finder (`add-finder` skill).
 9. Build: `build_corev2` with `worktree` (poll its `job_id` until done; one build at a time; it queues), else
-   `"C:\Program Files\Microsoft Visual Studio\2022\Community\MSBuild\Current\Bin\MSBuild.exe" Core.sln /p:Configuration=Release /p:Platform=x64 /m /v:minimal /nologo -t:Server`,
-   then the full `Core.sln` once.
+   `"C:\Program Files\Microsoft Visual Studio\2022\Community\MSBuild\Current\Bin\MSBuild.exe" Evx.sln /p:Configuration=Release /p:Platform=x64 /m /v:minimal /nologo -t:Server`,
+   then the full `Evx.sln` once.
 10. Boot-test the affected build and the regression builds (`boot-test-server` skill), on your own test backend port.
 11. Run the `pre-commit-review` skill. Fix anything it finds.
 12. Stage only your files (`git add <paths>`, never `-A`) and commit. Message: cause, evidence, fix, gating, what was

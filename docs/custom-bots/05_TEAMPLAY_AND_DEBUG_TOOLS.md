@@ -167,13 +167,18 @@ En match (Windows, après compilation) :
 ## 8. Statut d'implémentation
 
 Fourni et branché : fonctions de portée et de regroupement, condition
-d'émote, format de libellé, commande `testbot` (spawn Core immédiat + repli
-natif), mode debug avec libellé live répliqué dans le nom du player state.
+d'émote (`CanEmoteAfterElimination` filtrant l'émote post-élimination),
+format de libellé, commande `testbot` (spawn Core immédiat + repli natif),
+mode debug avec libellé live répliqué dans le nom du player state.
+
+Branché dans le contrôleur : l'état `Regroup` passe avant le loot et appelle
+`StayWithTeam` ; `ReviveTeammate` utilise `ReviveSearchRadius` (50 m par
+defaut) et `IsReviveCandidateInRange` en plus des vérifications de menace et
+de tempête existantes.
 
 Déjà assuré par le contrôleur/manager de base : gestion des escouades
-(`SquadId`, `TeammatesOf`, `PlayerTeammatesOf`), réanimation DBNO, émote
-post-élimination (condition à brancher), commande `spawnbot` (11.00+).
+(`SquadId`, `TeammatesOf`, `PlayerTeammatesOf`), réanimation DBNO.
 
-À faire : le branchement de la condition d'émote et du filtre de réanimation
-dans les exécuteurs du contrôleur ; sur Chapitre 2 natif, `testbot` utilise
-l'inventaire du mutateur Phoebe (pas le loadout forcé AR/pompe/500 matériaux).
+Reste : sur Chapitre 2 natif, `testbot` utilise l'inventaire du mutateur
+Phoebe (pas le loadout forcé AR/pompe/500 matériaux) ; aucune compilation ni
+boot n'a été réalisé ici.

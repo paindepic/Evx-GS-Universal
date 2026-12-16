@@ -7,7 +7,7 @@ mouvement. Code : `CustomBotsNavigation.h/.cpp`, paramètres : section
 
 ## 1. Ce que fait déjà le contrôleur de base
 
-CoreV2 possède déjà, dans `FCoreAthenaBotController` :
+Evx (base CoreV2) possède déjà, dans `FCoreAthenaBotController` :
 
 - `EnterAircraft`, `JumpOffBus`, `FreeFalling` : montée dans l'appareil,
   saut, pilotage en chute libre et sous voile ;
@@ -183,7 +183,8 @@ Fourni : `Normalize`, `HorizontalDistance`, `YawFromTo`, `HorizontalReach`,
 `ShouldHarvestInMotion`, `UnstickDirection`.
 
 Exécuteur : `FCoreAthenaBotController` (déjà en place pour le saut, la chute,
-le toit, la pioche et le déblocage). Le branchement des helpers dans
-`JumpOffBus`/`FreeFalling`/`TryToUnstuck` pour remplacer les valeurs codées en
-dur par celles de `bots_config.json` reste à faire et à tester en match ; il
-n'y a pas de nouvel offset ni de nouvelle trace serveur.
+le toit, la pioche et le déblocage), inchangé pour la navigation. Le
+branchement des helpers dans `JumpOffBus`/`FreeFalling`/`TryToUnstuck` pour
+remplacer les valeurs codées en dur par celles de `bots_config.json` reste à
+faire et à tester en match ; il n'y a pas de nouvel offset ni de nouvelle
+trace serveur. Aucune compilation ni boot n'a été réalisé ici.

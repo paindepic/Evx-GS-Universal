@@ -162,15 +162,16 @@ Critères en match :
 
 ## 8. Statut d'implémentation
 
-Fourni : toutes les fonctions de décision (`ChooseHealItem`,
-`ShouldRotateToStorm`, `ShouldBuildEndgameTarp`, `ChooseVehicleKind`,
-`ChooseUtility`).
+Branché : `ChooseHealItem` (ordre strict et seuils de config quand un soin
+classé est porté ; les consommables non classés gardent le choix natif),
+rotation de tempête forcée par l'état `Storm` (chemin `Storm` /
+`ShouldHeadForSafeZone`), `CustomBotsEndgameTarp` (trois murs + toit via
+`StartBuildingQueue`, cooldown), dégâts de tempête de secours.
 
-Déjà assuré par le contrôleur de base : soins et annulation en combat, boîte
-de soin, rotation de tempête (`Storm`, `ShouldHeadForSafeZone`), dégâts de
-tempête de secours.
+Déjà assuré par le contrôleur de base : annulation des soins en combat, boîte
+de soin.
 
-À brancher dans les exécuteurs : utilisation des véhicules (recherche
-d'acteurs, entrée/sortie de siège), pose des utilitaires et des pièges,
-tunnel bas d'Endgame Tarp. Ces branchements doivent être testés en match sur
-Windows ; aucun n'est actif par défaut tant qu'il n'est pas branché.
+Encore au stade helpers, non branchés : `ChooseVehicleKind` (recherche
+d'acteurs, entrée/sortie de siège), `ChooseUtility` (pose des utilitaires et
+pièges). Aucun n'est actif tant que le branchement n'est pas fait et testé en
+match sur Windows ; aucune compilation ni boot n'a été réalisé ici.

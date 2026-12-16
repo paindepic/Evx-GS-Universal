@@ -359,10 +359,12 @@ void Boot::Initialize()
     // Which build this is, so a reporter's Server_log says whether a fix was in it: the release workflow passes the run
     // number (the release's build-N tag) and the commit (its first seven hex digits) to the compiler. A local build has
     // neither.
-#if defined(CORE_BUILD_NUMBER) && defined(CORE_COMMIT)
-    Log::Info(L"Core V2 starting (build-{}, commit {:07x})", CORE_BUILD_NUMBER, static_cast<uint32_t>(CORE_COMMIT));
+#if defined(EVX_BUILD_NUMBER) && defined(EVX_COMMIT)
+    Log::Info(L"Evx starting (build-{}, commit {:07x})", EVX_BUILD_NUMBER, static_cast<uint32_t>(EVX_COMMIT));
+#elif defined(CORE_BUILD_NUMBER) && defined(CORE_COMMIT)
+    Log::Info(L"Evx starting (build-{}, commit {:07x})", CORE_BUILD_NUMBER, static_cast<uint32_t>(CORE_COMMIT));
 #else
-    Log::Info(L"Core V2 starting (a local build)");
+    Log::Info(L"Evx starting (a local build)");
 #endif
     DisableOpenSslShaExtensions();
 
@@ -930,10 +932,10 @@ static void InstallHooks()
         }
         if (SuspendHeartBeat.IsSuspended())
         {
-            Log::Info(L"Core's start-up on the game thread took {} ms with the hang detector's heartbeat suspended",
+            Log::Info(L"Evx's start-up on the game thread took {} ms with the hang detector's heartbeat suspended",
                 std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - Start).count());
         }
     });
 
-    Log::Info(L"Core V2 startup complete");
+    Log::Info(L"Evx startup complete");
 }

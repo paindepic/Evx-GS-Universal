@@ -19,7 +19,7 @@ is free; a gap hides comments.
 ## Triage
 
 1. Read the whole issue and every comment, and the attached logs: build and CL, mode, Core commit, server log.
-2. Decide which repo owns it: gameserver behaviour (CoreV2), lobby, profile, shop, calendar, matchmaking
+2. Decide which repo owns it: gameserver behaviour (Evx, base et historique CoreV2), lobby, profile, shop, calendar, matchmaking
    (Core-Backend), hosting and installing (Core-Launcher), server-only assets (Core-ServerAssets).
 3. **Reject** (comment why, close as not planned) when:
    - it is the build's own behaviour: the game did it that way in that version (examples: the lobby resetting to
@@ -79,7 +79,7 @@ The owner's rule: agents review every open PR, make it right, and merge it thems
      `git push` (gh set the branch's remote);
    - otherwise merge first (step 6), then fix on main right after, in the same session.
    Keep the author's commits and credit; your fix commits follow the normal message and trailer rules.
-5. Build (full `Core.sln`, VS 2022 MSBuild) and boot-test where it touches start-up, finders or shared code
+5. Build (full `Evx.sln`, VS 2022 MSBuild) and boot-test where it touches start-up, finders or shared code
    (`headless-server-testing.md`; regression boots as in the definition of done).
 6. Merge with the repo's usual method, a merge commit: `gh pr merge <n> -R PongooDev/CoreV2 --merge`.
 7. Comment on the PR: what you changed and why (each Epic-accuracy rework with its evidence), what was verified live

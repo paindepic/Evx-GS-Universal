@@ -126,7 +126,7 @@ body:
       label: Logs
       description: |
         Drag the files in. Bugs with logs get fixed much faster.
-        - Core's server log: `%LOCALAPPDATA%\Core-Launcher\Logs\Core\Server_log_<number>.txt` (the newest one)
+        - Server log (via Core-Launcher): `%LOCALAPPDATA%\Core-Launcher\Logs\Core\Server_log_<number>.txt` (the newest one)
         - The server's game log: `%LOCALAPPDATA%\FortniteGame\Saved_CoreServer\Logs\FortniteGame.log`
         - Your game log: `%LOCALAPPDATA%\FortniteGame\Saved\Logs\FortniteGame.log`
         For a crash, the server log is the important one.

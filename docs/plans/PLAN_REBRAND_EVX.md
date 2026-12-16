@@ -1,8 +1,26 @@
 # Plan — Rebrand ultime Core / CoreV2 → Evx
 
-Document de planification. Aucun renommage n'est effectué par ce plan.
 Objectif : passer de la marque « Core / Core V2 » à une marque unique Evx
 (nom long possible : EvolutionX), sans casse technique ni perte de crédit.
+
+## 0. Statut d'exécution (mis à jour)
+
+- **Nom retenu** : `Evx` (nom long d'affichage : `EvolutionX`), conformément à
+  la recommandation.
+- **Vague 1 — faite** : README réécrit (`Evx-GS-Universal` corrigé, crédit
+  PongooDev/CoreV2 conservé), textes visibles Boot/Backend en Evx, docs et
+  modèles d'issues mis à jour (les liens Core-ServerAssets/Core-Launcher
+  externes restent en crédit).
+- **Vague 2 — faite avec transition** : `Core.sln` → `Evx.sln` ; sorties
+  `Evx.dll`, `EvxClient.dll`, `EvxRedirect.dll` ; workflow CI `EVX_BUILD_NUMBER`
+  / `EVX_COMMIT`, release titrée `Evx Build N` (tag `build-N` conservé).
+  **Copies de compatibilité** `Core.dll`, `CoreClient.dll`, `CoreRedirect.dll`
+  produites par `PostBuildEvent` et jointes à la release pour les launchers
+  existants.
+- **Vague 3 — non retenue** : dossiers/namespaces internes `Core/`, crédits
+  `CoreV2 #...` et identifiants historiques conservés.
+- **Non vérifié ici** : build MSVC et boot headless (environnement Linux sans
+  MSVC/jeu) ; la CI doit confirmer les 6 fichiers et la bannière Evx.
 
 ## 1. Décision de nom proposée
 
@@ -156,13 +174,11 @@ Vague 2 (Evx.sln, Evx*.dll, workflow, macros)  ← coordination launcher obligat
 Vague 3 (dossiers/namespaces internes)         ← optionnel, plus tard
 ```
 
-## 10. Décisions à confirmer avant exécution
+## 10. Décisions prises pour l'exécution
 
-1. Nom unique : **Evx** (recommandé) ou **EvolutionX** (nom long) ?
-2. Garde-t-on une release de transition avec des copies `Core*.dll` pour les
-   launchers non mis à jour, ou bascule-t-on directement sur `Evx*.dll` ?
-3. La vague 3 (renommage interne des dossiers/namespaces) est-elle voulue,
-   ou s'arrête-t-on aux vagues 1 et 2 ?
-
-Tant que ces points ne sont pas validés, seules les tâches de la vague 1
-(marque visible, sans changement de DLL) sont sans risque d'exploitation.
+1. Nom unique : **Evx** ; **EvolutionX** comme nom long d'affichage dans le
+   README.
+2. Release de transition : les binaires `Evx*.dll` sont publiés **avec** des
+   copies `Core*.dll` pour les launchers non mis à jour.
+3. Vague 3 non retenue : les dossiers/namespaces internes et les références
+   historiques `CoreV2 #...` restent tels quels.

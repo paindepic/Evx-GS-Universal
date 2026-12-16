@@ -1,10 +1,61 @@
-# Changelog — CoreV2
+# Changelog — Evx (EvolutionX)
 
 > **Statut de cette entrée** : code et documentation écrits, compilation
 > `Release | x64` (MSBuild VS 2022) et tests de boot sur Windows **pas encore
 > exécutés** (environnement de développement Linux sans MSVC). Ne pas publier
-> la release GitHub avant que `Core.sln` n'ait produit `Core.dll`,
-> `CoreClient.dll` et `CoreRedirect.dll` avec 0 erreur.
+> la release GitHub avant que `Evx.sln` n'ait produit `Evx.dll`,
+> `EvxClient.dll` et `EvxRedirect.dll` (et leurs copies de compatibilité
+> `Core*.dll`) avec 0 erreur. Historique et crédits CoreV2 conservés.
+
+## [Non publié] — Intégration des plans CustomBots et rebrand Evx
+
+### CustomBots — exécuteurs branchés dans le contrôleur
+
+- `CustomBotsRuntime` pousse à chaque tick cérébral une **directive**
+  (`SetCustomBotsDirective`) au contrôleur : état courant, point de focus
+  (centre du prochain cercle, coéquipier à rejoindre, ennemi, coffre, loot,
+  POI), `turboBuild`, `endgameTarp`.
+- **Tempête** : l'état `Storm` force la rotation par le chemin existant
+  `ShouldHeadForSafeZone`/`Storm`.
+- **Regroupement** : l'état `Regroup` passe avant le loot et appelle
+  `StayWithTeam` ; le rayon de réanimation utilise
+  `ReviveSearchRadius` (50 m par défaut) et `IsReviveCandidateInRange`.
+- **Combat / construction** : `CustomBotsTurboBuild` pose un mur (et une rampe
+  derrière, plafonnée à `maxRampFloors` réellement mise en file) dès qu'un bot
+  est touché avec des matériaux, sans attendre le prochain tick cérébral ni le
+  tirage aléatoire natif ; le focus `Hunt` fait avancer un bot armé vers la
+  dernière position connue. `ChooseGoal` respecte l'ordre du cerveau
+  (Regroup/Hunt/Search/Loot/Harvest/TravelToPOI) avant l'ordre de base.
+- **Soins** : `ChooseHealItem` remplace le choix par score quand un soin
+  classé avec des infos consommable valides est porté (Medkit, Bandage, Small
+  Shield, Shield Potion, Chug Jug), avec les seuils de `bots_config.json` ;
+  les consommables non classés (poissons, Slurp) gardent le choix natif.
+- **Endgame Tarp** : `CustomBotsEndgameTarp` construit un abri bas (trois murs
+  et un toit) en fin de partie quand `ShouldBuildEndgameTarp` est vrai, avec
+  cooldown et sortie de la phase de soin.
+- **Émotes** : `CanEmoteAfterElimination` remplace le tirage aléatoire 50 %
+  dans `AddKill` ; si la zone n'est pas sûre, l'émote est annulée au lieu
+  d'être jouée sous menace ou hors cercle.
+- **Limites restantes** : véhicules, utilitaires/pièges, prise de boîte et
+  combo pompe → PM restent au niveau des helpers de décision ; ils ne sont
+  pas branchés faute de chemins d'exécution correspondants dans le
+  contrôleur de base, et rien de tout cela n'a été compilé ni booté ici.
+
+### Rebrand Evx (vagues 1 et 2)
+
+- README réécrit en **Evx (EvolutionX)**, faute `Evx-GS-Universak` corrigée,
+  crédit PongooDev/Core et CoreV2 conservé.
+- Bannière et journal de démarrage : `Evx starting (...)`,
+  `Evx startup complete` ; User-Agent HTTP `Evx` ; macros CI `EVX_BUILD_NUMBER`
+  et `EVX_COMMIT` (repli `CORE_*` dans `Server/Boot.cpp`).
+- `Core.sln` renommé **`Evx.sln`** ; sorties renommées **`Evx.dll`**,
+  **`EvxClient.dll`**, **`EvxRedirect.dll`**.
+- **Copies de compatibilité** `Core.dll`, `CoreClient.dll`, `CoreRedirect.dll`
+  produites par un `PostBuildEvent` dans chaque projet et jointes à la release
+  CI, pour les launchers non mis à jour. Tag de release `build-N` conservé,
+  titre `Evx Build N`.
+- Vague 3 (dossiers/namespaces internes `Core/`, `CoreV2 #...` historiques)
+  non retenue : crédits et identifiants internes conservés.
 
 ## [Non publié] — Couche d'IA de bots modulaire `Server/CustomBots/`
 

@@ -61,6 +61,8 @@ namespace CustomBots
 
         bool bTeammateDown = false;
         bool bSquadSeparated = false;
+        bool bHasRegroupTarget = false;
+        FVector RegroupLocation;
 
         bool bEnemyPresent = false;
         bool bEnemyVisible = false;

@@ -91,7 +91,7 @@ Builds change the parameters of functions Core calls or replaces. Each miss was 
 
 ## SDK diff tools (every new build, and any member change)
 
-Args are always: the CoreV2 worktree, the new SDK folder, the previous SDK folder (folders in `C:\Dumper-7`).
+Args are always: the Evx worktree (local folder often still `CoreV2`), the new SDK folder, the previous SDK folder (folders in `C:\Dumper-7`).
 
 ```
 python -I $env:USERPROFILE\Documents\Core-Docs\Tools\sdk_member_check.py <repo> <new SDK> <old SDK>

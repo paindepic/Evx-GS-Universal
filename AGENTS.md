@@ -1,7 +1,8 @@
-# CoreV2: instructions for coding agents
+# Evx (EvolutionX): instructions for coding agents
 
-CoreV2 is a Fortnite gameserver (`Core.dll`) that runs inside the game's own exe, plus a client DLL
-(`CoreClient.dll`) and an HTTP redirect DLL (`CoreRedirect.dll`). One DLL serves every supported build, from 1.1
+Evx (formerly CoreV2) is a Fortnite gameserver (`Evx.dll`, with a compatibility copy `Core.dll`) that runs inside the
+game's own exe, plus a client DLL (`EvxClient.dll` / `CoreClient.dll` copy) and an HTTP redirect DLL
+(`EvxRedirect.dll` / `CoreRedirect.dll` copy). One DLL serves every supported build, from 1.1
 onwards. This file is for any coding agent working here (Freebuff, Codebuff, Claude Code or another). Read all of
 it before the first change. Open the linked `docs/agents/*.md` files when a task touches their topic.
 
@@ -33,7 +34,7 @@ find `AGENTS.md` don't read `CLAUDE.md`). **This block must stay in sync with CL
 change both in the same session.
 
 <!-- BEGIN CLAUDE.md copy -->
-# CoreV2: doing it the right way
+# Evx (based on CoreV2): doing it the right way
 
 The owner wants this gameserver built the way Epic built Fortnite's server. Shortcuts that work aren't good enough. Every change, by me or an agent, follows these rules.
 
@@ -116,8 +117,9 @@ These protect the owner's machine, builds and live setup. They apply to every ag
 - **Never** print, copy or commit pak AES keys.
 - Run any Python that reads downloaded or untrusted files with `python -I`.
 - Work in git worktrees under `D:\CoreWork`; build only there, never in the main checkout. The owner's launcher
-  loads the DLLs in the main checkout's `x64\Release` (`%USERPROFILE%\Documents\GitHub\CoreV2\x64\Release`), so
-  **after every clean full build, copy `Core.dll`, `CoreClient.dll` and `CoreRedirect.dll` there** (and their
+  loads the DLLs in the main checkout's `x64\Release` (`%USERPROFILE%\Documents\GitHub\CoreV2\x64\Release`, which
+  receives both `Evx*.dll` and the `Core*.dll` compatibility copies), so
+  **after every clean full build, copy `Evx.dll`, `EvxClient.dll`, `EvxRedirect.dll` and their `Core*.dll` copies there** (and their
   `.pdb` files when no `FortniteClient*` process is running), before you finish. Copy only after the build has all
   three outputs and 0 errors.
 - Rebase onto `origin/main` right before you push. Other agents push to this repo too.
@@ -182,9 +184,9 @@ adds its own folder and defines (`UE_SERVER=1;WITH_SERVER_CODE=1` for the server
 | `Engine/Plugins/Runtime/...` | GameplayAbilities, ReplicationGraph |
 | `FortniteGame/Source/FortniteGame/{Public,Private}/<Area>` | Fortnite's game classes: `Athena` (Battle Royale), `Athena/AI` (player bots), `Athena/Mutators`, `Building`, `Creative`, `Items`, `Missions`, `Player`, `Pawns`, `Abilities`, `AI`, `Quests`, `Minigame`, `Online` |
 | `FortniteGame/Plugins/...` | OnlineSubsystem, OnlineSubsystemMcp, McpProfileSys, SidecarSys, Vivox |
-| `Server/` | `Core.dll` target: `Boot.cpp` (start-up, `InstallHooks`) |
-| `Client/` | `CoreClient.dll` target. No changes without the owner's OK |
-| `Redirect/` | `CoreRedirect.dll` target: HTTP redirect to Core-Backend, XMPP |
+| `Server/` | `Evx.dll` target (compatibility copy `Core.dll`): `Boot.cpp` (start-up, `InstallHooks`) |
+| `Client/` | `EvxClient.dll` target (compatibility copy `CoreClient.dll`). No changes without the owner's OK |
+| `Redirect/` | `EvxRedirect.dll` target (compatibility copy `CoreRedirect.dll`): HTTP redirect to Core-Backend, XMPP |
 | `ThirdParty/` | MinHook (git submodule), Memcury |
 | `.github/workflows/build.yml` | CI: builds Release x64 for pull requests and pushes; a push to `main` also publishes a `build-N` release |
 | `tools/githooks/pre-commit` | the pre-commit guardrails (section 2) |
@@ -224,10 +226,10 @@ until a slot frees, so never start builds or servers by hand around them.
 **Build (always the Visual Studio 2022 MSBuild, by full path, Release x64):**
 
 ```
-"C:\Program Files\Microsoft Visual Studio\2022\Community\MSBuild\Current\Bin\MSBuild.exe" Core.sln /p:Configuration=Release /p:Platform=x64 /m /v:minimal /nologo
+"C:\Program Files\Microsoft Visual Studio\2022\Community\MSBuild\Current\Bin\MSBuild.exe" Evx.sln /p:Configuration=Release /p:Platform=x64 /m /v:minimal /nologo
 ```
 
-- While iterating, build only the server: add `-t:Server`. Build the full `Core.sln` once before the final push.
+- While iterating, build only the server: add `-t:Server`. Build the full `Evx.sln` once before the final push.
 - **Never** use `vswhere -latest` or any other MSBuild. The PC also has Visual Studio 18, whose compiler doesn't
   match the precompiled headers and fails every file with C1853.
 - After any failed link, check that `x64\Release\Core.dll`, `CoreClient.dll` and `CoreRedirect.dll` still exist. A
@@ -258,7 +260,7 @@ build's IDB and SDK, and a headless boot of the affected builds (`docs/agents/he
    engine code, no client fix.
 6. Write it so every older build keeps working: gate on the class, member, UFunction or finder existing; old finder
    patterns first, new ones added after (`docs/agents/finders.md`).
-7. Build `-t:Server` while iterating, then the full `Core.sln`.
+7. Build `-t:Server` while iterating, then the full `Evx.sln`.
 8. Boot-test (your own test backend port, installed build; other agents' servers may run at the same time): the build the issue is about, plus the
    regression boots in the definition of done. Read the log lines in section 6.
 9. Run the self-review: the `pre-commit-review` skill, or section 7 and section 8 of this file by hand.
@@ -283,7 +285,7 @@ A change is done only when all of these hold:
 - [ ] Every new member, UFunction, class or finder is gated, so builds without it skip the code instead of hitting
       `Log::Fatal`. Build-specific UFunctions use `FindStaticFunction_X()` (returns null), never
       `StaticFunction_X()` (fatal when missing). Members use `IsAvailable()`.
-- [ ] Full `Core.sln` builds clean with the VS 2022 MSBuild, and the three DLLs exist.
+- [ ] Full `Evx.sln` builds clean with the VS 2022 MSBuild, and the three Evx DLLs exist (plus their `Core*.dll` compatibility copies).
 - [ ] Headless boots: the affected build, plus for shared code one Season 1 build (1.7.2 or 1.8,
       where installed), 1.10, and the previous build. Builds that aren't installed are listed as "not booted".
 - [ ] Each boot log shows: `Server ready`, every `Finder: ... resolved, 0 missing` and `Reflection: ... 0 missing`,
@@ -293,8 +295,9 @@ A change is done only when all of these hold:
 - [ ] Every new finder's own boot line was read and shows the address or slot it found.
 - [ ] The report and commit message say what was verified live (which boots, which lines) and what only statically.
 - [ ] Rebased on `origin/main`, pushed, issue commented, worktree removed, no process of yours still running.
-- [ ] The three DLLs from the full build are copied to `%USERPROFILE%\Documents\GitHub\CoreV2\x64\Release` (and the
-      PDBs when no `FortniteClient*` was running), so the owner's launcher has the latest build.
+- [ ] The three Evx DLLs (and their `Core*.dll` compatibility copies) from the full build are copied to
+      `%USERPROFILE%\Documents\GitHub\CoreV2\x64\Release` (and the PDBs when no `FortniteClient*` was running), so the
+      owner's launcher has the latest build.
 
 ## 7. Commits, issues and hand-off
 

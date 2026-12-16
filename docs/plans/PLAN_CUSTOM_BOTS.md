@@ -4,6 +4,25 @@ Document de planification. Aucun code C++ n'est modifié par ce plan.
 Référence technique : `docs/custom-bots/01_BRAIN_AND_STATES.md` à
 `05_TEAMPLAY_AND_DEBUG_TOOLS.md`.
 
+## 0. Statut d'intégration (mis à jour)
+
+- **Branché dans le contrôleur** : directive runtime (`SetCustomBotsDirective`),
+  rotation tempête, regroupement (`StayWithTeam`), focus Hunt, priorité de
+  choix d'objectif, soins (`ChooseHealItem`), turbo-build déterministe
+  (`CustomBotsTurboBuild`, plafond de rampes), Endgame Tarp
+  (`CustomBotsEndgameTarp`), filtre de réanimation (rayon configuré) et
+  condition d'émote (`CanEmoteAfterElimination`).
+- **Déjà couvert par le contrôleur de base** : saut/chute du bus, atterrissage
+  toit, sprint-jump/look-around/déblocage (helpers de navigation fournis,
+  non rebranchés sur les valeurs de config), combat/ciblage natif, dégâts de
+  tempête.
+- **Encore au stade décision/helpers, non branché** : véhicules, utilitaires
+  et pièges, prise de boîte/édition, combo pompe → PM (pas de chemin
+  d'exécution correspondant dans le contrôleur de base sans ingénierie
+  supplémentaire).
+- **Non vérifié ici** : compilation MSVC `Release | x64` et boots headless
+  (environnement Linux sans MSVC/jeu). Voir `CHANGELOG.md`.
+
 ## 1. État actuel (point de départ)
 
 Déjà en place dans `Server/CustomBots/` (commits `17cd38d3`, `7aa695f4`) :
@@ -22,15 +41,14 @@ Déjà en place dans `Server/CustomBots/` (commits `17cd38d3`, `7aa695f4`) :
   `[HEAL] Bot_1` via le nom répliqué du player state ;
 - 5 documents dans `docs/custom-bots/`.
 
-Limites actuelles :
+Limites au point de départ (avant l'intégration ci-dessus) :
 
-- le cerveau est une **couche conseillère** : les décisions ne sont pas
-  encore exécutées par les fonctions du contrôleur de base (déplacement,
-  combat, construction, véhicules, objets) ;
+- le cerveau était une **couche conseillère** : les décisions n'étaient pas
+  exécutées par les fonctions du contrôleur de base ;
 - aucun build MSVC `Release | x64` ni boot headless n'a encore été validé ;
 - sur Chapitre 2 natif (Phoebe), `testbot` utilise l'inventaire du mutateur
   natif, pas le loadout forcé AR/pompe/500 matériaux ;
-- les filtres de réanimation et la condition d'émote ne sont pas branchés
+- les filtres de réanimation et la condition d'émote n'étaient pas branchés
   dans les exécuteurs.
 
 ## 2. Objectif final
@@ -74,7 +92,7 @@ exécuteurs.
 
 | Tâche | Détail | Critère de sortie |
 | --- | --- | --- |
-| 0.1 Compilation | `Core.sln` Release x64 avec MSBuild 2022 (chemin complet), corriger les erreurs de compilation éventuelles du module et des ancrages | 0 erreur, 3 DLL générées |
+| 0.1 Compilation | `Evx.sln` Release x64 avec MSBuild 2022 (chemin complet), corriger les erreurs de compilation éventuelles du module et des ancrages | 0 erreur, 3 DLL Evx (+ copies) générées |
 | 0.2 Boot headless 10.40 | Boot serveur de test (port backend de test, jamais 5595), match Battle Royale | `Server ready`, lignes `CustomBots: match init`, aucune ligne `[Fatal]`, aucun nouveau `not found` |
 | 0.3 Boot Chapitre 2 | Même vérification sur un build 12.x avec le backport ou Phoebe | Même résultat, aucune erreur |
 | 0.4 Baseline CPU | Match de test avec `bots.count` à 99 ou valeur max supportée ; relever `CustomBots: match ended (... avg ..., max ..., deferred ...)` | `max` du cerveau < 15 ms ; aucun dépassement bloquant |
@@ -152,7 +170,7 @@ Matrice minimale avant chaque push :
 
 | Vérification | Commande / moyen | Attendu |
 | --- | --- | --- |
-| Compilation complète | MSBuild 2022 `Core.sln` Release x64 | 3 DLL, 0 erreur |
+| Compilation complète | MSBuild 2022 `Evx.sln` Release x64 | 3 DLL Evx (+ copies), 0 erreur |
 | Boot 10.40 | Serveur headless de test, port backend de test | `Server ready`, `CustomBots: match init`, 0 `[Fatal]` |
 | Boot Chapitre 2 | Même méthode sur un build 12.x | Même résultat |
 | Boots de régression | Builds 1.x/anciens touchés par le code partagé | Aucune nouvelle erreur `not found`/`[Fatal]` |
@@ -211,9 +229,9 @@ avancer en parallèle s'ils ne touchent pas les mêmes fichiers du contrôleur.
 
 ## 7. Definition of done
 
-- [ ] Compilation `Core.sln` Release x64 propre (3 DLL, 0 erreur).
+- [ ] Compilation `Evx.sln` Release x64 propre (3 DLL Evx + copies, 0 erreur).
 - [ ] Boots headless 10.40 + Chapitre 2 + régressions ciblées : `Server ready`, `CustomBots: match init`, aucune nouvelle erreur.
-- [ ] Les lots A à D exécutent leurs décisions en jeu ; chaque test d'acceptation observé.
+- [ ] Les lots A à D exécutent leurs décisions en jeu ; chaque test d'acceptation observé (lots B/C/D branchés en statique ; véhicules, utilitaires, boîte et combo restent à brancher ; aucun boot effectué).
 - [ ] `testbot` conforme (loadout complet ou limite Ch2 documentée).
 - [ ] `bots_config.json` pilote nombre, difficulté, debug ; bornes respectées.
 - [ ] 99 bots : budget cerveau < 15 ms/frame, ≤ 4 spawns/tick.

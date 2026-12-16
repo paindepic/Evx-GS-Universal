@@ -201,10 +201,12 @@ Critères en match :
 
 Fourni et branché : cône, `LineTrace` strict sur les ennemis éligibles,
 mémoire de cible 5 s, mémoire de dégâts (ancrage 3), bruit dans le rayon 80 m,
-déclencheur Turbo-Build, plafond de rampe, règles de combo et de Box-Take.
+déclencheur Turbo-Build (`CustomBotsTurboBuild` pose mur + rampe via la file
+`StartBuildingQueue` existante, plafond `maxRampFloors` par salve), focus Hunt
+vers la dernière position connue, règles de combo et de Box-Take.
 
-À brancher dans le contrôleur de base : spam de murs/plafond réel,
-édition fenêtre/triangle/reset, prise de mur, combo pompe → PM (changement
-d'arme et strafe/crouch), compteur `RampFloors` sur les rampes construites, et
-émission de `NoteAudioNoise` pour les tirs tiers. Aucune de ces décisions ne
-modifie le comportement actuel tant que le branchement n'est pas fait.
+Encore au stade helpers, non branchés dans le contrôleur de base : édition
+fenêtre/triangle/reset, prise de mur, combo pompe → PM (changement d'arme et
+strafe/crouch), compteur `RampFloors` synchronisé avec le runtime, et émission
+de `NoteAudioNoise` pour les tirs tiers (seuls les dégâts et le bruit de
+l'attaquant sont notés). Aucune compilation ni boot n'a été réalisé ici.

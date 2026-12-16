@@ -96,7 +96,7 @@ static FResponse Exchange(const wchar_t* Verb, const FString& Path, const FStrin
 
     if (!Session)
     {
-        Session = WinHttpOpen(L"Core V2", WINHTTP_ACCESS_TYPE_NO_PROXY, WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0);
+        Session = WinHttpOpen(L"Evx", WINHTTP_ACCESS_TYPE_NO_PROXY, WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0);
         if (Session)
         {
             WinHttpSetTimeouts(Session, 5000, 5000, 10000, 10000);

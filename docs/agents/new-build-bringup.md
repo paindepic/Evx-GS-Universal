@@ -24,7 +24,7 @@ for X must keep 1.1 onwards working.
 | Repo | Change |
 | --- | --- |
 | Core-Launcher | `src/Core.Launcher.Hosting/Builds/KnownBuilds.cs`: a `FortniteXY = <CL>` const with a factual one-line summary (UE version, season, release date, patch-notes link); a `Builds` entry `BuildSupport.InProgress` with `BattleRoyale: true` (and `Creative: true` from 7.00); the previous build becomes `BuildSupport.Full`. Tests: move the "unsupported" example to a build Core doesn't know and update the range strings (`BuildSupportTests`). README status table. Then build, run the tests, commit, push and tag the next `v1.0.x` (see Core-Launcher's AGENTS.md) |
-| CoreV2 | README status table (range row and the per-build `<details>` row); `.github/ISSUE_TEMPLATE/bug_report.yml` build dropdown |
+| Evx (base CoreV2) | README status table (range row and the per-build `<details>` row); `.github/ISSUE_TEMPLATE/bug_report.yml` build dropdown |
 | Core-Backend | README status table; `.github/ISSUE_TEMPLATE/bug_report.yml` build dropdown; `src/builds/detect.js` `buildVersions` (and `buildReleases` where dated) as part of its game data step |
 
 ## 3. Gameserver bring-up (this repo)

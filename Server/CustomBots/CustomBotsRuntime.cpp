@@ -9,6 +9,7 @@
 #include "CustomBots/CustomBotsBrain.h"
 #include "CustomBots/CustomBotsCombat.h"
 #include "CustomBots/CustomBotsConfig.h"
+#include "CustomBots/CustomBotsSurvival.h"
 #include "CustomBots/CustomBotsTeam.h"
 #include "Engine/World.h"
 #include "HAL/PlatformTime.h"
@@ -238,23 +239,47 @@ namespace
             Snapshot.POILocation = Spot->Location;
         }
 
-        // Squad: downed teammate or a split squad.
+        // Squad: downed teammate or a split squad, and the nearest squadmate's location for the Regroup directive.
+        float BestRegroupSq = 1e18f;
+        bool bBestRegroupDown = false;
+        const auto ConsiderSquadMate = [&](const FVector& MateLocation, bool bMateDown)
+        {
+            const float DX = MateLocation.X - Location.X;
+            const float DY = MateLocation.Y - Location.Y;
+            const float DZ = MateLocation.Z - Location.Z;
+            const float DistSq = DX * DX + DY * DY + DZ * DZ;
+            const bool bBetter = (bMateDown && !bBestRegroupDown) || (bMateDown == bBestRegroupDown && DistSq < BestRegroupSq);
+            if (bBetter)
+            {
+                bBestRegroupDown = bMateDown;
+                BestRegroupSq = DistSq;
+                Snapshot.bHasRegroupTarget = true;
+                Snapshot.RegroupLocation = MateLocation;
+            }
+        };
         for (FCoreAthenaBotController* Teammate : Manager.TeammatesOf(&Bot))
         {
             if (!Teammate || Teammate == &Bot)
             {
                 continue;
             }
-            if (Teammate->IsDBNO() && Teammate->GetPawn())
+            const AFortPlayerPawnAthena* const MatePawn = Teammate->GetPawn();
+            if (!MatePawn)
+            {
+                continue;
+            }
+            if (Teammate->IsDBNO())
             {
                 Snapshot.bTeammateDown = true;
             }
-            if (const AFortPlayerPawnAthena* const MatePawn = Teammate->GetPawn())
+            const FVector MateLocation = LocationOf(MatePawn);
+            if (Teammate->IsDBNO() || Dist3D(Location, MateLocation) > Config.RegroupRadius)
             {
-                if (Dist3D(Location, LocationOf(MatePawn)) > Config.RegroupRadius)
-                {
-                    Snapshot.bSquadSeparated = true;
-                }
+                ConsiderSquadMate(MateLocation, Teammate->IsDBNO());
+            }
+            if (Dist3D(Location, MateLocation) > Config.RegroupRadius)
+            {
+                Snapshot.bSquadSeparated = true;
             }
         }
         for (AFortPlayerPawnAthena* PlayerMate : Manager.PlayerTeammatesOf(&Bot))
@@ -267,7 +292,12 @@ namespace
             {
                 Snapshot.bTeammateDown = true;
             }
-            if (Dist3D(Location, LocationOf(PlayerMate)) > Config.RegroupRadius)
+            const FVector MateLocation = LocationOf(PlayerMate);
+            if (PlayerMate->bIsDBNO || Dist3D(Location, MateLocation) > Config.RegroupRadius)
+            {
+                ConsiderSquadMate(MateLocation, PlayerMate->bIsDBNO);
+            }
+            if (Dist3D(Location, MateLocation) > Config.RegroupRadius)
             {
                 Snapshot.bSquadSeparated = true;
             }
@@ -300,6 +330,66 @@ namespace
                 Bot.SetDebugDisplayName(Runtime.DebugLabel);
             }
         }
+        // Executor directive (Phase 1): the base controller runs these decisions through its own
+        // movement, combat, building and healing functions (no new hook, no direct pawn calls here).
+        FVector FocusLocation;
+        bool bHasFocus = false;
+        switch (Next)
+        {
+        case CustomBots::EBrainState::Storm:
+            if (bHasNextZone)
+            {
+                FocusLocation = NextCenter;
+                bHasFocus = true;
+            }
+            break;
+        case CustomBots::EBrainState::Regroup:
+            if (Snapshot.bHasRegroupTarget)
+            {
+                FocusLocation = Snapshot.RegroupLocation;
+                bHasFocus = true;
+            }
+            break;
+        case CustomBots::EBrainState::Hunt:
+            if (Snapshot.bEnemyPresent)
+            {
+                FocusLocation = Snapshot.EnemyLocation;
+                bHasFocus = true;
+            }
+            break;
+        case CustomBots::EBrainState::Search:
+            if (Snapshot.bContainerNearby)
+            {
+                FocusLocation = Snapshot.ContainerLocation;
+                bHasFocus = true;
+            }
+            break;
+        case CustomBots::EBrainState::Loot:
+            if (Snapshot.bLootNearby)
+            {
+                FocusLocation = Snapshot.LootLocation;
+                bHasFocus = true;
+            }
+            break;
+        case CustomBots::EBrainState::TravelToPOI:
+            if (Snapshot.bHasPOI)
+            {
+                FocusLocation = Snapshot.POILocation;
+                bHasFocus = true;
+            }
+            break;
+        default:
+            break;
+        }
+        AFortGameModeAthena* const GameMode = Manager.GetGameMode();
+        const bool bBeingShot = Runtime.Combat.LastDamagedAt >= 0.0f && Now - Runtime.Combat.LastDamagedAt <= Config.TurboBuildWindow;
+        const bool bNeedsRotation = Snapshot.bInStorm || Snapshot.bOutsideNextZone || Snapshot.bStormUrgent;
+        const int32_t StormPhase = GameMode ? static_cast<int32_t>(GameMode->SafeZonePhase) : 0;
+        const bool bTurboBuild = CustomBots::ShouldTurboBuild(Runtime.Combat, Now, Config.TurboBuildWindow, Config.TurboBuildCooldown,
+            Snapshot.Materials, Config.bTurboBuildDefensive);
+        const bool bEndgameTarp = CustomBots::ShouldBuildEndgameTarp(StormPhase, Snapshot.Health, bBeingShot, bNeedsRotation,
+            Config.bEndgameTarp, Config.EndgameTarpMinPhase);
+        Bot.SetCustomBotsDirective(static_cast<uint8_t>(Next), FocusLocation, bHasFocus, bTurboBuild, bEndgameTarp);
         Runtime.Brain.LastThinkAt = Now;
     }
 }

@@ -1,18 +1,20 @@
-# 01 — Cerveau, états et cadence CPU
+# 01 — Cerveau, états et cadence CPU (Evx / CustomBots)
 
-Ce document analyse d'abord comment `Server/` (Core.dll) s'appuie sur le tick,
-les événements `ProcessEvent`, le cycle de match et la réflexion UE4 de CoreV2.
+Ce document analyse d'abord comment `Server/` (`Evx.dll`, copie de compatibilité
+`Core.dll`) s'appuie sur le tick, les événements `ProcessEvent`, le cycle de
+match et la réflexion UE4 d'Evx (base CoreV2).
 Il décrit ensuite le module isolé `Server/CustomBots/` : ses 4 ancrages, sa
 machine à 9 états, le mix de difficulté par partie et la structure complète de
-`bots_config.json`. Cible : CoreV2 10.40 → Chapitre 2 12.41, via la réflexion
+`bots_config.json`. Cible : Evx 10.40 → Chapitre 2 12.41, via la réflexion
 dynamique native (aucun offset spécifique à une seule version).
 
-Le module vit dans `Server/CustomBots/` et compile uniquement dans `Core.dll`
+Le module vit dans `Server/CustomBots/` et compile uniquement dans `Evx.dll`
 (projet `Server/Server.vcxproj`, `WITH_SERVER_CODE=1`). Il n'est pas compilé
-dans `CoreClient.dll` ni dans `CoreRedirect.dll` : chaque référence dans les
-fichiers partagés est entourée de `#if WITH_SERVER_CODE`.
+dans `EvxClient.dll` (`CoreClient.dll`) ni dans `EvxRedirect.dll`
+(`CoreRedirect.dll`) : chaque référence dans les fichiers partagés est entourée
+de `#if WITH_SERVER_CODE`.
 
-## 0. Analyse brève : `Server/` et le cycle de vie CoreV2
+## 0. Analyse brève : `Server/` et le cycle de vie Evx
 
 ### 0.1 Démarrage, `Tick` et cadence serveur
 
@@ -26,7 +28,7 @@ fichiers partagés est entourée de `#if WITH_SERVER_CODE`.
   monde. `Boot.cpp` y fixe la cadence serveur avec
   `UGameEngine::SetServerTickRate()` (30 Hz) et résout les finders et classes
   dynamiques (`Finder::Resolve...`).
-- Un `Tick` de jeu CoreV2 vient du tick du monde Unreal ou de la fonction de
+- Un `Tick` de jeu Evx vient du tick du monde Unreal ou de la fonction de
   tick d'un acteur/manager. Le manager de bots enregistre sa propre
   `FCoreAthenaBotManagerTickFunction` (`TG_PrePhysics`, chaque frame, activée
   sur serveur dédié) ; si l'enregistrement `FTickFunction` n'existe pas sur le
@@ -38,7 +40,7 @@ fichiers partagés est entourée de `#if WITH_SERVER_CODE`.
 
 ### 0.2 `ProcessEvent` et appels de fonctions réfléchies
 
-- CoreV2 ne hooke pas globalement `UObject::ProcessEvent` (code moteur intact).
+- Evx ne hooke pas globalement `UObject::ProcessEvent` (code moteur intact).
   `Core/Public/Finder.h` et `Core/Private/Resolve.cpp` résolvent son index de
   vtable (`Finder::ResolveProcessEvent()`, `Natives::ProcessEventIndex`) pour
   que le moteur et les appels de fonctions Blueprint/UFunctions passent par
@@ -54,7 +56,7 @@ fichiers partagés est entourée de `#if WITH_SERVER_CODE`.
   global). `Server/CustomBots/` n'ajoute aucun hook `ProcessEvent`.
 - Conséquence pour l'ancre 3 « ProcessEvent (tirs / dégâts) » : les tirs et
   dégâts déclenchés par le Gameplay Ability System sont captés par les deux
-  notifications natives déjà présentes dans CoreV2 — `ApplyBotDamage` dans le
+  notifications natives déjà présentes dans Evx — `ApplyBotDamage` dans le
   manager et la baisse de vie/bouclier lue dans le tick du contrôleur — puis
   transmis à `CustomBots::OnBotDamaged`. Le flux de dégâts n'est pas modifié.
 
@@ -81,7 +83,7 @@ fichiers partagés est entourée de `#if WITH_SERVER_CODE`.
   bots natifs Epic (Chapitre 2) gardent leur propre mutateur Phoebe : la
   couche `CustomBots` ne remplace pas le cycle de match, elle s'y branche.
 
-### 0.4 Réflexion UE4 dans CoreV2
+### 0.4 Réflexion UE4 dans Evx
 
 - `Core/Public/Reflection.h` expose `Reflection::FTypeInfo` (classe ou
   `UScriptStruct`, nom natif et paquet, anciens noms acceptés) et
@@ -146,7 +148,7 @@ Règles appliquées :
   `Has...`/`GetMember_...` sont utilisés. Les classes absentes d'une version
   sont traitées comme nulles sans faire échouer le match.
 
-## 2. Les 4 ancrages CoreV2
+## 2. Les 4 ancrages Evx
 
 | # | Ancre | Fonction hôte | Appel ajouté |
 | --- | --- | --- | --- |
@@ -174,7 +176,7 @@ Chaque bot mémorise `NextThinkAt` et n'est recalculé que lorsque
 
 Le jeu déclenche les tirs et l'application des dégâts via le Gameplay Ability
 System, lui-même atteint par `UObject::ProcessEvent`. Conformément à
-`AGENTS.md`, `ProcessEvent` (code moteur intact) n'est **pas** hooké. CoreV2
+`AGENTS.md`, `ProcessEvent` (code moteur intact) n'est **pas** hooké. Evx
 expose déjà deux notifications fiables de ces événements :
 
 1. `FCoreAthenaBotManager::ApplyBotDamage` : dégâts appliqués par Core aux
@@ -516,7 +518,7 @@ CustomBots: WANDER -> LOOT ([LOOT] BotName)
 
 Critères d'acceptation :
 
-- [ ] `Core.sln` Release | x64 compile sur Windows (MSVC v143, MSBuild 2022) et produit les trois DLL.
+- [ ] `Evx.sln` Release | x64 compile sur Windows (MSVC v143, MSBuild 2022) et produit les trois DLL Evx (et leurs copies `Core*.dll`).
 - [ ] Au boot d'un match avec bots : la ligne `CustomBots: match init` apparaît, aucune erreur.
 - [ ] Avec 99 bots : aucun frame au-dessus du budget de 15 ms pour le cerveau, reports comptés ; jamais plus de 4 spawns par tick.
 - [ ] Mix 40/40/20 : les indices 0-3, 4-7, 8-9 de chaque tranche de 10 reçoivent les niveaux 4, 7, 9.
@@ -542,12 +544,21 @@ Implémenté et branché dans cette modification :
   `[HEAL] Bot_1` au-dessus de la tête via le nom répliqué du player state, et
   journal des transitions.
 
+Intégration des exécuteurs (mise à jour) :
+
+- `CustomBotsRuntime` pousse à chaque tick cérébral une directive au
+  contrôleur (`SetCustomBotsDirective`) : état, point de focus, soin,
+  turbo-build, endgame tarp, matériaux ;
+- le contrôleur applique Storm (rotation), Regroup (`StayWithTeam`), Hunt
+  (avancée vers la dernière position connue), la priorité d'objectif du
+  cerveau, `ChooseHealItem`, `CustomBotsTurboBuild`, `CustomBotsEndgameTarp`,
+  le filtre de réanimation et la condition d'émote.
+
 Limites connues et travail restant :
 
-- Le cerveau est une **couche conseillère** : les exécuteurs du contrôleur de
-  base (déplacement, combat, véhicules, objets) restent à brancher sur les
-  helpers pour appliquer chaque décision (voir doc 02 à 04). Le bot de test
-  utilise le contrôleur Core existant pour bouger/combattre.
+- Véhicules, utilitaires/pièges, prise de boîte et combo pompe → PM restent
+  au niveau des helpers de décision : pas de chemin d'exécution correspondant
+  dans le contrôleur de base, donc pas branchés (voir doc 03 et 04).
 - Sur les builds à bots natifs Epic (Chapitre 2), `testbot` délègue au
   mutateur Phoebe : le bot est bien créé devant le joueur mais avec
   l'inventaire natif, pas le loadout forcé AR/pompe/500 matériaux.

@@ -1,7 +1,11 @@
 #include "pch.h"
 #if WITH_SERVER_CODE
 #include "CustomBots/CustomBotsBrain.h"
+#include "CustomBots/CustomBotsCombat.h"
+#include "CustomBots/CustomBotsConfig.h"
 #include "CustomBots/CustomBotsRuntime.h"
+#include "CustomBots/CustomBotsSurvival.h"
+#include "CustomBots/CustomBotsTeam.h"
 #endif
 #include "Athena/AI/CoreAthenaBotController.h"
 #include "AIController.h"
@@ -748,6 +752,39 @@ static FString NameOf(const UObject* Object)
 {
     return Object ? Object->GetName() : FString(L"none");
 }
+
+// CustomBots Lot C: the five healing item kinds in CustomBots::EHealItem order (0 = not one of them).
+#if WITH_SERVER_CODE
+static int32_t CustomHealKindOf(const UFortItemDefinition* Definition)
+{
+    if (!Definition)
+    {
+        return 0;
+    }
+    const FString Name = Definition->GetName();
+    if (Name.Contains(L"Chug", ESearchCase::IgnoreCase) || Name.Contains(L"SuperMedkit", ESearchCase::IgnoreCase))
+    {
+        return 5;
+    }
+    if (Name.Contains(L"Bandage", ESearchCase::IgnoreCase))
+    {
+        return 1;
+    }
+    if (Name.Contains(L"Medkit", ESearchCase::IgnoreCase))
+    {
+        return 2;
+    }
+    if (Name.Contains(L"SmallShield", ESearchCase::IgnoreCase))
+    {
+        return 3;
+    }
+    if (Name.Contains(L"ShieldPotion", ESearchCase::IgnoreCase))
+    {
+        return 4;
+    }
+    return 0;
+}
+#endif
 
 FBotUpdateStep::~FBotUpdateStep()
 {
@@ -2274,6 +2311,27 @@ FCoreAthenaBotController::FCoreAthenaBotController(FCoreAthenaBotManager* InMana
 {
 }
 
+void FCoreAthenaBotController::SetCustomBotsDirective(uint8_t InBrainState, const FVector& InFocusLocation, bool bInHasFocus, bool bInTurboBuild,
+    bool bInEndgameTarp)
+{
+#if WITH_SERVER_CODE
+    if (!CustomBots::IsEnabled())
+    {
+        CustomBrainState = 0;
+        CustomFocusLocation = FVector();
+        bCustomHasFocus = false;
+        bCustomTurboBuild = false;
+        bCustomEndgameTarp = false;
+        return;
+    }
+    CustomBrainState = InBrainState;
+    CustomFocusLocation = InFocusLocation;
+    bCustomHasFocus = bInHasFocus;
+    bCustomTurboBuild = bInTurboBuild;
+    bCustomEndgameTarp = bInEndgameTarp;
+#endif
+}
+
 void FCoreAthenaBotController::ResetForNewMatch()
 {
     HotDrop = FVector();
@@ -3591,7 +3649,17 @@ void FCoreAthenaBotController::RespawnInWarmup(float Now)
 void FCoreAthenaBotController::AddKill()
 {
     ++Kills;
-    bDanceOnKill = State == ECoreAthenaBotState::Landed && FMath::FRand() < 0.5f;
+#if WITH_SERVER_CODE
+    // CustomBots replaces the 50 % random roll with the state + safety check (CanEmoteAfterElimination in Tick).
+    if (CustomBots::IsEnabled())
+    {
+        bDanceOnKill = State == ECoreAthenaBotState::Landed;
+    }
+    else
+#endif
+    {
+        bDanceOnKill = State == ECoreAthenaBotState::Landed && FMath::FRand() < 0.5f;
+    }
     if (AFortPlayerStateAthena* PlayerState = GetPlayerState())
     {
         PlayerState->SetKillScore(Kills);
@@ -3649,6 +3717,13 @@ void FCoreAthenaBotController::Tick(float Now, float DeltaSeconds)
 {
 #if WITH_SERVER_CODE
     LastTickTime = Now;
+    if (!CustomBots::IsEnabled())
+    {
+        CustomBrainState = 0;
+        bCustomHasFocus = false;
+        bCustomTurboBuild = false;
+        bCustomEndgameTarp = false;
+    }
     TakeTeamScore();
     AFortPlayerPawnAthena* Pawn = GetPawn();
     // A held fire cue whose trigger time ran out, whatever the bot went on to do.
@@ -3737,6 +3812,13 @@ void FCoreAthenaBotController::Tick(float Now, float DeltaSeconds)
                 {
                     Bunker(Now, AttackerPawn, true);
                 }
+                // CustomBots Lot B: deterministic turbo-build on the hit itself (no 0.20 s wait for the next brain
+                // tick); the function enforces config, materials, walking state and its own cooldown.
+                if (!bOutside && !Pawn->bIsDBNO && AttackerPawn && CustomBots::IsEnabled()
+                    && (bCustomTurboBuild || CustomBots::GetConfig().bTurboBuildDefensive))
+                {
+                    CustomBotsTurboBuild(Now, AttackerPawn);
+                }
             }
         }
         LastHealthShield = HealthShield;
@@ -3791,10 +3873,40 @@ void FCoreAthenaBotController::Tick(float Now, float DeltaSeconds)
     {
         CancelHeal();
     }
+    bool bCanEmote = true;
+    if (bDanceOnKill && CustomBots::IsEnabled() && Pawn)
+    {
+        const CustomBots::FConfig& Config = CustomBots::GetConfig();
+        const FVector Location = LocationOf(Pawn);
+        float NearestEnemyDistance = -1.0f;
+        for (const TWeakObjectPtr<AFortPawn>& Weak : Manager->GetEnemyPawns())
+        {
+            AFortPawn* Enemy = Weak.Get();
+            if (!Enemy || Enemy == reinterpret_cast<AFortPawn*>(Pawn) || Enemy->bIsDying || Enemy->IsPendingKill() || Manager->TeamOfPawn(Enemy) == Team)
+            {
+                continue;
+            }
+            const float Distance = Dist2D(LocationOf(Enemy), Location);
+            if (NearestEnemyDistance < 0.0f || Distance < NearestEnemyDistance)
+            {
+                NearestEnemyDistance = Distance;
+            }
+        }
+        FVector Center;
+        float Radius = 0.0f;
+        const bool bHasZone = Manager->GetCurrentSafeZone(Center, Radius);
+        const float EdgeDistance = bHasZone ? Radius - Dist2D(Location, Center) : 0.0f;
+        const float LastCombatTime = FMath::Max(LastHurtTime, LastTargetInSightTime);
+        bCanEmote = CustomBots::CanEmoteAfterElimination(Now, LastCombatTime, NearestEnemyDistance, EdgeDistance, bHasZone,
+            Config.EmoteSafeDistance, Config.EmoteCombatQuietTime);
+    }
     if (bDanceOnKill && !IsInCombat(Now) && !HealingItem)
     {
         bDanceOnKill = false;
-        PlayEmote(Now, 3.0f);
+        if (bCanEmote)
+        {
+            PlayEmote(Now, 3.0f);
+        }
     }
     if (Now < EmoteUntil)
     {
@@ -3827,7 +3939,8 @@ void FCoreAthenaBotController::Tick(float Now, float DeltaSeconds)
     const wchar_t* Intent = L"attack";
     const double DecisionStarted = FPlatformTime::Seconds();
     // The storm closing in: a heal is put off until the bot is in (it stood still in the storm for a medkit's 10 s).
-    bHeadingForSafeZone = ShouldHeadForSafeZone(Now);
+    const bool bCustomStorm = CustomBots::IsEnabled() && CustomBrainState == static_cast<uint8_t>(CustomBots::EBrainState::Storm);
+    bHeadingForSafeZone = ShouldHeadForSafeZone(Now) || bCustomStorm;
     if (bHeadingForSafeZone && HealingItem)
     {
         CancelHeal();
@@ -3887,6 +4000,24 @@ void FCoreAthenaBotController::Tick(float Now, float DeltaSeconds)
         else if (LootHealing(Now))
         {
             Intent = L"loot healing";
+        }
+        // CustomBots Lot D: Regroup before loot when the brain says the squad is split or a mate is down.
+        else if (CustomBots::IsEnabled() && bCustomHasFocus && CustomBrainState == static_cast<uint8_t>(CustomBots::EBrainState::Regroup) && StayWithTeam(Now))
+        {
+            Intent = L"regroup";
+            SetGoal(ECoreAthenaBotGoal::Regroup, Now);
+        }
+        // CustomBots Lot B: an armed bot with an enemy in memory closes on its last known location.
+        else if (CustomBots::IsEnabled() && bCustomHasFocus && bArmed && CustomBrainState == static_cast<uint8_t>(CustomBots::EBrainState::Hunt))
+        {
+            MoveTowards(CustomFocusLocation, Now, 300.0f);
+            Intent = L"hunt";
+            SetGoal(ECoreAthenaBotGoal::Hunt, Now);
+        }
+        // CustomBots Lot C: low endgame tarp when low health or under fire outside a rotation.
+        else if (CustomBots::IsEnabled() && bCustomEndgameTarp && CustomBotsEndgameTarp(Now))
+        {
+            Intent = L"tarp";
         }
         // In its box after an unseen enemy's shots (Bunker's HideEndTime), with nobody in sight to fight.
         else if (Now < HideEndTime)
@@ -7309,6 +7440,29 @@ const wchar_t* FCoreAthenaBotController::ChooseGoal(float Now)
     // team, loot farther away, materials. With none of those left (the spot looted out), a goal that takes it
     // somewhere: a player near it (Investigate), the next POI (SelectNextPOI), or onwards (Wander); these also hold
     // until they're done, unless loot or a container shows up meanwhile.
+    // CustomBots: the brain's current state picks its own goal ahead of the base order, falling back to the base
+    // order when the goal's own conditions do not apply (no teammate to regroup with, no hunt target, and so on).
+#if WITH_SERVER_CODE
+    if (CustomBots::IsEnabled() && CustomBrainState != 0)
+    {
+        ECoreAthenaBotGoal Wanted = ECoreAthenaBotGoal::None;
+        switch (static_cast<CustomBots::EBrainState>(CustomBrainState))
+        {
+        case CustomBots::EBrainState::Regroup: Wanted = ECoreAthenaBotGoal::Regroup; break;
+        case CustomBots::EBrainState::Hunt: Wanted = ECoreAthenaBotGoal::Hunt; break;
+        case CustomBots::EBrainState::Search: Wanted = ECoreAthenaBotGoal::Search; break;
+        case CustomBots::EBrainState::Loot: Wanted = ECoreAthenaBotGoal::Loot; break;
+        case CustomBots::EBrainState::Harvest: Wanted = ECoreAthenaBotGoal::Harvest; break;
+        case CustomBots::EBrainState::TravelToPOI: Wanted = ECoreAthenaBotGoal::TravelToPOI; break;
+        default: break;
+        }
+        if (Wanted != ECoreAthenaBotGoal::None && Wanted != Goal && (Wanted != ECoreAthenaBotGoal::Harvest || HasUsableWeapon()) && PursueGoal(Wanted, Now))
+        {
+            SetGoal(Wanted, Now);
+            return GoalName(Wanted);
+        }
+    }
+#endif
     switch (Goal)
     {
     case ECoreAthenaBotGoal::Loot:
@@ -9417,6 +9571,142 @@ bool FCoreAthenaBotController::Bunker(float Now, AFortPawn* Threat, bool bUnknow
 #endif
 }
 
+bool FCoreAthenaBotController::CustomBotsTurboBuild(float Now, AFortPawn* Threat)
+{
+#if WITH_SERVER_CODE
+    // CustomBots Lot B: a wall (and a ramp up to it behind) on every hit while the brain's damage window lasts,
+    // without the native DefensiveBuildingOdds roll, through the same building queue and grid as the base bot.
+    AFortPlayerPawnAthena* Pawn = GetPawn();
+    if (!Pawn || !Threat || BuildQueue.Descriptors.Num() > 0 || State != ECoreAthenaBotState::Landed || !Pawn->bCanBeDamaged || Pawn->bIsDBNO
+        || Natives::ABuildingActor_InitializeBuildingActorIndex < 0 || Natives::ABuildingActor_PostInitializeSpawnedBuildingActorIndex < 0)
+    {
+        return false;
+    }
+    if (Now < NextCustomTurboBuildAt)
+    {
+        return false;
+    }
+    const CustomBots::FConfig& Config = CustomBots::GetConfig();
+    if (!Config.bTurboBuildDefensive || GetMaterialCount() <= 0)
+    {
+        return false;
+    }
+    UCharacterMovementComponent* Movement = static_cast<ACharacter*>(reinterpret_cast<APawn*>(Pawn))->CharacterMovement;
+    if (!Movement || Movement->MovementMode != MoveWalking)
+    {
+        return false;
+    }
+    const float Cooldown = FMath::Max(Config.TurboBuildCooldown, 0.1f);
+    NextCustomTurboBuildAt = Now + Cooldown;
+    const FVector Location = LocationOf(Pawn);
+    const FVector Shooter = LocationOf(Threat);
+    const float Distance = Dist2D(Location, Shooter);
+    if (Distance < 150.0f || Distance > 10000.0f)
+    {
+        return false;
+    }
+    // Ramp floors are capped per burst (maxRampFloors): no infinite staircase.
+    if (Now - LastCustomTurboBuildAt > 3.0f)
+    {
+        CustomRampFloors = 0;
+    }
+    const int32_t MaxRamps = FMath::Clamp(Config.MaxRampFloors, 1, 3);
+    const bool bRamp = CustomRampFloors < MaxRamps;
+    TArray<FCoreAthenaBotBuildDescriptor> Descriptors;
+    Descriptors.Add({ { 0, 0, 0 }, ECoreOrientedConstructionBuildingType::WallForward });
+    if (bRamp)
+    {
+        Descriptors.Add({ { 0, 0, 0 }, ECoreOrientedConstructionBuildingType::RampForward });
+    }
+    if (!StartBuildingQueue(Now, Shooter, Descriptors, 0.0f, Cooldown, 0.0f, Cooldown, 0.0f, bRamp ? L"a turbo-build wall and ramp" : L"a turbo-build wall"))
+    {
+        return false;
+    }
+    LastCustomTurboBuildAt = Now;
+    bool bQueuedRamp = false;
+    for (const FCoreAthenaBotBuildDescriptor& Descriptor : BuildQueue.Descriptors)
+    {
+        if (Descriptor.BuildingType == ECoreOrientedConstructionBuildingType::RampForward)
+        {
+            bQueuedRamp = true;
+            break;
+        }
+    }
+    if (bQueuedRamp)
+    {
+        ++CustomRampFloors;
+    }
+    static int32_t LoggedTurbo = 0;
+    if (LoggedTurbo++ < 12)
+    {
+        UE_LOG(LogAthenaBots, Log, TEXT("Battle Royale bots: %s turbo-builds %s towards %s %.0f m away (%d ramp floor(s) in this burst)"), *BotName,
+            bQueuedRamp ? L"a wall and a ramp" : L"a wall", *NameOf(reinterpret_cast<UObject*>(Threat)), Distance / 100.0f, CustomRampFloors);
+    }
+    return true;
+#else
+    return false;
+#endif
+}
+
+bool FCoreAthenaBotController::CustomBotsEndgameTarp(float Now)
+{
+#if WITH_SERVER_CODE
+    // CustomBots Lot C: a low endgame shelter (three walls and a roof) when the brain flags the final circles and the
+    // bot is low or being shot, through the base building queue. Cooldown keeps it from rebuilding every frame.
+    AFortPlayerPawnAthena* Pawn = GetPawn();
+    if (!Pawn || Now < NextCustomTarpAt || BuildQueue.Descriptors.Num() > 0 || State != ECoreAthenaBotState::Landed || !Pawn->bCanBeDamaged || Pawn->bIsDBNO
+        || Natives::ABuildingActor_InitializeBuildingActorIndex < 0 || Natives::ABuildingActor_PostInitializeSpawnedBuildingActorIndex < 0)
+    {
+        return false;
+    }
+    const CustomBots::FConfig& Config = CustomBots::GetConfig();
+    if (!Config.bEndgameTarp || GetMaterialCount() <= 0)
+    {
+        return false;
+    }
+    UCharacterMovementComponent* Movement = static_cast<ACharacter*>(reinterpret_cast<APawn*>(Pawn))->CharacterMovement;
+    if (!Movement || Movement->MovementMode != MoveWalking)
+    {
+        return false;
+    }
+    const FVector Location = LocationOf(Pawn);
+    FVector Towards = Location + RotateYaw(FVector(1.0f, 0.0f, 0.0f), FacingYaw) * 500.0f;
+    if (AFortPlayerStateAthena* AttackerState = LastAttacker.Get(); AttackerState && Now - LastAttackerTime < 8.0f)
+    {
+        if (APawn* AttackerPawn = AttackerState->GetCurrentPawn())
+        {
+            Towards = LocationOf(reinterpret_cast<AActor*>(AttackerPawn));
+        }
+    }
+    else if (LastSeenTarget.Get() && Now - LastTargetInSightTime < 30.0f)
+    {
+        Towards = LastSeenTargetLocation;
+    }
+    const float Cooldown = FMath::Max(Config.TurboBuildCooldown, 0.2f);
+    NextCustomTarpAt = Now + 1.0f;
+    TArray<FCoreAthenaBotBuildDescriptor> Descriptors = {
+        { { 0, 0, 0 }, ECoreOrientedConstructionBuildingType::WallForward },
+        { { 0, 0, 0 }, ECoreOrientedConstructionBuildingType::WallLeft },
+        { { 0, 0, 0 }, ECoreOrientedConstructionBuildingType::WallRight },
+        { { 0, 0, 1 }, ECoreOrientedConstructionBuildingType::Roof },
+    };
+    if (!StartBuildingQueue(Now, Towards, Descriptors, 0.1f, Cooldown, 0.05f, Cooldown, 0.05f, L"an endgame tarp"))
+    {
+        return false;
+    }
+    NextCustomTarpAt = Now + FMath::Max(8.0f, Cooldown * 4.0f);
+    HideEndTime = Now + 0.1f + static_cast<float>(BuildQueue.Descriptors.Num()) * Cooldown + 2.5f;
+    static int32_t LoggedTarp = 0;
+    if (LoggedTarp++ < 12)
+    {
+        UE_LOG(LogAthenaBots, Log, TEXT("Battle Royale bots: %s builds an endgame tarp (%d pieces)"), *BotName, BuildQueue.Descriptors.Num());
+    }
+    return true;
+#else
+    return false;
+#endif
+}
+
 bool FCoreAthenaBotController::StartBuildingQueue(float Now, const FVector& Towards, const TArray<FCoreAthenaBotBuildDescriptor>& Descriptors, float InitialDelay, float SameDelay,
     float SameDeviation, float DifferentDelay, float DifferentDeviation, const wchar_t* Reason, bool bToUnstick)
 {
@@ -10408,10 +10698,19 @@ bool FCoreAthenaBotController::ReviveTeammate(float Now)
     const FVector Location = LocationOf(Pawn);
     if (!Target && !PlayerTarget)
     {
-        float Best = 6000.0f;
+        const float ReviveRadius = CustomBots::IsEnabled() ? FMath::Clamp(CustomBots::GetConfig().ReviveSearchRadius, 200.0f, 15000.0f) : 6000.0f;
+        float Best = ReviveRadius;
         for (FCoreAthenaBotController* Teammate : Manager->TeammatesOf(this))
         {
-            const float Distance = Teammate->IsDBNO() && Teammate->GetPawn() && !InStorm(Teammate->GetPawn()) ? Dist2D(LocationOf(Teammate->GetPawn()), Location) : 1e9f;
+            float Distance = 1e9f;
+            if (Teammate->IsDBNO() && Teammate->GetPawn() && !InStorm(Teammate->GetPawn()))
+            {
+                const FVector DownedLocation = LocationOf(Teammate->GetPawn());
+                if (!CustomBots::IsEnabled() || CustomBots::IsReviveCandidateInRange(Location, DownedLocation, ReviveRadius))
+                {
+                    Distance = Dist2D(DownedLocation, Location);
+                }
+            }
             if (Distance < Best)
             {
                 Best = Distance;
@@ -10421,7 +10720,15 @@ bool FCoreAthenaBotController::ReviveTeammate(float Now)
         // A bot on a player's team revives its downed player teammates too.
         for (AFortPlayerPawnAthena* Player : Manager->PlayerTeammatesOf(this))
         {
-            const float Distance = Player->bIsDBNO && !InStorm(Player) ? Dist2D(LocationOf(Player), Location) : 1e9f;
+            float Distance = 1e9f;
+            if (Player->bIsDBNO && !InStorm(Player))
+            {
+                const FVector DownedLocation = LocationOf(Player);
+                if (!CustomBots::IsEnabled() || CustomBots::IsReviveCandidateInRange(Location, DownedLocation, ReviveRadius))
+                {
+                    Distance = Dist2D(DownedLocation, Location);
+                }
+            }
             if (Distance < Best)
             {
                 Best = Distance;
@@ -10692,7 +10999,9 @@ bool FCoreAthenaBotController::StayWithTeam(float Now)
         }
     }
     // Once on its way back, it goes all the way (it stopped at 25 m, wandered off and came back).
-    if (Best > (Goal == ECoreAthenaBotGoal::Regroup ? 1000.0f : 2500.0f) && Best < 40000.0f)
+    const float RegroupRadius = CustomBots::IsEnabled() ? FMath::Clamp(CustomBots::GetConfig().RegroupRadius, 500.0f, 10000.0f) : 2500.0f;
+    const float ResumeDistance = Goal == ECoreAthenaBotGoal::Regroup ? FMath::Min(1000.0f, RegroupRadius) : RegroupRadius;
+    if (Best < 40000.0f && Best > ResumeDistance && !CustomBots::IsInsideRegroupRadius(Location, TeammateLocation, ResumeDistance))
     {
         // The wander goal it had is behind it now: back with the team, it picks a new one there (Wander), instead of
         // walking out to it again and being called back at 25 m, over and over (CoreV2 #264).
@@ -11301,6 +11610,65 @@ bool FCoreAthenaBotController::Heal(float Now)
             BestScore = Score;
             Best = Definition;
         }
+    }
+    // CustomBots Lot C: when a known healing item kind is carried, the brain's strict order replaces the native
+    // score pick (Medkit, Bandage, Small Shield, Shield Potion, then Chug Jug, under the configured thresholds).
+    // Only definitions with valid consumable info are classified; unclassified consumables (fish, Slurp) keep the
+    // native choice.
+    if (CustomBots::IsEnabled())
+    {
+        const CustomBots::FConfig& Config = CustomBots::GetConfig();
+        UFortItemDefinition* Kinds[6] = {};
+        UFortItemDefinition* const NativeBest = Best;
+        int32_t Bandages = 0;
+        int32_t Medkits = 0;
+        int32_t SmallShields = 0;
+        int32_t ShieldPotions = 0;
+        int32_t ChugJugs = 0;
+        bool bClassified = false;
+        bool bUnclassified = false;
+        for (const TPair<UFortItemDefinition*, int32_t>& Held : Consumables)
+        {
+            if (Held.Value <= 0 || !GetConsumableInfo(Held.Key))
+            {
+                continue;
+            }
+            const int32_t Kind = CustomHealKindOf(Held.Key);
+            if (Kind <= 0)
+            {
+                bUnclassified = true;
+                continue;
+            }
+            bClassified = true;
+            if (!Kinds[Kind])
+            {
+                Kinds[Kind] = Held.Key;
+            }
+            if (Kind == 1) { ++Bandages; }
+            else if (Kind == 2) { ++Medkits; }
+            else if (Kind == 3) { ++SmallShields; }
+            else if (Kind == 4) { ++ShieldPotions; }
+            else if (Kind == 5) { ++ChugJugs; }
+        }
+        if (bClassified)
+        {
+            const CustomBots::EHealItem Wanted = CustomBots::ChooseHealItem(Health, Shield, Bandages, Medkits, SmallShields, ShieldPotions, ChugJugs,
+                Config.HealBandageThreshold, Config.HealMedkitThreshold, Config.ShieldPotionThreshold);
+            const int32_t WantedKind = static_cast<int32_t>(Wanted);
+            if (WantedKind > 0 && WantedKind < 6 && Kinds[WantedKind])
+            {
+                Best = Kinds[WantedKind];
+            }
+            else
+            {
+                // No classified item is due now: keep the native pick only when it is an unclassified consumable.
+                Best = bUnclassified && NativeBest && CustomHealKindOf(NativeBest) == 0 ? NativeBest : nullptr;
+            }
+        }
+    }
+    if (Best && !GetConsumableInfo(Best))
+    {
+        Best = nullptr;
     }
     if (!Best)
     {

@@ -26,13 +26,13 @@ jobs:
 
       - uses: microsoft/setup-msbuild@v2
 
-      # cl.exe adds the CL environment variable to every compile: Core.dll logs the release's build number and commit as
+      # cl.exe adds the CL environment variable to every compile: Evx.dll logs the release's build number and commit as
       # it starts (Server/Boot.cpp), so a reporter's Server_log names the build it came from.
       - name: Build
         shell: pwsh
         run: |
-          $env:CL = "/DCORE_BUILD_NUMBER=${{ github.run_number }} /DCORE_COMMIT=0x$('${{ github.sha }}'.Substring(0, 7))"
-          msbuild Core.sln /m /nologo /v:minimal /p:Configuration=Release /p:Platform=x64
+          $env:CL = "/DEVX_BUILD_NUMBER=${{ github.run_number }} /DEVX_COMMIT=0x$('${{ github.sha }}'.Substring(0, 7))"
+          msbuild Evx.sln /m /nologo /v:minimal /p:Configuration=Release /p:Platform=x64
 
       - name: Publish release
         if: github.event_name != 'pull_request'
@@ -44,14 +44,16 @@ jobs:
         # an attempt half-made gets its files uploaded instead of being created again.
         run: |
           TAG="build-${{ github.run_number }}"
-          FILES="x64/Release/Core.dll x64/Release/CoreClient.dll x64/Release/CoreRedirect.dll"
+          # Evx*.dll are the release binaries; Core*.dll are the compatibility copies made by each project's
+          # PostBuildEvent so existing launchers keep working during the transition.
+          FILES="x64/Release/Evx.dll x64/Release/EvxClient.dll x64/Release/EvxRedirect.dll x64/Release/Core.dll x64/Release/CoreClient.dll x64/Release/CoreRedirect.dll"
           for attempt in 1 2 3 4 5; do
             if gh release view "$TAG" > /dev/null 2>&1; then
               gh release upload "$TAG" $FILES --clobber && gh release edit "$TAG" --latest && exit 0
             else
               gh release create "$TAG" $FILES \
                 --target "${{ github.sha }}" \
-                --title "Build ${{ github.run_number }}" \
+                --title "Evx Build ${{ github.run_number }}" \
                 --notes "$(git log -1 --format='%s (%h)')" \
                 --latest && exit 0
             fi
