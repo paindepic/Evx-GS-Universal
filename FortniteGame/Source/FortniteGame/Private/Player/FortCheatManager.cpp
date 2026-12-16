@@ -830,6 +830,7 @@ static constexpr FCoreCheat CoreCheats[] = {
     { L"World", L"Summon", L"summon <class>", L"spawn an actor", ECheatMode::Both },
     { L"World", nullptr, L"spawnactor <class | path | LF_name | mesh path> [scale]", L"spawn an actor, an LF_ plot or a static mesh (spawn)", ECheatMode::Both },
     { L"World", nullptr, L"spawnbot [count]", L"Phoebe bots around you, 50 at most (bot; 11.00+)", ECheatMode::BattleRoyale },
+    { L"World", nullptr, L"reloadbotsconfig (reloadbots)", L"read bots_config.json again, without rebuilding", ECheatMode::Both },
     { L"World", nullptr, L"copytargetpath [class | mesh | name]", L"copy what you look at", ECheatMode::Both },
     { L"World", L"Slomo", L"slomo <speed>", L"game speed, for everyone", ECheatMode::Both },
     { L"World", L"DestroyTarget", L"destroytarget", L"destroy what you look at", ECheatMode::Both },

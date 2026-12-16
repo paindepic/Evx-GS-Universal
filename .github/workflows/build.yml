@@ -43,7 +43,7 @@ jobs:
         shell: pwsh
         run: |
           $env:CL = "/DEVX_BUILD_NUMBER=${{ github.run_number }} /DEVX_COMMIT=0x$('${{ github.sha }}'.Substring(0, 7))"
-          msbuild Evx.sln /m /nologo /v:minimal /p:Configuration=Release /p:Platform=x64
+          msbuild Evx.sln /m /nologo /v:minimal /clp:ErrorsOnly /p:Configuration=Release /p:Platform=x64
 
       - name: Publish release
         if: github.event_name != 'pull_request'
