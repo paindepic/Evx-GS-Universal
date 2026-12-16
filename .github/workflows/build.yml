@@ -3,6 +3,7 @@ name: Build
 on:
   push:
     branches: [main]
+    tags: ['v*']
   pull_request:
     branches: [main]
   workflow_dispatch:
@@ -43,10 +44,32 @@ jobs:
         # same token publishes the runs before and after it (build-777, build-780), so the publish is retried; a release
         # an attempt half-made gets its files uploaded instead of being created again.
         run: |
-          TAG="build-${{ github.run_number }}"
           # Evx*.dll are the release binaries; Core*.dll are the compatibility copies made by each project's
           # PostBuildEvent so existing launchers keep working during the transition.
           FILES="x64/Release/Evx.dll x64/Release/EvxClient.dll x64/Release/EvxRedirect.dll x64/Release/Core.dll x64/Release/CoreClient.dll x64/Release/CoreRedirect.dll"
+          if [[ "${GITHUB_REF_TYPE}" == "tag" ]]; then
+            TAG="${GITHUB_REF_NAME}"
+            TITLE="Evx ${TAG}"
+            # The version's section of CHANGELOG.md is the release body (it ends with the Evx signature).
+            NOTES="$(awk -v start="## [${TAG}]" 'index($0, start) == 1 { found = 1; next } found && /^## / { exit } found { print }' CHANGELOG.md)"
+            if [[ -z "${NOTES//[[:space:]]/}" ]]; then
+              NOTES="$(git log -1 --format='%s (%h)')"
+            fi
+            for attempt in 1 2 3 4 5; do
+              if gh release view "$TAG" > /dev/null 2>&1; then
+                gh release upload "$TAG" $FILES --clobber && gh release edit "$TAG" --title "$TITLE" --notes "$NOTES" --latest && exit 0
+              else
+                gh release create "$TAG" $FILES \
+                  --title "$TITLE" \
+                  --notes "$NOTES" \
+                  --latest && exit 0
+              fi
+              echo "Publish attempt $attempt failed; retrying in $((attempt * 30)) s"
+              sleep $((attempt * 30))
+            done
+            exit 1
+          fi
+          TAG="build-${{ github.run_number }}"
           for attempt in 1 2 3 4 5; do
             if gh release view "$TAG" > /dev/null 2>&1; then
               gh release upload "$TAG" $FILES --clobber && gh release edit "$TAG" --latest && exit 0

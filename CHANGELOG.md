@@ -1,13 +1,78 @@
 # Changelog — Evx (EvolutionX)
 
-> **Statut de cette entrée** : code et documentation écrits, compilation
-> `Release | x64` (MSBuild VS 2022) et tests de boot sur Windows **pas encore
-> exécutés** (environnement de développement Linux sans MSVC). Ne pas publier
-> la release GitHub avant que `Evx.sln` n'ait produit `Evx.dll`,
-> `EvxClient.dll` et `EvxRedirect.dll` (et leurs copies de compatibilité
-> `Core*.dll`) avec 0 erreur. Historique et crédits CoreV2 conservés.
+## [v1.0.0] — 16 décembre 2026
 
-## [Non publié] — Intégration des plans CustomBots et rebrand Evx
+### CustomBots AI — BOT Brain
+
+- Cerveau à **9 états** : `None`, `TravelToPOI`, `Loot`, `Harvest`, `Search`,
+  `Hunt`, `Storm`, `Regroup`, `Wander`, avec priorité déterministe
+  `Storm > Regroup > Hunt > Search > Loot > Harvest > TravelToPOI > Wander`.
+- Jusqu'à **99 bots** par match, réaction toutes les **0,20 s**, budget strict
+  de **15 ms par frame**, 4 spawns maximum par tick et mix de difficulté
+  40 % Moyens / 40 % Bons / 20 % Élite (niveaux 4 / 7 / 9).
+- Combat : cône de vision 100°, ligne de vue strict, mémoire de cible 5 s,
+  détection audio 80 m (tirs, dégâts, constructions), classes d'armes avec
+  portées et précisions réalistes, rechargement, combat bot contre bot et
+  pioche en dernier recours.
+- Navigation : saut de bus optimal, piqué et voile, atterrissage sur les toits,
+  sprint-jump, coups d'œil, récolte de matériaux en mouvement et déblocage
+  automatique des obstacles et falaises.
+
+### Combat, construction et édition (Box & Edit)
+
+- **Turbo-Build défensif** déterministe : mur puis rampe plafonnée à
+  `maxRampFloors` dès qu'un bot est touché, sans attendre le tirage aléatoire.
+- **Prise de boîte** ennemie (`boxTakeEnabled`, 6 m par défaut) et **édition
+  fenêtre du mur du bot** (`boxEditEnabled`, désactivée par défaut tant
+  qu'elle n'est pas validée en boot ; `resetEdits` remet le mur plein).
+- **Combo pompe → PM** sous 15 m avec strafe et crouch-spam (`comboCrouch`).
+- **Endgame Tarp** : abri bas trois murs + toit dans les cercles finaux.
+
+### Soins et survie
+
+- Ordre de soin strict : Medkit, Bandage, Small Shield, Shield Potion,
+  Chug Jug, avec seuils configurables.
+- **Soins à couvert** et **retraite critique** sous 35 PV : boîte quatre murs
+  + toit si le bot a des matériaux, sinon fuite hors de vue ; le soin démarre
+  dès que le combat est terminé, puis le bot reprend le combat.
+- Rotation Tempête avec marge `safeZoneEdgeBuffer` et prise de véhicule pour
+  les longues rotations.
+
+### Véhicules
+
+- Conduite des **Quadcrasher**, **Driftboard**, **Baller** (Bulle Mobile) et
+  **Motorboat** (Chapitre 2, dormant en 10.40) vers le prochain cercle :
+  montée, état physique de conducteur, sortie à l'arrivée ou si bloqué,
+  repli à pied.
+
+### Équipe, configuration et outils de test
+
+- Réanimation des coéquipiers à terre dans un rayon de 50 m
+  (`reviveSearchRadius`) après nettoyage des ennemis proches, regroupement
+  à 25 m (`regroupRadius`) et grâce de 8 à 20 s sur les ennemis à terre.
+- **`testbot`** : bot armé devant le joueur (fusil, pompe, 300 munitions par
+  arme, soins, 500 matériaux) ; sur Chapitre 2, loadout natif équivalent dans
+  l'inventaire du bot (300 munitions par arme, 3 Medkits, 6 Bandages, 500
+  matériaux). Commande pilotée par `team.testBotCommandEnabled`.
+- **`bots_config.json`** : nombre de bots, difficulté, debug, navigation,
+  combat, survie et équipe ; mode debug avec journal des transitions et
+  libellés live `[ÉTAT] Nom` ; émotes après élimination uniquement en zone
+  sûre et sans ennemi proche.
+- **Rebrand Evx** : `Evx.sln`, `Evx.dll`, `EvxClient.dll`, `EvxRedirect.dll`
+  et copies de compatibilité `Core.dll`, `CoreClient.dll`, `CoreRedirect.dll`.
+  GitHub Actions compile `Release | x64` et publie la release du tag `v*` avec
+  les DLL et ce changelog.
+
+### Limites connues
+
+- `ChooseUtility` et la pose de pièges restent des helpers de décision :
+  l'inventaire des bots est virtuel, sans gadgets ni `AFortDecoTool`.
+- L'édition du mur ennemi et du triangle n'est pas branchée ; l'édition
+  fenêtre du mur du bot reste opt-in (`boxEditEnabled: false`).
+
+Evx ❤️
+
+## Détails d'intégration — CustomBots et rebrand Evx
 
 ### CustomBots — exécuteurs branchés dans le contrôleur
 
@@ -134,7 +199,7 @@
 - Vague 3 (dossiers/namespaces internes `Core/`, `CoreV2 #...` historiques)
   non retenue : crédits et identifiants internes conservés.
 
-## [Non publié] — Couche d'IA de bots modulaire `Server/CustomBots/`
+## Détails — Couche d'IA de bots modulaire `Server/CustomBots/`
 
 ### BOT Brain — machine à 9 états et cadence CPU
 
