@@ -1,12 +1,150 @@
-<h1>
-  <img src="https://avatars.githubusercontent.com/u/165590896?s=200&v=4" width="50" height="50" align="absmiddle" />
-  &nbsp;Evx (EvolutionX)
-</h1>
+<p align="center">
+  <img src="assets/banner.svg" alt="EvolutionX (Evx) — mod de Core V2 pour Fortnite" width="100%" />
+</p>
 
-**Evx** is a **pongo** made Fortnite gameserver focused on recreating original behavior as accurately as possible, starting from the earliest x64 Fortnite builds and moving forward one build at a time. It runs inside the game's own executable and supports Battle Royale and the other Athena modes across the supported builds. 
+<p align="center">
+  <a href="https://github.com/PongooDev/CoreV2"><img alt="Mod de Core V2" src="https://img.shields.io/badge/mod%20de-Core%20V2-8b5cf6?style=for-the-badge" /></a>
+  <a href="https://discord.gg/coreuni"><img alt="Discord Core" src="https://img.shields.io/badge/Discord-coreuni-5865F2?style=for-the-badge&amp;logo=discord&amp;logoColor=white" /></a>
+  <a href="https://github.com/paindepic/Evx-GS-Universal/releases/latest"><img alt="Dernière release" src="https://img.shields.io/github/v/release/paindepic/Evx-GS-Universal?style=for-the-badge&amp;label=release&amp;color=22d3ee" /></a>
+  <a href="LICENSE"><img alt="Licence GPL-3.0" src="https://img.shields.io/badge/licence-GPL--3.0-a78bfa?style=for-the-badge" /></a>
+</p>
 
-Why fork ? Bc I want te create an custom player ias ✌️🫩
+<p align="center">
+  <a href="#français"><b>🇫🇷 Français</b></a> · <a href="#english"><b>🇬🇧 English</b></a>
+</p>
 
-The release binaries are `Core.dll`, `CoreClient.dll` and `CoreRedirect.dll`. The Visual Studio solution keeps the Evx name (`Evx.sln`).
+---
 
-**Credits:** Evx is based on [Core](https://github.com/PongooDev/Core) and [CoreV2](https://github.com/PongooDev/CoreV2) by PongooDev and contributors. All credit for the base project goes to them; the license and historical references are kept.
+## Français
+
+**EvolutionX (Evx)** est un **mod de [Core V2](https://github.com/PongooDev/CoreV2)** pour Fortnite. Il reprend le gameserver communautaire de PongooDev et ajoute une couche **CustomBots AI** : des bots qui analysent la situation, prennent des décisions, construisent vite et se battent comme de vrais joueurs.
+
+> **Origine du projet.** EvolutionX est un mod communautaire non officiel de Core V2. Tout le crédit de la base revient à **PongooDev** et aux contributeurs de Core V2.
+> Code source d'origine : **[PongooDev/CoreV2](https://github.com/PongooDev/CoreV2)** · Discord officiel de Core : **[discord.gg/coreuni](https://discord.gg/coreuni)**.
+
+### ✨ Ce qu'EvolutionX ajoute
+
+| Système | Détails |
+| --- | --- |
+| 🧠 **Cerveau CustomBots** | 9 états (`None`, `Storm`, `Regroup`, `Hunt`, `Search`, `Loot`, `Harvest`, `TravelToPOI`, `Wander`), décision toutes les 0,20 s, budget de 15 ms par frame, jusqu'à 99 bots et 3 niveaux de difficulté (40 % moyens, 40 % bons, 20 % élites). |
+| 🏗️ **Build fight** | **1000 patterns uniques par bot** (10 archétypes × 100 variantes) et 4 styles : `rusher`, `high-ground`, `turtle`, `editor`. Le bot analyse PV, bouclier, distance, hauteur, cible visible, dégâts récents, arme et matériaux, puis choisit sa construction, sa prise de hauteur, sa boîte ou son rush. |
+| ⚔️ **Combat & survie** | Turbo-build défensif, prise de boîte, édition de fenêtre (option `boxEditEnabled`), combo pompe → PM, soins à couvert, retraite critique sous 35 PV et Endgame Tarp. |
+| 🚌 **Navigation & équipe** | Saut de bus optimal, piqué et voile, véhicules, rotation tempête, réanimation à 50 m, regroupement à 25 m et émotes après élimination. |
+| 🧰 **Outils** | Fichier `bots_config.json`, commande `testbot`, utilitaires (faille à emporter, Boogie-Woogie, grappin, tremplin) et gestion des pièges. Compatible avec les builds Fortnite x64 pris en charge par Core V2 (1.1+). |
+
+### 📦 Installation
+
+EvolutionX est un mod de Core V2 : il s'utilise avec le launcher et le backend de Core V2, et ne fournit ni fichier de jeu Fortnite, ni launcher, ni backend.
+
+1. Téléchargez la [dernière release](https://github.com/paindepic/Evx-GS-Universal/releases/latest).
+2. Copiez les trois DLL de la release dans votre installation Core V2, à la place des DLL serveur d'origine.
+3. Lancez le jeu avec votre launcher Core V2.
+
+Les fichiers publiés gardent les noms attendus par le launcher Core V2 : `Core.dll`, `CoreClient.dll` et `CoreRedirect.dll`.
+
+### ⚙️ Configuration
+
+Placez `bots_config.json` à côté de `Core.dll` (ou indiquez son chemin avec la variable `BOTS_CONFIG_PATH`). L'exemple complet est dans [`Server/CustomBots/bots_config.example.json`](Server/CustomBots/bots_config.example.json).
+
+```json
+{
+  "combat": {
+    "buildFightEnabled": true,
+    "buildFightAggression": 8,
+    "buildFightTriggerDistance": 4500.0,
+    "buildFightMinMaterials": 30,
+    "buildFightTurtleHealth": 35.0,
+    "boxEditEnabled": false
+  }
+}
+```
+
+Documentation du build fight : [`docs/custom-bots/06_BUILD_FIGHT.md`](docs/custom-bots/06_BUILD_FIGHT.md) · Documentation CustomBots : [`docs/custom-bots/`](docs/custom-bots/).
+
+### 🛠️ Compiler
+
+Prérequis : Windows 10/11, Visual Studio 2022 avec la charge de travail **Développement Desktop en C++** (MSVC v143), et Git avec les sous-modules.
+
+```powershell
+git clone --recursive https://github.com/paindepic/Evx-GS-Universal
+msbuild Evx.sln /m /p:Configuration=Release /p:Platform=x64
+```
+
+Sortie : `x64\Release\Core.dll`, `CoreClient.dll` et `CoreRedirect.dll`.
+
+### 🙌 Crédits & origine
+
+> **Core V2 — PongooDev et les contributeurs**
+> - Source d'origine : [github.com/PongooDev/CoreV2](https://github.com/PongooDev/CoreV2)
+> - Version précédente : [github.com/PongooDev/Core](https://github.com/PongooDev/Core)
+> - Discord officiel de Core : [discord.gg/coreuni](https://discord.gg/coreuni)
+>
+> Merci à PongooDev et à tous les contributeurs de Core V2 : sans leur travail, EvolutionX n'existerait pas. EvolutionX est un mod non officiel, sous licence **GPL-3.0** (voir [`LICENSE`](LICENSE)). Non affilié à Epic Games ; Fortnite est une marque d'Epic Games.
+
+---
+
+## English
+
+**EvolutionX (Evx)** is a **mod of [Core V2](https://github.com/PongooDev/CoreV2)** for Fortnite. It builds on PongooDev's community gameserver and adds a **CustomBots AI** layer: bots that read the situation, make decisions, build fast and fight like real players.
+
+> **Project origin.** EvolutionX is an unofficial community mod of Core V2. All credit for the base goes to **PongooDev** and the Core V2 contributors.
+> Original source: **[PongooDev/CoreV2](https://github.com/PongooDev/CoreV2)** · Official Core Discord: **[discord.gg/coreuni](https://discord.gg/coreuni)**.
+
+### ✨ What EvolutionX adds
+
+| System | Details |
+| --- | --- |
+| 🧠 **CustomBots brain** | 9 states (`None`, `Storm`, `Regroup`, `Hunt`, `Search`, `Loot`, `Harvest`, `TravelToPOI`, `Wander`), decisions every 0.20 s, 15 ms per-frame budget, up to 99 bots and 3 difficulty tiers (40% medium, 40% good, 20% elite). |
+| 🏗️ **Build fight** | **1000 unique patterns per bot** (10 archetypes × 100 variants) and 4 styles: `rusher`, `high-ground`, `turtle`, `editor`. The bot reads health, shield, distance, height, target visibility, recent damage, weapon and materials, then picks its build, high ground, box play or rush. |
+| ⚔️ **Combat & survival** | Defensive turbo-build, enemy box taking, window editing (opt-in `boxEditEnabled`), pump → SMG combo, covered healing, critical retreat below 35 HP and endgame tarp. |
+| 🚌 **Navigation & team** | Optimal bus jump, dive and glide, vehicles, storm rotation, revive at 50 m, regroup at 25 m and safe emotes after eliminations. |
+| 🧰 **Tools** | `bots_config.json`, `testbot` command, utility items (Rift-to-Go, Boogie Bomb, Grappler, Launch Pad) and trap handling. Supports the Fortnite x64 builds handled by Core V2 (1.1+). |
+
+### 📦 Installation
+
+EvolutionX is a mod of Core V2: it runs with the Core V2 launcher and backend, and ships no Fortnite game files, launcher or backend.
+
+1. Download the [latest release](https://github.com/paindepic/Evx-GS-Universal/releases/latest).
+2. Copy the three DLLs from the release into your Core V2 install, replacing the original server DLLs.
+3. Launch the game with your Core V2 launcher.
+
+The published files keep the names expected by the Core V2 launcher: `Core.dll`, `CoreClient.dll` and `CoreRedirect.dll`.
+
+### ⚙️ Configuration
+
+Place `bots_config.json` next to `Core.dll` (or point to it with the `BOTS_CONFIG_PATH` environment variable). The full example is in [`Server/CustomBots/bots_config.example.json`](Server/CustomBots/bots_config.example.json).
+
+```json
+{
+  "combat": {
+    "buildFightEnabled": true,
+    "buildFightAggression": 8,
+    "buildFightTriggerDistance": 4500.0,
+    "buildFightMinMaterials": 30,
+    "buildFightTurtleHealth": 35.0,
+    "boxEditEnabled": false
+  }
+}
+```
+
+Build fight docs: [`docs/custom-bots/06_BUILD_FIGHT.md`](docs/custom-bots/06_BUILD_FIGHT.md) · CustomBots docs: [`docs/custom-bots/`](docs/custom-bots/).
+
+### 🛠️ Build
+
+Requirements: Windows 10/11, Visual Studio 2022 with the **Desktop development with C++** workload (MSVC v143), and Git with submodules.
+
+```powershell
+git clone --recursive https://github.com/paindepic/Evx-GS-Universal
+msbuild Evx.sln /m /p:Configuration=Release /p:Platform=x64
+```
+
+Output: `x64\Release\Core.dll`, `CoreClient.dll` and `CoreRedirect.dll`.
+
+### 🙌 Credits & origin
+
+> **Core V2 — PongooDev and contributors**
+> - Original source: [github.com/PongooDev/CoreV2](https://github.com/PongooDev/CoreV2)
+> - Earlier version: [github.com/PongooDev/Core](https://github.com/PongooDev/Core)
+> - Official Core Discord: [discord.gg/coreuni](https://discord.gg/coreuni)
+>
+> Thank you to PongooDev and every Core V2 contributor: EvolutionX would not exist without your work. EvolutionX is an unofficial mod under the **GPL-3.0** license (see [`LICENSE`](LICENSE)). Not affiliated with Epic Games; Fortnite is a trademark of Epic Games.
