@@ -185,7 +185,8 @@ Règle : sous 15 m, un coup de pompe, puis bascule sur la mitraillette
 pendant que la pompe se réarme (`NextComboSwapAt` = temps de réarmement de la
 pompe, à fixer par l'exécuteur). Pendant le combo : strafe latéral par
 changements de direction (`StrafeSign` du contrôleur de base) et
-accroupissement par à-coups (`Crouch`), sans jamais rester immobile.
+accroupissement par à-coups (`Crouch`/`UnCrouch` via les fonctions réfléchies
+`ACharacter`, `CustomBotsComboStance`), sans jamais rester immobile.
 
 ## 8. Interdiction des escaliers infinis
 
@@ -209,6 +210,7 @@ infinie ni de bot perché hors de portée.
 | `combat.turboBuildCooldown` | 0.35 | délai minimal entre rafales (s) |
 | `combat.maxRampFloors` | 3 | plafond de paliers de rampe (1-3) |
 | `combat.shotgunRange` | 1500.0 | portée du corps-à-corps (uu) |
+| `combat.comboCrouch` | true | accroupissement par à-coups pendant le combo pompe → PM |
 | `combat.boxTakeEnabled` | true | active la prise de boîte |
 | `combat.resetEdits` | true | reset des éditions (mur du bot remis plein) |
 | `combat.boxTakeMaxDistance` | 600.0 | distance max de prise de boîte (uu) |
@@ -226,7 +228,10 @@ Tests unitaires de logique (à faire sur Windows ou par un harness) :
 - `ShouldTurboBuild` : dégât il y a 1 s, matériaux 10, cooldown écoulé → vrai ;
   aucun dégât → faux ; 0 matériau → faux ;
 - `CanAddRampFloor` : 2 paliers, max 3 → vrai ; 3 → faux ;
-- `ShouldTakeEnemyBox` : 5,9 m → vrai, 6,1 m → faux.
+- `ShouldTakeEnemyBox` : 5,9 m → vrai, 6,1 m → faux ;
+- `CustomBotsComboStance` : alterne `Crouch`/`UnCrouch` toutes les 0,35 s
+  pendant le combo et remet debout dès que la cible sort de `shotgunRange`
+  (non vérifié en boot).
 
 Critères en match :
 
@@ -244,9 +249,14 @@ déclencheur Turbo-Build (`CustomBotsTurboBuild` pose mur + rampe via la file
 `StartBuildingQueue` existante, plafond `maxRampFloors` par salve via
 `CanAddRampFloor`), focus Hunt vers la dernière position connue, combo
 pompe → PM sous `shotgunRange` dans `ManageWeapon` (`ShouldSwapToSmg`, retour
-à la pompe dès qu'elle est prête). Si la cible sort de `shotgunRange`,
-ou quand le bot ne tient plus la PM, `bCustomComboUsingSmg` est remis à faux :
-au retour au corps-à-corps, la pompe reprend en premier.
+à la pompe dès qu'elle est prête). Pendant ce combo, `CustomBotsComboStance`
+(appelé à chaque `Tick`) alterne `Crouch`/`UnCrouch` toutes les 0,35 s via
+les fonctions réfléchies d'`ACharacter` (`combat.comboCrouch`, vrai par
+defaut) et remet le bot debout dès que le combo s'arrête (soin, véhicule,
+chute, DBNO, étourdissement, tempête, construction) ; sans effet si le build
+n'expose pas ces fonctions. Non vérifié en boot. Si la cible sort de
+`shotgunRange`, ou quand le bot ne tient plus la PM, `bCustomComboUsingSmg`
+est remis à faux : au retour au corps-à-corps, la pompe reprend en premier.
 Prise de boîte : `boxTakeEnabled`/`ShouldTakeEnemyBox` (`boxTakeMaxDistance`)
 gatent la percée de `RangeAttack` et `BoxEditPoint` sert de point de visée ;
 la pièce ennemie est cassée par les tirs de base (ou la pioche si désarmé).

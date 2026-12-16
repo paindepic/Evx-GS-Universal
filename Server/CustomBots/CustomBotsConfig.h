@@ -62,6 +62,8 @@ namespace CustomBots
         float TurboBuildCooldown = 0.35f;
         int32_t MaxRampFloors = 3;
         float ShotgunRange = 1500.0f;
+        // Close-range combo: crouch/uncrouch jiggle while the pump and SMG are both in hand under shotgunRange.
+        bool bComboCrouch = true;
         bool bBoxTakeEnabled = true;
         bool bResetEdits = true;
         float BoxTakeMaxDistance = 600.0f;

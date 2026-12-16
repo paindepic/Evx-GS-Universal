@@ -34,7 +34,8 @@ Référence technique : `docs/custom-bots/01_BRAIN_AND_STATES.md` à
   `materialHarvestTarget` (`Harvest`).
 - **Combo pompe → PM (Lot B)** : `ShouldSwapToSmg` enchaîne la pompe puis la
   PM sous `shotgunRange` dans `ManageWeapon`, retour à la pompe dès qu'elle est
-  prête.
+  prête. Pendant le combo, `CustomBotsComboStance` alterne `Crouch`/`UnCrouch`
+  (`combat.comboCrouch`, vrai par défaut) et remet le bot debout à la fin.
 - **Déjà couvert par le contrôleur de base** : atterrissage toit, combat et
   ciblage natif, dégâts de tempête, saut/chute du bus (repli quand
   `ComputeBusJump` ne s'applique pas).

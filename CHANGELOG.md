@@ -46,7 +46,12 @@
   et `Harvest` depuis `bots_config.json`.
 - **Combo pompe → PM (Lot B)** : `ShouldSwapToSmg` enchaîne pompe puis PM sous
   `combat.shotgunRange` dans `ManageWeapon`, avec retour à la pompe dès
-  qu'elle est prête ; le plafond de rampes du turbo-build passe par
+  qu'elle est prête ; pendant le combo, `CustomBotsComboStance` alterne
+  `Crouch`/`UnCrouch` toutes les 0,35 s (`combat.comboCrouch`, vrai par défaut)
+  via les fonctions réfléchies d'`ACharacter`, et remet le bot debout dès que
+  le combo s'arrête (soin, véhicule, chute, DBNO, étourdissement, tempête,
+  construction) ; sans effet si le build n'expose pas ces fonctions. Non
+  vérifié en boot. Le plafond de rampes du turbo-build passe par
   `CanAddRampFloor`.
 - **Prise de boîte (Lot B, partielle)** : dans `RangeAttack`,
   `combat.boxTakeEnabled` et `ShouldTakeEnemyBox` (`boxTakeMaxDistance`,

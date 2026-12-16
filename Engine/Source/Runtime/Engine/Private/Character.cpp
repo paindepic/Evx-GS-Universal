@@ -30,6 +30,36 @@ void ACharacter::Jump()
     Params.Call(this);
 }
 
+void ACharacter::Crouch(bool bClientSimulation)
+{
+    UFunction* const Function = FindStaticFunction_Crouch();
+    if (!Function)
+    {
+        return;
+    }
+    Reflection::FParams Params(Function, true);
+    if (Params.Has(L"bClientSimulation"))
+    {
+        Params.Set(L"bClientSimulation", bClientSimulation);
+    }
+    Params.Call(this);
+}
+
+void ACharacter::UnCrouch(bool bClientSimulation)
+{
+    UFunction* const Function = FindStaticFunction_UnCrouch();
+    if (!Function)
+    {
+        return;
+    }
+    Reflection::FParams Params(Function, true);
+    if (Params.Has(L"bClientSimulation"))
+    {
+        Params.Set(L"bClientSimulation", bClientSimulation);
+    }
+    Params.Call(this);
+}
+
 float ACharacter::PlayAnimMontage(UObject* AnimMontage, float InPlayRate, FName StartSectionName)
 {
     UFunction* Function = FindStaticFunction_PlayAnimMontage();

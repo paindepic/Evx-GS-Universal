@@ -474,6 +474,7 @@ namespace
             Config.TurboBuildCooldown = FMath::Max(ReadFloat(Combat, L"turboBuildCooldown", Config.TurboBuildCooldown), 0.0f);
             Config.MaxRampFloors = FMath::Clamp(ReadInt(Combat, L"maxRampFloors", Config.MaxRampFloors), 1, 3);
             Config.ShotgunRange = FMath::Max(ReadFloat(Combat, L"shotgunRange", Config.ShotgunRange), 1.0f);
+            Config.bComboCrouch = ReadBool(Combat, L"comboCrouch", Config.bComboCrouch);
             Config.bBoxTakeEnabled = ReadBool(Combat, L"boxTakeEnabled", Config.bBoxTakeEnabled);
             Config.bResetEdits = ReadBool(Combat, L"resetEdits", Config.bResetEdits);
             Config.BoxTakeMaxDistance = FMath::Max(ReadFloat(Combat, L"boxTakeMaxDistance", Config.BoxTakeMaxDistance), 0.0f);

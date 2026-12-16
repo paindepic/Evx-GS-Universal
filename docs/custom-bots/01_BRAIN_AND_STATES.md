@@ -411,6 +411,7 @@ Structure JSON complète (toutes les clés, valeur = défaut) :
     "turboBuildCooldown": 0.35,
     "maxRampFloors": 3,
     "shotgunRange": 1500.0,
+    "comboCrouch": true,
     "boxTakeEnabled": true,
     "resetEdits": true,
     "boxTakeMaxDistance": 600.0,

@@ -22,6 +22,8 @@ class ACharacter : public APawn
     DefineUFunction(ClientCheatFly)
     DefineUFunction(ClientCheatGhost)
     DefineUFunction(Jump)
+    DefineUFunction(Crouch)
+    DefineUFunction(UnCrouch)
     DefineUFunction(PlayAnimMontage)
     DefineUFunction(StopAnimMontage)
 
@@ -41,6 +43,9 @@ public:
     void ApplyCheatMovement(ECheatMovement Movement);
     // The character jumps on its next movement update.
     void Jump();
+    // Starts or stops crouching through the engine's reflected Crouch/UnCrouch (no-op when a build lacks it).
+    void Crouch(bool bClientSimulation = false);
+    void UnCrouch(bool bClientSimulation = false);
     // ACharacter::PlayAnimMontage (UAnimMontage* AnimMontage, float InPlayRate, FName StartSectionName): the montage's
     // length, 0 when it didn't play. AFortPawn's override plays it through its ability system
     // (UAbilitySystemComponent::PlayMontage), which replicates it to the other players.

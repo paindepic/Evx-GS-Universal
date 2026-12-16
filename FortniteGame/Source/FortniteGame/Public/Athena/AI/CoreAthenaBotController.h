@@ -835,11 +835,15 @@ private:
     bool Bunker(float Now, AFortPawn* Threat, bool bUnknownThreat);
     // CustomBots Lot B: deterministic wall + ramp (max maxRampFloors ramps per burst) when shot with materials.
     bool CustomBotsTurboBuild(float Now, AFortPawn* Threat);
+    // CustomBots Lot B: close-range combo stance (combat.comboCrouch): crouch/uncrouch jiggle while the pump and SMG are
+    // both in hand under shotgunRange, standing up as soon as the combo ends or the bot heals, drives, skydives, is down,
+    // is stunned or rotates. Called from Tick.
+    void CustomBotsComboStance(float Now);
     // CustomBots Lot C: low endgame shelter (walls and a roof) in the final circles when low or under fire.
     bool CustomBotsEndgameTarp(float Now);
     // CustomBots Lot C: vehicle for a long storm rotation (ChooseVehicleKind, vehicleMinDistance): heads for a nearby
-    // Quadcrasher, Driftboard or Baller and gets in (CustomBotsUseVehicle), then drives it towards the next circle and
-    // gets out (CustomBotsVehicleTick, called every frame while bCustomDriving).
+    // Quadcrasher, Driftboard, Baller or Motorboat and gets in (CustomBotsUseVehicle), then drives it towards the next
+    // circle and gets out (CustomBotsVehicleTick, called every frame while bCustomDriving).
     bool CustomBotsUseVehicle(float Now);
     bool CustomBotsVehicleTick(float Now, float DeltaSeconds);
     void CustomBotsResetVehicle();
@@ -1058,11 +1062,14 @@ private:
     UClass* CustomEditedWallSolidClass = nullptr;
     float CustomEditedWallAt = 0.0f;
     float NextCustomWallEditAt = 0.0f;
-    // CustomBots Lot A/D: sprint-jump cadence, and Lot B close-range combo state (pump shot then SMG).
+    // CustomBots Lot A/D: sprint-jump cadence, and Lot B close-range combo state (pump shot then SMG, crouch jiggle).
     float NextCustomSprintJumpTime = 0.0f;
     bool bCustomComboUsingSmg = false;
     float NextCustomComboSwapAt = 0.0f;
     float CustomComboSwitchedAt = -100.0f;
+    bool bCustomComboStanceActive = false;
+    bool bCustomComboCrouched = false;
+    float NextCustomComboCrouchAt = 0.0f;
     // UFortAthenaAIBotBuildingComponent: the build under way (BuildQueue), the next piece's index, when the last piece went
     // up (LastBuildTime) and the wait before the next (DelayBeforeNextBuildPiece).
     FCoreAthenaBotBuildingQueue BuildQueue;

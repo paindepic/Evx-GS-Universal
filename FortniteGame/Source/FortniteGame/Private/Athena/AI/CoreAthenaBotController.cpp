@@ -2648,6 +2648,9 @@ bool FCoreAthenaBotController::SpawnPawnAt(const FVector& Location, float Yaw, b
     bCustomComboUsingSmg = false;
     NextCustomComboSwapAt = 0.0f;
     CustomComboSwitchedAt = -100.0f;
+    bCustomComboStanceActive = false;
+    bCustomComboCrouched = false;
+    NextCustomComboCrouchAt = 0.0f;
     NextCustomSprintJumpTime = 0.0f;
     // A player pawn takes its ability system (its player state's) in OnRep_PlayerState (AFortPlayerPawn's, 3.0
     // 0xDF4E10), which on the server only AFortPlayerController's possession runs: an AI controller's doesn't, and a
@@ -3776,6 +3779,9 @@ void FCoreAthenaBotController::Tick(float Now, float DeltaSeconds)
         Manager->RemoveFromAliveBots(this, GetEliminator(Pawn, Now));
         return;
     }
+    // CustomBots Lot B: crouch/uncrouch jiggle during the close-range combo, standing up as soon as it ends
+    // (combat.comboCrouch; no-op when Crouch/UnCrouch are not reflected by the build).
+    CustomBotsComboStance(Now);
     FollowSpecialEventInvincibility(Pawn);
     // Put in a skydive by the game from the ground: a rift's (GA_Rift_Athena_Skydive, PlayerAbilityClasses). 21.40's
     // UFortAthenaAIBotEvaluator_FreeFalling steers whenever the pawn skydives or glides, so the bot falls as it does
@@ -9886,6 +9892,84 @@ bool FCoreAthenaBotController::CustomBotsTurboBuild(float Now, AFortPawn* Threat
     return true;
 #else
     return false;
+#endif
+}
+
+void FCoreAthenaBotController::CustomBotsComboStance(float Now)
+{
+#if WITH_SERVER_CODE
+    AFortPlayerPawnAthena* Pawn = GetPawn();
+    ACharacter* const Character = Pawn ? static_cast<ACharacter*>(reinterpret_cast<APawn*>(Pawn)) : nullptr;
+    if (!Character)
+    {
+        bCustomComboStanceActive = false;
+        bCustomComboCrouched = false;
+        return;
+    }
+    const CustomBots::FConfig& Config = CustomBots::GetConfig();
+    bool bActive = false;
+    if (CustomBots::IsEnabled() && Config.bComboCrouch && State == ECoreAthenaBotState::Landed && !bCustomDriving && !Pawn->bIsDBNO
+        && !Pawn->bIsSkydiving && !Pawn->bIsParachuteOpen && !Pawn->bIsDying && !HealingItem && !HarvestTarget.Get() && !IsReviving()
+        && !IsDanceStunned() && BuildQueue.Descriptors.Num() == 0 && !ShouldHeadForSafeZone(Now)
+        && CustomBrainState != static_cast<uint8_t>(CustomBots::EBrainState::Storm))
+    {
+        AFortPawn* const Target = CurrentTarget.Get();
+        UCharacterMovementComponent* const Movement = Character->CharacterMovement;
+        const float Range = FMath::Clamp(Config.ShotgunRange, 500.0f, 4000.0f);
+        if (Movement && Movement->MovementMode == MoveWalking && Target && !Target->bIsDying && !Target->IsPendingKill()
+            && bHasVisualLineOfSightOnTarget && (LocationOf(Target) - LocationOf(Pawn)).Size() <= Range)
+        {
+            bool bHasShotgun = false;
+            bool bHasSmg = false;
+            for (const FCoreAthenaBotWeapon& Candidate : WeaponList)
+            {
+                if (!HasAmmoFor(Candidate))
+                {
+                    continue;
+                }
+                if (Candidate.Type == ECoreAthenaBotWeaponType::Shotgun)
+                {
+                    bHasShotgun = true;
+                }
+                else if (Candidate.Type == ECoreAthenaBotWeaponType::SMG)
+                {
+                    bHasSmg = true;
+                }
+            }
+            bActive = bHasShotgun && bHasSmg;
+        }
+    }
+    if (!bActive)
+    {
+        if (bCustomComboCrouched)
+        {
+            Character->UnCrouch();
+        }
+        bCustomComboStanceActive = false;
+        bCustomComboCrouched = false;
+        return;
+    }
+    if (!bCustomComboStanceActive)
+    {
+        bCustomComboStanceActive = true;
+        NextCustomComboCrouchAt = Now + 0.25f;
+        return;
+    }
+    if (Now >= NextCustomComboCrouchAt)
+    {
+        NextCustomComboCrouchAt = Now + 0.35f;
+        bCustomComboCrouched = !bCustomComboCrouched;
+        if (bCustomComboCrouched)
+        {
+            Character->Crouch();
+        }
+        else
+        {
+            Character->UnCrouch();
+        }
+    }
+#else
+    (void)Now;
 #endif
 }
 
