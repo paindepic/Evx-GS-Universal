@@ -71,13 +71,23 @@
   bois/pierre/métal (`CreateTemporaryItemInstanceBP` + `AddWorldItem`,
   `UpdateSlotItems` pour les soins). Message explicite si le bot n'expose pas
   d'inventaire ; seul le bot de test est touché.
+- **Bruit des tirs (Lot B)** : `FCoreAthenaBotController::FireShot` appelle
+  `CustomBots::OnBotFired` à chaque tir d'un bot (voie native ou voie Core,
+  hors pioche et hors échauffement) ; `CustomBotsRuntime` note le bruit avec
+  `NoteAudioNoise` pour chaque bot ennemi du tireur à moins de
+  `hearingRadius` (80 m par défaut). `OnBotDamaged` note aussi le bruit de
+  l'attaquant pour les autres bots ennemis à portée. Quand aucun ennemi n'est
+  vu ni mémorisé, le snapshot vise `LastHeardLocation` (lieu du bruit) pour
+  l'état `Hunt`. Le compteur `CustomRampFloors` du contrôleur est reporté au
+  runtime à chaque pensée via `GetCustomRampFloors()`. Les tirs des joueurs ne
+  sont entendus que lorsqu'ils touchent un bot.
 - **Limites restantes** : utilitaires et pièges restent au niveau des helpers
   de décision (les bots ne portent pas de gadget) ; les types `MobileBubble`
   et `Motorboat` de `ChooseVehicleKind` ne sont pas conduits ; l'édition
   fenêtre/triangle et `resetEdits` ne sont pas branchés (pas d'outil
-  d'édition côté `AAIController`). La conduite des véhicules et le loadout
-  `testbot` Chapitre 2 n'ont été vérifiés que statiquement : rien de tout cela
-  n'a été compilé ni booté ici.
+  d'édition côté `AAIController`). La conduite des véhicules, le loadout
+  `testbot` Chapitre 2 et le bruit des tirs n'ont été vérifiés que
+  statiquement : rien de tout cela n'a été compilé ni booté ici.
 
 ### Rebrand Evx (vagues 1 et 2)
 
@@ -145,14 +155,18 @@
 - **Cône de vision** (100° par défaut, portée 120 m) + **`LineTrace` strict**
   sur le canal Visibility : aucun tir à travers un mur.
 - **Mémoire de cible 5 s** (dernière position connue conservée) et
-  **détection audio 80 m** (les dégâts reçus enregistrent l'attaquant comme
-  bruit dans `hearingRadius`).
+  **détection audio 80 m** : dégâts reçus, bruit de l'attaquant noté pour les
+  autres bots ennemis à portée, et tirs des bots (`OnBotFired` depuis
+  `FireShot`) notés via `NoteAudioNoise` dans `hearingRadius` ; le snapshot
+  vise le lieu du bruit quand aucun ennemi n'est vu.
 - **Turbo-Build défensif** : déclencheur dès qu'un bot est touché
   (`turboBuildWindow` 1,5 s, cooldown 0,35 s, au moins 1 matériau), avec
   paramètres `ShouldTurboBuild`, `CanAddRampFloor`, `ShouldSwapToSmg`,
   `ShouldTakeEnemyBox`, `BoxEditPoint`.
-- **Box-Take & Edit** : fenêtre/triangle + reset (`resetEdits`), prise de mur
-  ennemie à moins de 6 m (`boxTakeMaxDistance`).
+- **Prise de boîte (partielle)** : `boxTakeEnabled` et `ShouldTakeEnemyBox`
+  (`boxTakeMaxDistance`, 6 m) gatent la percée d'un ennemi encaissé et
+  `BoxEditPoint` sert de point de visée ; l'édition fenêtre/triangle et
+  `resetEdits` restent des helpers.
 - **Combo Pompe-PM** sous 15 m (`shotgunRange`) avec strafe/crouch-spam.
 - **Interdiction des escaliers infinis** : plafond de 2 à 3 paliers de rampe
   (`maxRampFloors`, défaut 3).
@@ -165,8 +179,9 @@
   marge de fermeture, tampon de bord de zone (500 uu).
 - **Endgame Tarp** : abri/tunnel bas dans les cercles finaux
   (`endgameTarp`, phase ≥ 2, PV < 60 ou sous tir).
-- **Véhicules** pour les rotations de plus de **200 m** : Quadcrasher,
-  Hoverboard, Bulle Mobile, Bateau Chapitre 2 sur l'eau (`ChooseVehicleKind`).
+- **Véhicules** pour les rotations de plus de **200 m** : Quadcrasher et
+  Driftboard conduits vers le cercle (`ChooseVehicleKind`) ; Bulle Mobile et
+  Bateau Chapitre 2 restent des helpers de décision.
 - **Utilitaires** par priorité : Faille à emporter, Bulle protectrice,
   Boogie-Woogie (joueurs uniquement), Tremplin, Grappin (`ChooseUtility`),
   plus la décision de piège en `Hunt`/`BoxTake`.

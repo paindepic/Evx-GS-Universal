@@ -15,6 +15,13 @@ Référence technique : `docs/custom-bots/01_BRAIN_AND_STATES.md` à
   condition d'émote (`CanEmoteAfterElimination`) et véhicules
   (`ChooseVehicleKind`/`vehicleMinDistance` : `CustomBotsUseVehicle` et
   `CustomBotsVehicleTick`, Quadcrasher et Driftboard).
+- **Bruit et mémoire audio** : `CustomBots::OnBotFired` (appelé par `FireShot`
+  à chaque tir d'un bot) et `OnBotDamaged` notent le bruit pour les bots
+  ennemis dans `hearingRadius` (`NoteAudioNoise`) ; le snapshot vise
+  `LastHeardLocation` quand seul le bruit signale l'ennemi ; le compteur
+  `CustomRampFloors` du contrôleur est reporté au runtime
+  (`GetCustomRampFloors`). Les tirs des joueurs ne sont entendus qu'à
+  l'impact sur un bot.
 - **Navigation (Lot A)** : `ComputeBusJump` fixe l'heure de saut dans
   `AssignLandingSpots` quand le spot est dans la portée de voile configurée ;
   `diveFarDistance` (`FreeFalling`), `breakRoofOnLanding`

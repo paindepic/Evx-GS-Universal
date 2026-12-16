@@ -5347,6 +5347,11 @@ void FCoreAthenaBotController::FireShot(AFortPawn* Target, float Distance)
         if (ActivateWeaponFire(Weapon))
         {
             ++NativeShots;
+            if (CustomBots::IsEnabled())
+            {
+                // CustomBots: the shot is heard by the enemy bots inside their hearing radius.
+                CustomBots::OnBotFired(reinterpret_cast<const AFortPawn*>(Pawn));
+            }
             if (!bFireKnown && WeaponFireCheckTime <= 0.0f)
             {
                 WeaponFireAmmoBefore = AmmoBefore;
@@ -5372,6 +5377,11 @@ void FCoreAthenaBotController::FireShot(AFortPawn* Target, float Distance)
     if (Weapon && Held && Weapon->AmmoCount > 0)
     {
         Weapon->AmmoCount = Weapon->AmmoCount - 1;
+    }
+    // CustomBots: the fired round's noise reaches the enemy bots inside their hearing radius (not the pickaxe, not warmup).
+    if (Held && !bWarmupBrawl && CustomBots::IsEnabled())
+    {
+        CustomBots::OnBotFired(reinterpret_cast<const AFortPawn*>(Pawn));
     }
 
     // The hit: the shot's line, from the bot's eyes through its aim point (where its tracking has the target, plus the

@@ -453,6 +453,8 @@ public:
     // CustomBots directive pushed by CustomBotsRuntime on each staggered brain tick. BrainState is the
     // CustomBots::EBrainState value; the flags are plain so this shared header stays independent of Server/CustomBots.
     void SetCustomBotsDirective(uint8_t InBrainState, const FVector& InFocusLocation, bool bInHasFocus, bool bInTurboBuild, bool bInEndgameTarp);
+    // Ramp floors in the current turbo-build burst (CustomBotsTurboBuild), mirrored by CustomBotsRuntime.
+    int32_t GetCustomRampFloors() const { return CustomRampFloors; }
     void InitializeSkills(int32_t Level);
     // Spawns the warmup pawn at Location and possesses it.
     bool SpawnPawnAt(const FVector& Location, float Yaw, bool bSkydive);

@@ -85,6 +85,26 @@ namespace
         return nullptr;
     }
 
+    // Notes a noise for every bot of another team than Source, except Source's own pawn.
+    void NoteNoiseForBots(FCoreAthenaBotManager& Manager, const AFortPawn* Source, const FVector& NoiseLocation, float Now, const CustomBots::FConfig& Config)
+    {
+        if (!Source)
+        {
+            return;
+        }
+        const uint8_t SourceTeam = Manager.TeamOfPawn(Source);
+        for (FBotRuntime& Runtime : GRuntime.Bots)
+        {
+            FCoreAthenaBotController* const ListenerBot = Runtime.Bot.Get();
+            AFortPlayerPawnAthena* const ListenerPawn = ListenerBot ? ListenerBot->GetPawn() : nullptr;
+            if (!ListenerBot || !ListenerPawn || reinterpret_cast<const AFortPawn*>(ListenerPawn) == Source || ListenerPawn->IsPendingKill() || ListenerBot->GetTeam() == SourceTeam)
+            {
+                continue;
+            }
+            CustomBots::NoteAudioNoise(Runtime.Combat, LocationOf(ListenerPawn), NoiseLocation, Now, Config.HearingRadius);
+        }
+    }
+
     // The label above the bot's head: brain state, or the two live overlays
     // TURBO-BUILD (hit while holding materials) and HEAL (low health, no enemy in sight).
     const wchar_t* DebugStateLabel(const CustomBots::FBotSnapshot& Snapshot, const CustomBots::FCombatMemory& Combat, const CustomBots::FConfig& Config, float Now, CustomBots::EBrainState State)
@@ -124,6 +144,8 @@ namespace
         }
         const FVector Location = LocationOf(Pawn);
         Runtime.Pawn = TWeakObjectPtr<AFortPawn>(reinterpret_cast<AFortPawn*>(Pawn));
+        // Ramp floors counted by the base controller's current turbo-build burst (CustomBotsTurboBuild).
+        Runtime.Combat.RampFloors = Bot.GetCustomRampFloors();
 
         CustomBots::FBotSnapshot Snapshot;
         Snapshot.Now = Now;
@@ -197,13 +219,20 @@ namespace
                 Snapshot.EnemyDistance = Distance;
             }
         }
-        if (!Snapshot.bEnemyVisible && CustomBots::HasLiveMemory(Runtime.Combat, Now, Config.TargetMemorySeconds))
+        const bool bLiveMemory = CustomBots::HasLiveMemory(Runtime.Combat, Now, Config.TargetMemorySeconds);
+        const bool bHeardRecently = Runtime.Combat.LastHeardAt >= 0.0f && Now - Runtime.Combat.LastHeardAt <= Config.TargetMemorySeconds;
+        if (!Snapshot.bEnemyVisible && bLiveMemory)
         {
             Snapshot.EnemyLocation = Runtime.Combat.LastKnownLocation;
             Snapshot.EnemyDistance = Dist3D(Location, Snapshot.EnemyLocation);
         }
-        const bool bHeardRecently = Now - Runtime.Combat.LastHeardAt <= Config.TargetMemorySeconds && Runtime.Combat.LastHeardAt >= 0.0f;
-        Snapshot.bEnemyPresent = Snapshot.bEnemyVisible || CustomBots::HasLiveMemory(Runtime.Combat, Now, Config.TargetMemorySeconds) || bHeardRecently;
+        else if (!Snapshot.bEnemyVisible && bHeardRecently)
+        {
+            // A heard shot (another bot's gunfire or a hit taken): investigate where the noise came from.
+            Snapshot.EnemyLocation = Runtime.Combat.LastHeardLocation;
+            Snapshot.EnemyDistance = Dist3D(Location, Snapshot.EnemyLocation);
+        }
+        Snapshot.bEnemyPresent = Snapshot.bEnemyVisible || bLiveMemory || bHeardRecently;
 
         // Loot and containers close by.
         float BestLootSq = 3000.0f * 3000.0f;
@@ -505,7 +534,30 @@ namespace CustomBots
         if (Attacker)
         {
             NoteAudioNoise(Memory, LocationOf(Victim), LocationOf(Attacker), Now, Config.HearingRadius);
+            // The other enemy bots in range hear the attacker's shot too.
+            NoteNoiseForBots(*Manager, Attacker, LocationOf(Attacker), Now, Config);
         }
+#endif
+    }
+
+    void OnBotFired(const AFortPawn* Shooter)
+    {
+#if WITH_SERVER_CODE
+        const FConfig& Config = GetConfig();
+        if (!Config.bEnabled || !Shooter)
+        {
+            return;
+        }
+        FCoreAthenaBotManager* const Manager = FCoreAthenaBotManager::Get();
+        if (!Manager)
+        {
+            return;
+        }
+        AFortGameModeAthena* const GameMode = Manager->GetGameMode();
+        UWorld* const World = GameMode ? GameMode->GetWorld() : nullptr;
+        const float Now = World ? World->GetTimeSeconds() : 0.0f;
+        const FVector NoiseLocation = LocationOf(Shooter) + FVector(0.0f, 0.0f, 60.0f);
+        NoteNoiseForBots(*Manager, Shooter, NoiseLocation, Now, Config);
 #endif
     }
 

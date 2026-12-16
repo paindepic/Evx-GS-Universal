@@ -80,12 +80,17 @@ Défaut `hearingRadius = 8000 uu` (80 m). Quand vrai : `LastHeardAt = Now`,
 `LastHeardLocation = Noise`. Le snapshot considère un ennemi présent si un
 bruit a été retenu dans les 5 s (`bEnemyPresent`).
 
-Sources branchées aujourd'hui : les dégâts reçus. `OnBotDamaged` appelle
-`NoteDamaged`, puis `NoteAudioNoise` avec la position de l'attaquant comme
-bruit (retenu s'il est à moins de `hearingRadius` de la victime).
-L'enregistrement du bruit des tirs tiers (joueurs et autres bots) doit appeler
-`NoteAudioNoise` depuis le chemin de tir existant ; aucun hook `ProcessEvent`
-n'est ajouté (règle du projet).
+Sources branchées aujourd'hui : les dégâts reçus et les tirs des autres bots.
+`OnBotDamaged` appelle `NoteDamaged`, puis `NoteAudioNoise` avec la position de
+l'attaquant comme bruit (retenu s'il est à moins de `hearingRadius` de la
+victime) et note aussi ce bruit pour les autres bots ennemis de l'attaquant à
+portée. `FCoreAthenaBotController::FireShot` appelle `CustomBots::OnBotFired`
+à chaque tir (voie native `ActivateWeaponFire` et voie Core, hors pioche et
+hors échauffement) : chaque bot ennemi du tireur à moins de `hearingRadius`
+reçoit le bruit dans sa mémoire (`LastHeardAt`, `LastHeardLocation`). Le
+snapshot vise `LastHeardLocation` quand seul le bruit signale l'ennemi.
+Limite : les tirs des joueurs ne sont retenus que lorsqu'ils touchent un bot
+(`OnBotDamaged`) ; aucun hook `ProcessEvent` n'est ajouté (règle du projet).
 
 ## 5. Turbo-Build défensif
 
@@ -220,8 +225,14 @@ Prise de boîte : `boxTakeEnabled`/`ShouldTakeEnemyBox` (`boxTakeMaxDistance`)
 gatent la percée de `RangeAttack` et `BoxEditPoint` sert de point de visée ;
 la pièce ennemie est cassée par les tirs de base (ou la pioche si désarmé).
 
+Bruit des tirs : `CustomBots::OnBotFired`, appelé depuis `FireShot`, note le
+tir pour les bots ennemis dans `hearingRadius` ; `OnBotDamaged` note aussi le
+bruit de l'attaquant pour ces bots ; le snapshot vise le lieu du bruit
+(`LastHeardLocation`) quand aucun ennemi n'est vu. Les tirs des joueurs ne
+sont entendus qu'en cas d'impact sur un bot (pas de hook `ProcessEvent`).
+`RampFloors` : le compteur de paliers du contrôleur (`CustomRampFloors`) est
+reporté au runtime à chaque pensée via `GetCustomRampFloors()`.
+
 Encore au stade helpers, non branchés dans le contrôleur de base : édition
 fenêtre/triangle et `resetEdits` (pas d'outil d'édition côté
-`AAIController`), compteur `RampFloors` synchronisé avec le runtime, et
-émission de `NoteAudioNoise` pour les tirs tiers (seuls les dégâts et le bruit
-de l'attaquant sont notés). Aucune compilation ni boot n'a été réalisé ici.
+`AAIController`). Aucune compilation ni boot n'a été réalisé ici.

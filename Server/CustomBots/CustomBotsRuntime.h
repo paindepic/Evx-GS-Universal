@@ -9,7 +9,7 @@ class AFortPawn;
 // (docs/custom-bots/01_BRAIN_AND_STATES.md, "Anchors"):
 //   1. match init   : FCoreAthenaBotManager::Create
 //   2. cadenced tick: FCoreAthenaBotManager::Tick
-//   3. shots/damage : FCoreAthenaBotManager::ApplyBotDamage (and the base bot's hurt check)
+//   3. shots/damage : FCoreAthenaBotManager::ApplyBotDamage, the base bot's hurt check and FireShot
 //   4. match end    : FCoreAthenaBotManager::Tick's GetEndGame branch
 // Every entry point is null-safe and returns at once while the layer is disabled.
 namespace CustomBots
@@ -17,6 +17,8 @@ namespace CustomBots
     void OnMatchInit(AFortGameModeAthena* GameMode);
     void OnManagerTick(float Now, float DeltaSeconds);
     void OnBotDamaged(const AFortPawn* Victim, const AFortPawn* Attacker, float Damage);
+    // A bot's shot (FCoreAthenaBotController::FireShot): heard by the enemy bots inside hearingRadius.
+    void OnBotFired(const AFortPawn* Shooter);
     void OnMatchEnded();
 
     bool IsEnabled();

@@ -154,7 +154,7 @@ Règles appliquées :
 | --- | --- | --- | --- |
 | 1 | Init match | `FCoreAthenaBotManager::Create` (`CoreAthenaBotManager.cpp`) | `CustomBots::OnMatchInit(GameMode)` |
 | 2 | Tick cadencé 0,20 s | `FCoreAthenaBotManager::Tick`, juste après `RefreshEnemies(Now)` | `CustomBots::OnManagerTick(Now, DeltaSeconds)` |
-| 3 | ProcessEvent (tirs / dégâts) | `FCoreAthenaBotManager::ApplyBotDamage` et contrôle de baisse de vie/bouclier dans `FCoreAthenaBotController::Tick` | `CustomBots::OnBotDamaged(Victim, Attacker, Damage)` |
+| 3 | ProcessEvent (tirs / dégâts) | `FCoreAthenaBotManager::ApplyBotDamage`, contrôle de baisse de vie/bouclier dans `FCoreAthenaBotController::Tick` et `FCoreAthenaBotController::FireShot` | `CustomBots::OnBotDamaged(Victim, Attacker, Damage)` ; `CustomBots::OnBotFired(Shooter)` |
 | 4 | Fin de match | `FCoreAthenaBotManager::Tick`, branche `EAthenaGamePhase::GetEndGame` (état « fin de match » / `GetEndGame`) | `CustomBots::OnMatchEnded()` |
 
 ### 2.1 Ancre 1 — Init match
@@ -185,7 +185,10 @@ expose déjà deux notifications fiables de ces événements :
    contrôleur de base pour les tirs venant des joueurs ou d'armes natives.
 
 Ces deux chemins alimentent `CustomBots::OnBotDamaged(Victim, Attacker, Damage)`.
-La fonction mémorise la cible, l'attaquant, l'heure et le bruit audio associé
+Les tirs des bots alimentent aussi `CustomBots::OnBotFired(Shooter)` depuis
+`FireShot` (voie native ou voie Core) : chaque bot ennemi du tireur à portée
+d'écoute note le bruit (`NoteAudioNoise`).
+La fonction `OnBotDamaged` mémorise la cible, l'attaquant, l'heure et le bruit audio associé
 pour le Turbo-Build défensif et la réaction aux tirs, sans modifier le flux de
 dégâts. Le contexte runtime du bot est retrouvé par pointeur
 (`TWeakObjectPtr<FCoreAthenaBotController>`), pas par index de tableau : un
