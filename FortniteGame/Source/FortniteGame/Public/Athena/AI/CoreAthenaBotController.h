@@ -857,15 +857,16 @@ private:
     bool CustomBotsUseVehicle(float Now);
     bool CustomBotsVehicleTick(float Now, float DeltaSeconds);
     void CustomBotsResetVehicle();
-    // CustomBots box edit (combat.boxEditEnabled, off by default): edits the bot's own solid wall between it and a known
-    // enemy into a window, and puts it back to solid once the fight is over (resetEdits). Called from Tick.
+    // CustomBots box edit (combat.boxEditEnabled, off by default): edits the solid wall between it and a known enemy
+    // (its own, or the enemy's with boxEditEnemyWalls) into a triangle or window, and puts it back to solid once the
+    // fight is over (resetEdits). Called from Tick.
     void CustomBotsWallEditTick(float Now, bool bHeadingForSafeZone);
     // CustomBots utilities (survival.utilitiesEnabled): carries out ChooseUtility's pick (Rift-To-Go on a rotation,
     // Shield Bubble in a team fight, Boogie Bomb on a nearby player, Launch Pad on an escape, Grappler on a nearby
     // enemy) and uses up the item.
     bool CustomBotsUtilityTick(float Now, bool bHeadingForSafeZone);
-    // CustomBots traps (survival.trapsEnabled): places a carried floor trap on the ground between the bot and a known
-    // enemy inside survival.trapPlaceDistance, with the BlueprintClass of the trap item definition.
+    // CustomBots traps (survival.trapsEnabled): places a carried floor, wall or ceiling trap near a known enemy inside
+    // survival.trapPlaceDistance, with the BlueprintClass of the trap item definition.
     bool CustomBotsTrapTick(float Now, bool bHeadingForSafeZone);
     // CustomBots build fight (combat.buildFightEnabled): runs the bot's 1000-pattern rotation, starts the current beat's
     // queue (true) and lets RangeAttack rush during the move beat (CustomBotsBuildFightPushActive).

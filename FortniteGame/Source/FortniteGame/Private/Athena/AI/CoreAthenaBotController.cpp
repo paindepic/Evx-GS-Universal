@@ -11212,10 +11212,16 @@ bool FCoreAthenaBotController::CustomBotsTrapTick(float Now, bool bHeadingForSaf
         return false;
     }
     const FString TrapClassName = TrapClass->GetName();
-    if (TrapClassName.Contains(L"Wall", ESearchCase::IgnoreCase) || TrapClassName.Contains(L"Ceiling", ESearchCase::IgnoreCase))
+    const CustomBots::ETrapKind TrapKind = CustomBots::TrapKindOf(*TrapClassName);
+    if (TrapKind == CustomBots::ETrapKind::None)
     {
-        // Wall and ceiling traps need a matching surface; the bot only places floor traps on the ground.
+        // Unknown trap class: left out rather than dropped as a floor trap.
         NextCustomTrapAt = Now + 5.0f;
+        static int32_t LoggedUnknownTrap = 0;
+        if (LoggedUnknownTrap++ < 6)
+        {
+            UE_LOG(LogAthenaBots, Warning, TEXT("Battle Royale bots: %s's trap %s is not a floor, wall or ceiling trap (left out)"), *BotName, *NameOf(TrapItem));
+        }
         return false;
     }
     UWorld* const World = Manager->GetGameMode() ? Manager->GetGameMode()->GetWorld() : nullptr;
@@ -11228,29 +11234,75 @@ bool FCoreAthenaBotController::CustomBotsTrapTick(float Now, bool bHeadingForSaf
     {
         Toward = RotateYaw(FVector(1.0f, 0.0f, 0.0f), FacingYaw);
     }
-    const FVector Spot = Location + Toward * 150.0f;
-    FVector Hit;
-    UObject* HitActor = nullptr;
-    UObject* HitComponent = nullptr;
-    bool bFoundGround = UKismetSystemLibrary::LineTraceSingle(Pawn, FVector(Spot.X, Spot.Y, Location.Z + 100.0f), FVector(Spot.X, Spot.Y, Location.Z - 300.0f), 0, false, true, Hit, HitActor, HitComponent);
-    if (bFoundGround && HitActor && (Cast<APawn>(HitActor) || Cast<ABuildingTrap>(HitActor)))
+    const float Yaw = FMath::Atan2(Toward.Y, Toward.X) * (180.0f / 3.1415926535897932f);
+    FVector SpawnLocation;
+    FRotator SpawnRotation(0.0f, Yaw, 0.0f);
+    if (TrapKind == CustomBots::ETrapKind::Wall)
     {
-        bFoundGround = false;
-    }
-    if (!bFoundGround)
-    {
-        if (!UKismetSystemLibrary::LineTraceSingle(Pawn, Location, FVector(Location.X, Location.Y, Location.Z - 300.0f), 0, false, true, Hit, HitActor, HitComponent)
-            || (HitActor && (Cast<APawn>(HitActor) || Cast<ABuildingTrap>(HitActor))))
+        // A wall trap sticks on the vertical wall between the bot and its target, facing out towards the bot.
+        const FVector Eye(Location.X, Location.Y, Location.Z + 60.0f);
+        const FVector Aim(TargetLocation.X, TargetLocation.Y, TargetLocation.Z + 40.0f);
+        FVector Hit;
+        FVector Normal;
+        UObject* HitActor = nullptr;
+        UObject* HitComponent = nullptr;
+        if (!UKismetSystemLibrary::LineTraceSingle(Pawn, Eye, Aim, 0, false, true, Hit, HitActor, HitComponent, &Normal))
         {
             return false;
         }
+        ABuildingSMActor* const Wall = HitActor ? Cast<ABuildingSMActor>(HitActor) : nullptr;
+        if (!Wall || Cast<ABuildingTrap>(HitActor) || Wall->bDestroyed || Wall->IsPendingKill() || FMath::Abs(Normal.Z) > 0.5f)
+        {
+            return false;
+        }
+        SpawnLocation = Hit + Normal * 5.0f;
+        SpawnRotation = FRotator(0.0f, FMath::Atan2(Normal.Y, Normal.X) * (180.0f / 3.1415926535897932f), 0.0f);
     }
-    const FVector SpawnLocation = Hit + FVector(0.0f, 0.0f, 5.0f);
+    else if (TrapKind == CustomBots::ETrapKind::Ceiling)
+    {
+        // A ceiling trap hangs under the roof or floor above the bot, upside down, facing towards the target's yaw.
+        FVector Hit;
+        FVector Normal;
+        UObject* HitActor = nullptr;
+        UObject* HitComponent = nullptr;
+        if (!UKismetSystemLibrary::LineTraceSingle(Pawn, FVector(Location.X, Location.Y, Location.Z + 60.0f), FVector(Location.X, Location.Y, Location.Z + 460.0f), 0, false, true, Hit,
+                HitActor, HitComponent, &Normal))
+        {
+            return false;
+        }
+        ABuildingSMActor* const Ceiling = HitActor ? Cast<ABuildingSMActor>(HitActor) : nullptr;
+        if (!Ceiling || Cast<ABuildingTrap>(HitActor) || Ceiling->bDestroyed || Ceiling->IsPendingKill() || Normal.Z > -0.5f)
+        {
+            return false;
+        }
+        SpawnLocation = Hit + Normal * 5.0f;
+        SpawnRotation = FRotator(0.0f, Yaw, 180.0f);
+    }
+    else
+    {
+        const FVector Spot = Location + Toward * 150.0f;
+        FVector Hit;
+        UObject* HitActor = nullptr;
+        UObject* HitComponent = nullptr;
+        bool bFoundGround = UKismetSystemLibrary::LineTraceSingle(Pawn, FVector(Spot.X, Spot.Y, Location.Z + 100.0f), FVector(Spot.X, Spot.Y, Location.Z - 300.0f), 0, false, true, Hit, HitActor, HitComponent);
+        if (bFoundGround && HitActor && (Cast<APawn>(HitActor) || Cast<ABuildingTrap>(HitActor)))
+        {
+            bFoundGround = false;
+        }
+        if (!bFoundGround)
+        {
+            if (!UKismetSystemLibrary::LineTraceSingle(Pawn, Location, FVector(Location.X, Location.Y, Location.Z - 300.0f), 0, false, true, Hit, HitActor, HitComponent)
+                || (HitActor && (Cast<APawn>(HitActor) || Cast<ABuildingTrap>(HitActor))))
+            {
+                return false;
+            }
+        }
+        SpawnLocation = Hit + FVector(0.0f, 0.0f, 5.0f);
+    }
     FActorSpawnParameters SpawnParameters;
     SpawnParameters.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
     FTransform SpawnTransform;
-    const float Yaw = FMath::Atan2(Toward.Y, Toward.X) * (180.0f / 3.1415926535897932f);
-    SpawnTransform.Rotation = FRotator(0.0f, Yaw, 0.0f).Quaternion();
+    SpawnTransform.Rotation = SpawnRotation.Quaternion();
     SpawnTransform.SetLocation(SpawnLocation);
     ABuildingTrap* const Trap = Cast<ABuildingTrap>(World->SpawnActor(TrapClass, &SpawnTransform, SpawnParameters));
     if (!Trap)
@@ -11282,7 +11334,8 @@ bool FCoreAthenaBotController::CustomBotsTrapTick(float Now, bool bHeadingForSaf
     static int32_t LoggedTraps = 0;
     if (LoggedTraps++ < 24)
     {
-        UE_LOG(LogAthenaBots, Log, TEXT("Battle Royale bots: %s places %s on the ground %.0f m from %s"), *BotName, *NameOf(TrapItem), Distance / 100.0f, *NameOf(Target));
+        UE_LOG(LogAthenaBots, Log, TEXT("Battle Royale bots: %s places %s (%s) %.0f m from %s"), *BotName, *NameOf(TrapItem),
+            TrapKind == CustomBots::ETrapKind::Wall ? L"wall" : TrapKind == CustomBots::ETrapKind::Ceiling ? L"ceiling" : L"floor", Distance / 100.0f, *NameOf(Target));
     }
     return true;
 #else

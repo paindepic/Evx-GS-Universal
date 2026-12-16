@@ -1,5 +1,33 @@
 # Changelog — Evx (EvolutionX)
 
+## [v1.6.0] — 16 décembre 2026
+
+### CustomBots — Pièges muraux et de plafond
+
+- **Type de piège** : `TrapKindOf` (`CustomBotsSurvival.h/.cpp`) lit le nom de
+  la classe du piège (`Floor`, `Wall`, `Ceiling`, `None` si inconnu) au lieu
+  d'ignorer les pièges muraux et de plafond.
+- **Pose sur un mur** : `CustomBotsTrapTick` trace des yeux du bot vers la
+  poitrine de l'ennemi ; si un mur vertical (`ABuildingSMActor` non piège)
+  bloque la vue, le piège est posé 5 uu devant la surface, aligné sur sa
+  normale (face au bot). Rien n'est posé si l'ennemi est à découvert.
+- **Pose au plafond** : trace vers le haut jusqu'à 4 m ; si un toit ou un
+  plancher est trouvé (normale vers le bas), le piège est posé 5 uu dessous,
+  renversé (`roll` 180°), orienté vers l'ennemi.
+- **Sol et classes inconnues** : le sol garde la trace avant avec repli sous le
+  bot ; une classe de piège hors sol/mur/plafond est laissée de côté avec un
+  avertissement au lieu d'être posée au sol par erreur.
+- **Documentation et commentaires** : doc 04 (pièges et limites), doc 01
+  (limites), doc 03 (statut réel de l'édition des murs, branchée mais opt-in),
+  plan d'intégration et README FR/EN mis à jour ; le commentaire de
+  `CustomBotsWallEditTick` mentionne le mur ennemi et le triangle.
+- **Vérification** : compilation MSVC via CI, test g++ local de
+  `CustomBotsSurvival.cpp` (`TrapKindOf` sur les trois types, classe inconnue
+  et pointeur nul). L'orientation réelle des pièges muraux et de plafond en
+  jeu reste à confirmer en boot.
+
+Evx ❤️
+
 ## [v1.5.1] — 16 décembre 2026
 
 ### Statut du projet — alpha, en construction et en test

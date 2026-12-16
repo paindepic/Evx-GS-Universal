@@ -37,6 +37,14 @@ namespace CustomBots
         BoogieBomb
     };
 
+    enum class ETrapKind : uint8_t
+    {
+        None = 0,
+        Floor,
+        Wall,
+        Ceiling
+    };
+
     // Healing under cover, in strict order: Medkit (health below the medkit
     // threshold), Bandage (health below the bandage threshold), Small Shield then
     // Shield Potion (shield below the shield threshold), then the Chug Jug when
@@ -59,6 +67,10 @@ namespace CustomBots
     EUtilityKind ChooseUtility(bool bNeedsRotation, bool bNeedsEscape, bool bEnemyNearby, bool bEnemyIsPlayer, bool bTeamFight,
         bool bHasRift, bool bHasShieldBubble, bool bHasGrappler, bool bHasLaunchPad, bool bHasBoogieBomb);
 
-    // Trap placement: enabled, a trap carried and an enemy inside the placement distance (Floor traps on the ground).
+    // Trap placement: enabled, a trap carried and an enemy inside the placement distance.
     bool ShouldPlaceTrap(float DistanceToEnemy, bool bHasTrap, float TrapPlaceDistance, bool bConfigEnabled);
+
+    // Trap kind from the trap blueprint class name ("Trap_Floor_...", "Trap_Wall_...", "Trap_Ceiling_..."),
+    // case-insensitive; None when the class is not a known floor, wall or ceiling trap.
+    ETrapKind TrapKindOf(const wchar_t* ClassName);
 }

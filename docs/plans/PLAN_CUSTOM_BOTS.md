@@ -8,6 +8,14 @@ Référence technique : `docs/custom-bots/01_BRAIN_AND_STATES.md` à
 
 ## 0. Statut d'intégration (mis à jour)
 
+- **Pièges muraux et de plafond (v1.6.0)** : `TrapKindOf`
+  (`CustomBotsSurvival.h/.cpp`) classe le piège par son nom de classe
+  (`Floor`, `Wall`, `Ceiling`, `None`) ; `CustomBotsTrapTick` pose le piège
+  au sol (trace avant, repli sous le bot), sur un mur vertical entre le bot
+  et l'ennemi (trace yeux → cible, normale de surface) ou sous un plafond
+  (trace vers le haut jusqu'à 4 m, piège renversé). Une classe inconnue est
+  laissée de côté. Vérifié localement (g++ sur `CustomBotsSurvival.cpp`) et
+  compilation CI OK (v1.6.0) ; orientation mur/plafond à confirmer en boot.
 - **Farm actif, valeur des armes et coffres (v1.5.0)** : `WeaponValue` note
   chaque arme (DPS, rareté, bonus boss légendaire/mythique, type) ;
   `IsBetterWeapon` et `WeaponSlotFor` s'en servent pour les échanges (la
@@ -97,21 +105,20 @@ Référence technique : `docs/custom-bots/01_BRAIN_AND_STATES.md` à
 - **Prise de boîte (Lot B, partielle)** : `boxTakeEnabled` et
   `ShouldTakeEnemyBox` (`boxTakeMaxDistance`) gatent la percée d'un ennemi
   encaissé dans `RangeAttack`, avec `BoxEditPoint` comme point de visée ;
-  l'édition d'un mur du bot en fenêtre (`CustomBotsWallEditTick`) et le retour
-  au mur plein (`resetEdits`) sont branchés derrière `boxEditEnabled`
-  (**false par défaut**, appel natif avec `Placer` nul non testé en boot) ;
-  l'édition du mur ennemi et le triangle restent des helpers. Search et Loot
-  trient aussi par distance au focus du cerveau.
+  l'édition d'un mur (propre ou ennemi, en triangle ou fenêtre) par
+  `CustomBotsWallEditTick` et le retour au mur plein (`resetEdits`) sont
+  branchés derrière `boxEditEnabled` (**false par défaut**, appel natif avec
+  `Placer` nul non testé en boot). Search et Loot trient aussi par distance au
+  focus du cerveau.
 - **`testbot` Chapitre 2 (Lot D)** : sur les builds à bots natifs Epic,
   `TestBot` appelle `SpawnBot` puis `GivePhoebeTestBotLoadout` : armes natives
   remplacées par le fusil et la pompe (`SwapGrantedItems`), 300 munitions par
   arme, 3 Medkits, 6 Bandages et 500 bois/pierre/métal dans l'`AFortInventory`
   du bot Phoebe ; message explicite sans inventaire. Vérifié statiquement
   seulement.
-- **Encore au stade décision/helpers, non branché** : édition du mur ennemi
-  et triangle (pas d'outil d'édition côté `AAIController`).
-- **Non vérifié ici** : compilation MSVC `Release | x64` et boots headless
-  (environnement Linux sans MSVC/jeu). Voir `CHANGELOG.md`.
+- **Non vérifié ici** : boots headless et tests en jeu (environnement Linux
+  sans MSVC/jeu). La compilation `Release | x64` est vérifiée par la CI
+  GitHub Actions. Voir `CHANGELOG.md`.
 
 ## 1. État actuel (point de départ)
 

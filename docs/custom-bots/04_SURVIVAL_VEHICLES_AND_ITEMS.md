@@ -193,20 +193,30 @@ miroitent dans `SyncSpectatorInventory`, les oublient avec
 piège et une cible vivante à portée (`survival.trapPlaceDistance`, 9 m), il
 lit la propriété `BlueprintClass` de l'item (`UFortDecoItemDefinition`, soft
 class ou classe dure selon le build), vérifie que la classe est un
-`ABuildingTrap`, puis fait apparaître le piège au sol devant lui (trace vers
-l'avant, refus des pawns et pièges existants, repli sous le bot), orienté vers
-l'ennemi. Il appelle `InitializeBuildingActor` (`Spawned`) puis
-`PostInitializeSpawnedBuildingActor`, marque `bPlayerPlaced`, règle l'équipe
-sur celle du bot, décrémente `Traps`, miroite l'inventaire et applique
-`survival.trapCooldown` (2,5 s). Les pièges muraux/plafond (`Wall`/`Ceiling`
-dans le nom de classe) sont ignorés : seuls les pièges de sol sont posés.
+`ABuildingTrap`, puis choisit le type par le nom de classe (`TrapKindOf` :
+`Floor`, `Wall`, `Ceiling` ; une classe inconnue est laissée de côté) :
+
+- **sol** : trace vers l'avant puis repli sous le bot (refus des pawns et
+  pièges existants), 5 uu au-dessus du sol, orienté vers l'ennemi ;
+- **mur** : trace des yeux vers la poitrine de l'ennemi ; accepte un mur
+  vertical (`ABuildingSMActor` non piège, normale quasi horizontale) et pose
+  le piège 5 uu devant la surface, son avant aligné sur la normale (face au
+  bot) ; rien si aucun mur ne bloque la ligne de vue ;
+- **plafond** : trace vers le haut jusqu'à 4 m ; accepte un toit ou plancher
+  (`ABuildingSMActor` non piège, normale vers le bas), pose le piège 5 uu
+  dessous, renversé (`roll` 180°), orienté vers l'ennemi.
+
+Le piège est ensuite initialisé comme avant : `InitializeBuildingActor`
+(`Spawned`) puis `PostInitializeSpawnedBuildingActor`, `bPlayerPlaced`, équipe
+du bot, décrément de `Traps`, miroir de l'inventaire et
+`survival.trapCooldown` (2,5 s).
 
 **Limites** : la pose de pièges dépend de la présence de `BlueprintClass` et
-du nom de classe (les pièges muraux/plafond ne sont pas posés sur un mur) ;
-la Bulle protectrice dépend de l'`AbilitySet` du gadget et de l'aptitude
-`Bubble`/`Shield` (sinon la première aptitude du set). Le tout n'a été vérifié
-ni en compilation MSVC locale ni en boot en match ici : seule la CI GitHub
-Actions compile.
+du nom de classe ; l'orientation des pièges muraux et de plafond (normale de
+surface, `roll` 180°) n'a pas été vérifiée en boot. La Bulle protectrice
+dépend de l'`AbilitySet` du gadget et de l'aptitude `Bubble`/`Shield` (sinon
+la première aptitude du set). Le tout n'a été vérifié ni en compilation MSVC
+locale ni en boot en match ici : seule la CI GitHub Actions compile.
 
 ## 6. Paramètres
 
@@ -243,6 +253,8 @@ Tests de logique :
   pas de `BoogieBomb` ; combat d'équipe + Bulle → `ShieldBubble`.
 - `ShouldPlaceTrap` : 500 uu avec piège et config active → vrai ; 1200 uu →
   faux ; sans piège ou config coupée → faux ; borne minimale de 100 uu.
+- `TrapKindOf` : `Trap_Floor_*` → `Floor`, `Trap_Wall_*` → `Wall`,
+  `trap_ceiling_*` → `Ceiling`, classe inconnue ou nulle → `None`.
 
 Critères en match :
 
@@ -282,8 +294,8 @@ Branché depuis v1.1.0 : inventaire `Utilities`/`Traps`, exécuteurs
 `ChooseUtility`. Depuis v1.3.0 : **Bulle protectrice** (`UseShieldBubble` via
 `UFortGadgetItemDefinition::AbilitySet`, avec repli sur les autres utilitaires
 si l'activation échoue) et **pose de pièges** (`CustomBotsTrapTick`,
-`BlueprintClass` → `ABuildingTrap` au sol devant le bot, `survival.trapsEnabled`,
-`trapPlaceDistance`, `trapCooldown`). Le type `Motorboat` de
+`BlueprintClass` → `ABuildingTrap`, `TrapKindOf` pour sol, mur ou plafond,
+`survival.trapsEnabled`, `trapPlaceDistance`, `trapCooldown`). Le type `Motorboat` de
 `ChooseVehicleKind` est branché sur le chemin générique (détecté par nom,
 actif seulement si un tel véhicule existe, donc dormant en 10.40).
 L'ensemble (utilitaires, pièges, édition ennemie/triangle) n'a été vérifié ni

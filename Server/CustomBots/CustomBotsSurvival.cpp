@@ -108,4 +108,49 @@ namespace CustomBots
         const float Range = TrapPlaceDistance < 100.0f ? 100.0f : TrapPlaceDistance;
         return bConfigEnabled && bHasTrap && DistanceToEnemy >= 0.0f && DistanceToEnemy <= Range;
     }
+
+    static wchar_t LowerAscii(wchar_t Character)
+    {
+        return Character >= L'A' && Character <= L'Z' ? static_cast<wchar_t>(Character - L'A' + L'a') : Character;
+    }
+
+    static bool ContainsNoCase(const wchar_t* Text, const wchar_t* Needle)
+    {
+        if (!Text || !Needle || !*Needle)
+        {
+            return false;
+        }
+        for (const wchar_t* Start = Text; *Start; ++Start)
+        {
+            const wchar_t* Left = Start;
+            const wchar_t* Right = Needle;
+            while (*Left && *Right && LowerAscii(*Left) == LowerAscii(*Right))
+            {
+                ++Left;
+                ++Right;
+            }
+            if (!*Right)
+            {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    ETrapKind TrapKindOf(const wchar_t* ClassName)
+    {
+        if (ContainsNoCase(ClassName, L"wall"))
+        {
+            return ETrapKind::Wall;
+        }
+        if (ContainsNoCase(ClassName, L"ceiling"))
+        {
+            return ETrapKind::Ceiling;
+        }
+        if (ContainsNoCase(ClassName, L"floor"))
+        {
+            return ETrapKind::Floor;
+        }
+        return ETrapKind::None;
+    }
 }

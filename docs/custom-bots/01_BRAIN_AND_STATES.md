@@ -601,15 +601,17 @@ Intégration des exécuteurs (mise à jour) :
 - les utilitaires et pièges sont portés et ramassés (`Utilities`, `Traps`),
   `CustomBotsUtilityTick` exécute `ChooseUtility` (Rift-To-Go, Boogie-Woogie,
   Tremplin, Grappin, **Bulle protectrice** via l'`AbilitySet` du gadget) et
-  `CustomBotsTrapTick` pose les pièges de sol devant le bot (doc 04).
+  `CustomBotsTrapTick` pose les pièges au sol, sur un mur entre le bot et
+  l'ennemi ou sous un plafond (`TrapKindOf`, doc 04).
 
 Limites connues et travail restant :
 
 - La **Bulle protectrice** dépend de l'`AbilitySet` du gadget et de l'aptitude
-  `Bubble`/`Shield` (sinon la première du set) ; la **pose de pièges** ne pose
-  que les pièges de sol (`Wall`/`Ceiling` ignorés) et dépend de la propriété
-  `BlueprintClass` de l'item (doc 04, section 5). L'édition des murs (ennemi,
-  triangle, fenêtre) reste opt-in (`boxEditEnabled`, défaut false). Les
+  `Bubble`/`Shield` (sinon la première du set) ; la **pose de pièges** (sol,
+  mur, plafond via le nom de classe et `BlueprintClass`) dépend de la surface
+  trouvée et son orientation mur/plafond n'est pas vérifiée en boot (doc 04,
+  section 5). L'édition des murs (ennemi, triangle, fenêtre) reste opt-in
+  (`boxEditEnabled`, défaut false). Les
   véhicules sont branchés pour les Quadcrasher, Driftboard, Baller et
   Motorboat (Chapitre 2, dormant en 10.40) mais non vérifiés en match.
 - Sur les builds à bots natifs Epic (Chapitre 2), `testbot` donne le loadout

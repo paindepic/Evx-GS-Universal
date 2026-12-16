@@ -109,7 +109,7 @@ namespace CustomBots
         float UtilityCooldown = 4.0f;
         float UtilityEnemyRadius = 2500.0f;
         float BoogieBombRadius = 900.0f;
-        // Trap placement (floor traps dropped on the ground between the bot and a known enemy).
+        // Trap placement (floor, wall and ceiling traps spawned near a known enemy).
         bool bTrapsEnabled = true;
         float TrapPlaceDistance = 900.0f;
         float TrapCooldown = 2.5f;

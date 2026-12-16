@@ -296,12 +296,13 @@ d'impact sur un bot (pas de hook `ProcessEvent`).
 `RampFloors` : le compteur de paliers du contrôleur (`CustomRampFloors`) est
 reporté au runtime à chaque pensée via `GetCustomRampFloors()`.
 
-Encore au stade helpers, non branchés dans le contrôleur de base :
-`BoxEditPoint` pour le mur ennemi et l'édition triangle (pas d'outil
-`AFortPlayerController` côté `AAIController`). L'édition fenêtre du mur du bot
-est branchée mais désactivée par défaut (`boxEditEnabled: false`) : l'appel
-natif `ReplaceBuildingActor` avec `Placer` nul n'a pas été vérifié en boot.
-Aucune compilation ni boot n'a été réalisé ici.
+L'édition des murs est branchée dans `CustomBotsWallEditTick` pour le mur du
+bot comme pour celui de l'ennemi (`boxEditEnemyWalls`), avec la classe
+triangle en priorité (`boxEditTriangle`) puis fenêtre ; elle reste désactivée
+par défaut (`boxEditEnabled: false`) car l'appel natif `ReplaceBuildingActor`
+avec `Placer` nul n'a pas été vérifié en boot. `BoxEditPoint` reste le helper
+de point de visée de la prise de boîte. La compilation est faite par la CI ;
+aucun boot en match n'a été réalisé ici.
 
 ## 6. Build fight (1000 patterns par bot)
 
