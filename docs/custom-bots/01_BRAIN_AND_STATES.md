@@ -417,7 +417,7 @@ Structure JSON complète (toutes les clés, valeur = défaut) :
     "boxTakeEnabled": true,
     "resetEdits": true,
     "boxTakeMaxDistance": 600.0,
-    "boxEditEnabled": false,
+    "boxEditEnabled": true,
     "boxEditMaxDistance": 4000.0,
     "boxEditEnemyWalls": true,
     "boxEditTriangle": true,
@@ -593,11 +593,12 @@ Intégration des exécuteurs (mise à jour) :
   de réanimation, la condition d'émote et les véhicules de rotation
   (`ChooseVehicleKind` : Quadcrasher, Driftboard, Baller, Motorboat ; doc 04).
 - l'édition des murs (`combat.boxEditEnabled`) est branchée dans le contrôleur
-  mais **désactivée par défaut** tant qu'elle n'a pas été testée en boot
-  (appel natif `ReplaceBuildingActor` avec contrôleur nul) : mur propre ou
-  ennemi (`boxEditEnemyWalls`), triangle si la classe existe
-  (`boxEditTriangle`) sinon fenêtre ; `resetEdits` remet la classe solide et
-  l'équipe d'origine quand le combat est fini (doc 03) ;
+  et **active par défaut** depuis la v1.7.0 (désactivable avec
+  `boxEditEnabled: false`) ; l'appel natif `ReplaceBuildingActor` avec
+  contrôleur nul n'a pas encore été vérifié en boot : mur propre ou ennemi
+  (`boxEditEnemyWalls`), triangle si la classe existe (`boxEditTriangle`) sinon
+  fenêtre ; `resetEdits` remet la classe solide et l'équipe d'origine quand le
+  combat est fini (doc 03) ;
 - les utilitaires et pièges sont portés et ramassés (`Utilities`, `Traps`),
   `CustomBotsUtilityTick` exécute `ChooseUtility` (Rift-To-Go, Boogie-Woogie,
   Tremplin, Grappin, **Bulle protectrice** via l'`AbilitySet` du gadget) et
@@ -610,10 +611,11 @@ Limites connues et travail restant :
   `Bubble`/`Shield` (sinon la première du set) ; la **pose de pièges** (sol,
   mur, plafond via le nom de classe et `BlueprintClass`) dépend de la surface
   trouvée et son orientation mur/plafond n'est pas vérifiée en boot (doc 04,
-  section 5). L'édition des murs (ennemi, triangle, fenêtre) reste opt-in
-  (`boxEditEnabled`, défaut false). Les
-  véhicules sont branchés pour les Quadcrasher, Driftboard, Baller et
-  Motorboat (Chapitre 2, dormant en 10.40) mais non vérifiés en match.
+  section 5). L'édition des murs (ennemi, triangle, fenêtre) est active par
+  défaut (`boxEditEnabled`, true ; la mettre à false pour la désactiver) mais
+  l'appel natif `ReplaceBuildingActor` avec `Placer` nul n'est pas vérifié en
+  boot. Les véhicules sont branchés pour les Quadcrasher, Driftboard, Baller
+  et Motorboat (Chapitre 2, dormant en 10.40) mais non vérifiés en match.
 - Sur les builds à bots natifs Epic (Chapitre 2), `testbot` donne le loadout
   (AR, pompe, soins, gadgets utilitaires, piège, 500 matériaux) à l'inventaire
   du bot Phoebe, mais cela n'a été vérifié que statiquement (ni compilation ni

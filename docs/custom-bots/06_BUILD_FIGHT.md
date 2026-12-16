@@ -134,12 +134,15 @@ chaque archétype, soit les 1000 patterns, dans un ordre qui lui est propre.
 - Priorités : la tempête (`bHeadingForSafeZone`), les soins, la retraite
   critique, les utilitaires et les véhicules passent avant ; le build fight
   s'arrête et se réinitialise quand la cible meurt, disparaît ou change.
-- **Sécurité du mur avant** : tant que `combat.boxEditEnabled` est faux
-  (défaut), les pièces `WallForward` des patterns sont ignorées à l'exécution.
-  Le bot garde donc une couverture à trois murs + cône ouverte vers l'ennemi
-  et continue de voir et de tirer sans rester enfermé. Avec l'édition activée,
-  les boîtes complètes sont construites et `CustomBotsWallEditTick` ouvre la
-  fenêtre.
+- **Sécurité du mur avant** : depuis la v1.7.0, `combat.boxEditEnabled` est
+  vrai par défaut et les pièces `WallForward` des patterns sont posées quand
+  l'édition des murs est disponible sur le build (`AllPlayerBuildableClasses`
+  et slot natif `ReplaceBuildingActor` présents). Les boîtes complètes sont
+  alors construites et `CustomBotsWallEditTick` ouvre un triangle ou une
+  fenêtre. Si `boxEditEnabled` est faux ou si l'édition manque sur le build,
+  les pièces `WallForward` sont ignorées : le bot garde une couverture à trois
+  murs + cône ouverte vers l'ennemi et continue de voir et de tirer sans rester
+  enfermé.
 - **Aucun hook ni polling** : l'exécuteur est appelé depuis le `Tick` existant
   du contrôleur, sur les mêmes files et le même tick cadencié que le reste de
   CustomBots.

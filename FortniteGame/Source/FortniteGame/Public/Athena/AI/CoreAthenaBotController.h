@@ -857,7 +857,7 @@ private:
     bool CustomBotsUseVehicle(float Now);
     bool CustomBotsVehicleTick(float Now, float DeltaSeconds);
     void CustomBotsResetVehicle();
-    // CustomBots box edit (combat.boxEditEnabled, off by default): edits the solid wall between it and a known enemy
+    // CustomBots box edit (combat.boxEditEnabled, on by default): edits the solid wall between it and a known enemy
     // (its own, or the enemy's with boxEditEnemyWalls) into a triangle or window, and puts it back to solid once the
     // fight is over (resetEdits). Called from Tick.
     void CustomBotsWallEditTick(float Now, bool bHeadingForSafeZone);

@@ -1,5 +1,35 @@
 # Changelog — Evx (EvolutionX)
 
+## [v1.7.0] — 16 décembre 2026
+
+### CustomBots — Édition des murs active et build fights complets
+
+- **Édition des murs par défaut** : `combat.boxEditEnabled` passe à `true`
+  dans `FConfig` et dans `bots_config.example.json`. Les bots éditent le mur
+  plein (propre ou ennemi) qui bloque la vue d'un ennemi connu en triangle ou
+  fenêtre, puis le remettent plein après le combat (`resetEdits`). Pour
+  désactiver l'édition, mettre `"boxEditEnabled": false` dans
+  `bots_config.json`.
+- **Build fights complets** : quand l'édition est active et disponible sur le
+  build, les pièces `WallForward` des patterns ne sont plus ignorées : les
+  boîtes complètes sont construites et le mur avant est ouvert par
+  `CustomBotsWallEditTick`. Un nouveau garde `CustomWallEditAvailable` vérifie
+  que la liste `AllPlayerBuildableClasses` et le slot natif
+  `ReplaceBuildingActor` existent ; sinon les murs avant restent ignorés pour
+  ne pas enfermer le bot.
+- **Sécurité** : `CustomBotsWallEditTick` n'édite pas pendant un soin, sous
+  `HideEndTime` (boîte de soin ou retraite critique) ou pendant une file de
+  construction ; la restauration du mur (`resetEdits`) quand le combat finit
+  n'est pas bloquée par ces états.
+- **Documentation** : README FR/EN, docs 01, 03 et 06, plan d'intégration et
+  commentaires du contrôleur mis à jour.
+- **Vérification** : suite g++ portable et validation JSON mises à jour, CI
+  MSVC et tests portables à exécuter sur ce commit. Limite : l'appel natif
+  `ReplaceBuildingActor` avec `Placer` nul n'a toujours pas été vérifié en
+  boot ; en cas de souci en jeu, remettre `boxEditEnabled: false`.
+
+Evx ❤️
+
 ## [v1.6.1] — 16 décembre 2026
 
 ### Tests — Suite automatique des modules CustomBots en CI

@@ -67,9 +67,10 @@ namespace CustomBots
         bool bBoxTakeEnabled = true;
         bool bResetEdits = true;
         float BoxTakeMaxDistance = 600.0f;
-        // Box edit: the bot's own wall into a window (ReplaceBuildingActor with a null placer, unchecked on a live
-        // build here), off until a boot run turns it on and confirms it.
-        bool bBoxEditEnabled = false;
+        // Box edit: solid walls between the bot and a known enemy into a triangle or window (ReplaceBuildingActor
+        // with a null placer). On by default so build fights include their front walls; set false to turn it off if a
+        // live build has trouble with the null placer (boot validation still pending in alpha).
+        bool bBoxEditEnabled = true;
         float BoxEditMaxDistance = 4000.0f;
         // Enemy walls too (needs boxEditEnabled): the wall between the bot and the enemy is edited, its team kept.
         bool bBoxEditEnemyWalls = true;

@@ -151,7 +151,7 @@ de poitrine. Séquence planifiée :
    défaut `true`) remet la pièce dans son état d'origine avant de recommencer.
 
 Paramètres : `combat.boxTakeEnabled` (true), `combat.resetEdits` (true),
-`combat.boxTakeMaxDistance` (600.0), `combat.boxEditEnabled` (false),
+`combat.boxTakeMaxDistance` (600.0), `combat.boxEditEnabled` (true),
 `combat.boxEditMaxDistance` (4000.0).
 
 Branchement actuel : dans `RangeAttack`, un ennemi encaissé n'est percé par le
@@ -162,7 +162,7 @@ rapproche de la dernière position vue, puis prend la boîte une fois à portée
 `BoxEditPoint` remplace le point de visée standard pendant la prise. Sans
 CustomBots, la règle de base est inchangée.
 
-Édition des murs (`combat.boxEditEnabled`, **désactivée par défaut**) :
+Édition des murs (`combat.boxEditEnabled`, **active par défaut**) :
 quand le cerveau est en `Hunt` avec un focus ennemi à moins de
 `boxEditMaxDistance` et qu'un mur plein (classe `PBWA_*_Solid_C`, son propre
 mur ou celui de l'ennemi avec `combat.boxEditEnemyWalls`) bloque la ligne de
@@ -177,10 +177,13 @@ solide d'origine sont mémorisées (`CustomEditedWallTeam`) : le mur ennemi
 reste à l'équipe ennemie après l'édition. Si la classe manque, le slot natif
 manque ou l'appel rend nul, l'édition est laissée de côté et journalisée. Le
 bot n'a pas `AFortPlayerController` : le dernier argument (`Placer`) est
-**nul**, ce qui n'a pas pu être testé en boot ici — d'où le défaut `false` ;
-à activer dans `bots_config.json` après un boot de contrôle. Si `resetEdits`
-est vrai, la pièce est remise dans sa classe solide et son équipe d'origine
-dès que le cerveau ne `Hunt` plus (même appel) ;
+**nul**. Le réglage est **actif par défaut** depuis la v1.7.0 et l'appel
+n'a pas encore été vérifié en boot : en cas de souci, mettre
+`boxEditEnabled: false` dans `bots_config.json` pour revenir à l'ancien
+comportement. L'édition est ignorée pendant un soin, sous `HideEndTime`
+(boîte de soin ou retraite critique) et quand la file de construction est
+active. Si `resetEdits` est vrai, la pièce est remise dans sa classe solide
+et son équipe d'origine dès que le cerveau ne `Hunt` plus (même appel) ;
 `UAthenaNavSystem::AddDirtyArea` est appelé sur la pièce remplacée.
 
 ## 7. Combo pompe → PM au corps-à-corps (< 15 m)
@@ -227,7 +230,7 @@ infinie ni de bot perché hors de portée.
 | `combat.boxTakeEnabled` | true | active la prise de boîte |
 | `combat.resetEdits` | true | reset des éditions (mur du bot remis plein) |
 | `combat.boxTakeMaxDistance` | 600.0 | distance max de prise de boîte (uu) |
-| `combat.boxEditEnabled` | false | active l'édition des murs (opt-in, à tester en boot) |
+| `combat.boxEditEnabled` | true | active l'édition des murs (active par défaut ; `false` la désactive) |
 | `combat.boxEditMaxDistance` | 4000.0 | distance max de l'ennemi pour éditer le mur (uu) |
 | `combat.boxEditEnemyWalls` | true | édite aussi le mur plein de l'équipe ennemie (équipe conservée) |
 | `combat.boxEditTriangle` | true | essaie une classe triangle avant la fenêtre |
@@ -280,10 +283,11 @@ est remis à faux : au retour au corps-à-corps, la pompe reprend en premier.
 Prise de boîte : `boxTakeEnabled`/`ShouldTakeEnemyBox` (`boxTakeMaxDistance`)
 gatent la percée de `RangeAttack` et `BoxEditPoint` sert de point de visée ;
 la pièce ennemie est cassée par les tirs de base (ou la pioche si désarmé).
-Édition de mur : `CustomBotsWallEditTick` (appelé dans `Tick`) ouvre une
-fenêtre dans le mur plein du bot face à un ennemi connu quand
-`boxEditEnabled` est vrai, puis le remet plein (`resetEdits`) quand le combat
-est fini ; tri du Loot et des caisses par distance au focus du cerveau.
+Édition de mur : `CustomBotsWallEditTick` (appelé dans `Tick`) édite le mur
+plein (propre ou ennemi) face à un ennemi connu en triangle ou fenêtre quand
+`boxEditEnabled` est vrai (défaut), puis le remet plein (`resetEdits`) quand
+le combat est fini ; tri du Loot et des caisses par distance au focus du
+cerveau.
 
 Bruit des tirs : `CustomBots::OnBotFired`, appelé depuis `FireShot`, note le
 tir pour les bots ennemis dans `hearingRadius` ; `OnBotDamaged` note aussi le
@@ -298,11 +302,12 @@ reporté au runtime à chaque pensée via `GetCustomRampFloors()`.
 
 L'édition des murs est branchée dans `CustomBotsWallEditTick` pour le mur du
 bot comme pour celui de l'ennemi (`boxEditEnemyWalls`), avec la classe
-triangle en priorité (`boxEditTriangle`) puis fenêtre ; elle reste désactivée
-par défaut (`boxEditEnabled: false`) car l'appel natif `ReplaceBuildingActor`
-avec `Placer` nul n'a pas été vérifié en boot. `BoxEditPoint` reste le helper
-de point de visée de la prise de boîte. La compilation est faite par la CI ;
-aucun boot en match n'a été réalisé ici.
+triangle en priorité (`boxEditTriangle`) puis fenêtre ; elle est active par
+defaut (`boxEditEnabled: true`) depuis la v1.7.0, mais l'appel natif
+`ReplaceBuildingActor` avec `Placer` nul n'a pas encore été vérifié en boot :
+mettre `boxEditEnabled: false` pour la désactiver. `BoxEditPoint` reste le
+helper de point de visée de la prise de boîte. La compilation et les tests
+portables sont faits par la CI ; aucun boot en match n'a été réalisé ici.
 
 ## 6. Build fight (1000 patterns par bot)
 
@@ -315,7 +320,8 @@ joue sa rotation personnelle des 1000 patterns (10 × 100 variantes aux
 layouts de pièces uniques). Chaque beat est une file `StartBuildingQueue`
 aux délais courts (0,05–0,12 s) suivie d'une fenêtre `Push`/`PushJump`
 honorée par `RangeAttack`, qui continue de tirer et pousse le bot vers
-l'ennemi. Les murs avant sont ignorés tant que `boxEditEnabled` est faux.
+l'ennemi. Les murs avant sont gardés quand `boxEditEnabled` est vrai et que
+l'édition est disponible sur le build ; sinon ils sont ignorés.
 Paramètres : `buildFightEnabled`, `buildFightAggression`,
 `buildFightTriggerDistance`, `buildFightMinMaterials`,
 `buildFightTurtleHealth`, `buildFightStartPhase`, `earlyGameBuildChance`

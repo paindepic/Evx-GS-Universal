@@ -41,7 +41,7 @@
 | --- | --- |
 | 🧠 **Cerveau CustomBots** | 9 états (`None`, `Storm`, `Regroup`, `Hunt`, `Search`, `Loot`, `Harvest`, `TravelToPOI`, `Wander`), décision toutes les 0,20 s, budget de 15 ms par frame, jusqu'à 99 bots et 3 niveaux de difficulté (40 % moyens, 40 % bons, 20 % élites). |
 | 🏗️ **Build fight** | **1000 patterns uniques par bot** (10 archétypes × 100 variantes) et 4 styles : `rusher`, `high-ground`, `turtle`, `editor`. Le bot analyse PV, bouclier, distance, hauteur, cible visible, dégâts récents, arme et matériaux, puis choisit sa construction, sa prise de hauteur, sa boîte ou son rush. **Début de partie calme** (`earlyGameBuildChance` 0,05) et **vrais build fights en fin de partie** à partir de `buildFightStartPhase` (défaut 4). |
-| ⚔️ **Combat & survie** | **Chasse aux boss et sbires MANG** (12.00+) pour récupérer leurs armes légendaires/mythiques, priorité aux armes de boss dans l'inventaire, turbo-build défensif, prise de boîte, édition de fenêtre (option `boxEditEnabled`), combo pompe → PM, soins à couvert, retraite critique sous 35 PV et Endgame Tarp. |
+| ⚔️ **Combat & survie** | **Chasse aux boss et sbires MANG** (12.00+) pour récupérer leurs armes légendaires/mythiques, priorité aux armes de boss dans l'inventaire, turbo-build défensif, prise de boîte, édition des murs en triangle ou fenêtre (`boxEditEnabled`, active par défaut), combo pompe → PM, soins à couvert, retraite critique sous 35 PV et Endgame Tarp. |
 | 🚌 **Navigation & équipe** | Saut de bus optimal, piqué et voile, véhicules, rotation tempête, réanimation à 50 m, regroupement à 25 m et émotes après élimination. |
 | 💰 **Farm & loot** | **Valeur des armes** (rareté, dégâts par seconde, type) pour choisir les échanges et les pickups à privilégier, **ouverture des coffres** tant qu'une arme est sous légendaire, et **farm actif** : le bot marche jusqu'à un arbre, une roche ou un mur proche pour récolter ses matériaux. |
 | 🧰 **Outils** | Fichier `bots_config.json`, commande `testbot`, utilitaires (faille à emporter, Boogie-Woogie, grappin, tremplin) et pose des pièges au sol, sur les murs et au plafond. Compatible avec les builds Fortnite x64 pris en charge par Core V2 (1.1+). |
@@ -73,7 +73,7 @@ Placez `bots_config.json` à côté de `Core.dll` (ou indiquez son chemin avec l
     "bossHuntingEnabled": true,
     "bossHuntRange": 35000.0,
     "bossMaxHunters": 4,
-    "boxEditEnabled": false
+    "boxEditEnabled": true
   }
 }
 ```
@@ -129,7 +129,7 @@ Tests des modules CustomBots (Linux/WSL, g++, sans le jeu) : `bash tools/tests/c
 | --- | --- |
 | 🧠 **CustomBots brain** | 9 states (`None`, `Storm`, `Regroup`, `Hunt`, `Search`, `Loot`, `Harvest`, `TravelToPOI`, `Wander`), decisions every 0.20 s, 15 ms per-frame budget, up to 99 bots and 3 difficulty tiers (40% medium, 40% good, 20% elite). |
 | 🏗️ **Build fight** | **1000 unique patterns per bot** (10 archetypes × 100 variants) and 4 styles: `rusher`, `high-ground`, `turtle`, `editor`. The bot reads health, shield, distance, height, target visibility, recent damage, weapon and materials, then picks its build, high ground, box play or rush. **Quiet early game** (`earlyGameBuildChance` 0.05) and **real build fights late game** from `buildFightStartPhase` (default 4). |
-| ⚔️ **Combat & survival** | **MANG boss and henchman hunting** (12.00+) for their legendary/mythic weapons, boss weapon priority in the inventory, defensive turbo-build, enemy box taking, window editing (opt-in `boxEditEnabled`), pump → SMG combo, covered healing, critical retreat below 35 HP and endgame tarp. |
+| ⚔️ **Combat & survival** | **MANG boss and henchman hunting** (12.00+) for their legendary/mythic weapons, boss weapon priority in the inventory, defensive turbo-build, enemy box taking, wall editing into a triangle or window (`boxEditEnabled`, on by default), pump → SMG combo, covered healing, critical retreat below 35 HP and endgame tarp. |
 | 🚌 **Navigation & team** | Optimal bus jump, dive and glide, vehicles, storm rotation, revive at 50 m, regroup at 25 m and safe emotes after eliminations. |
 | 💰 **Farming & loot** | **Weapon value** (rarity, damage per second, kind) to pick swaps and the best pickups, **chest opening** while any gun is below legendary, and **active farming**: the bot walks to a nearby tree, rock or wall to harvest materials. |
 | 🧰 **Tools** | `bots_config.json`, `testbot` command, utility items (Rift-to-Go, Boogie Bomb, Grappler, Launch Pad) and trap placement on the ground, walls and ceilings. Supports the Fortnite x64 builds handled by Core V2 (1.1+). |
@@ -161,7 +161,7 @@ Place `bots_config.json` next to `Core.dll` (or point to it with the `BOTS_CONFI
     "bossHuntingEnabled": true,
     "bossHuntRange": 35000.0,
     "bossMaxHunters": 4,
-    "boxEditEnabled": false
+    "boxEditEnabled": true
   }
 }
 ```

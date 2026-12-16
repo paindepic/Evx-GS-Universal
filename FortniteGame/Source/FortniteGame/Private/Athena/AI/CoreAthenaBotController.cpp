@@ -4087,8 +4087,8 @@ void FCoreAthenaBotController::Tick(float Now, float DeltaSeconds)
         }
         HideEndTime = 0.0f;
     }
-    // CustomBots box edit: opens a window in its own wall between it and a known enemy (combat.boxEditEnabled), and puts
-    // the wall back to solid when the fight is over (resetEdits).
+    // CustomBots box edit: edits the solid wall between the bot and a known enemy into a triangle or window
+    // (combat.boxEditEnabled, on by default), and puts the wall back to solid when the fight is over (resetEdits).
     CustomBotsWallEditTick(Now, bHeadingForSafeZone);
     // Mid-revive, the bot keeps at it unless an enemy is close or shooting at it.
     if (ReviveDoneAt > 0.0f && (ReviveTarget || RevivePlayer.Get()) && !IsUnderThreat(Now) && ReviveTeammate(Now))
@@ -9713,6 +9713,19 @@ static UClass* CustomEditClassForWall(const TArray<UClass*>& BuildableClasses, U
     return Chosen ? KeepLoaded(Chosen) : nullptr;
 }
 
+// Whether wall edit can run on this build and game state: the buildable class list and the native ReplaceBuildingActor
+// slot are both present. Build fights keep their front walls only when this is true and boxEditEnabled is on.
+static bool CustomWallEditAvailable(FCoreAthenaBotManager* Manager)
+{
+    if (!Manager)
+    {
+        return false;
+    }
+    UWorld* World = Manager->GetGameMode() ? Manager->GetGameMode()->GetWorld() : nullptr;
+    AFortGameStateZone* GameState = World ? Cast<AFortGameStateZone>(reinterpret_cast<UObject*>(World->GetGameState())) : nullptr;
+    return GameState && AFortGameStateZone::HasAllPlayerBuildableClasses() && Natives::ABuildingSMActor_ReplaceBuildingActorIndex >= 0;
+}
+
 static UBuildingStructuralSupportSystem* StructuralSupportSystemOf(UWorld* World)
 {
     AFortGameStateZone* GameState = World ? Cast<AFortGameStateZone>(reinterpret_cast<UObject*>(World->GetGameState())) : nullptr;
@@ -10432,12 +10445,14 @@ bool FCoreAthenaBotController::CustomBotsBuildFightTick(float Now, bool bHeading
     const CustomBots::FBuildFightPattern Pattern = CustomBots::BuildFightPattern(CustomBuildFightPatternId);
     const int32_t StepIndex = FMath::Clamp(static_cast<int32_t>(CustomBuildFightStepIndex), 0, FMath::Max(Pattern.NumSteps - 1, 0));
     const CustomBots::FBuildFightStep& Step = Pattern.Steps[StepIndex];
+    const bool bEditWalls = Config.bBoxEditEnabled && CustomWallEditAvailable(Manager);
     TArray<FCoreAthenaBotBuildDescriptor> Descriptors;
     for (int32_t Index = 0; Index < Step.NumPieces; ++Index)
     {
         const CustomBots::FBuildFightPiece& Piece = Step.Pieces[Index];
-        // Without the box edit the front wall is left out: it would blind and trap the bot in a closed box.
-        if (Piece.Piece == CustomBots::EBuildFightPiece::WallForward && !Config.bBoxEditEnabled)
+        // Without the box edit (or on a build that lacks its native calls) the front wall is left out: it would blind
+        // and trap the bot in a closed box.
+        if (Piece.Piece == CustomBots::EBuildFightPiece::WallForward && !bEditWalls)
         {
             continue;
         }
@@ -10795,7 +10810,8 @@ void FCoreAthenaBotController::CustomBotsWallEditTick(float Now, bool bHeadingFo
         NextCustomWallEditAt = Now + 2.0f;
         return;
     }
-    if (Edited || bHeadingForSafeZone || bCustomDriving || BuildQueue.Descriptors.Num() > 0 || !Config.bBoxEditEnabled || Now < NextCustomWallEditAt || !HasUsableWeapon())
+    if (Edited || bHeadingForSafeZone || bCustomDriving || BuildQueue.Descriptors.Num() > 0 || !Config.bBoxEditEnabled || Now < NextCustomWallEditAt || !HasUsableWeapon()
+        || HealingItem || Now < HideEndTime)
     {
         return;
     }

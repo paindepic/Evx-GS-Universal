@@ -8,6 +8,15 @@ Référence technique : `docs/custom-bots/01_BRAIN_AND_STATES.md` à
 
 ## 0. Statut d'intégration (mis à jour)
 
+- **Édition des murs active par défaut et build fights complets (v1.7.0)** :
+  `combat.boxEditEnabled` passe à `true` par défaut (exemple JSON et docs
+  alignés) ; `CustomBotsBuildFightTick` garde les pièces `WallForward` quand
+  l'édition est disponible sur le build (`CustomWallEditAvailable` : liste
+  `AllPlayerBuildableClasses` et slot natif `ReplaceBuildingActor` présents),
+  et les ignore sinon. `CustomBotsWallEditTick` n'édite pas pendant un soin,
+  sous `HideEndTime` ou pendant une file de construction. Tests portables et
+  compilation CI OK (v1.7.0) ; l'appel natif `ReplaceBuildingActor` avec
+  `Placer` nul n'est pas vérifié en boot.
 - **Tests automatiques en CI (v1.6.1)** : `tools/tests/custombots/run_tests.sh`
   compile et exécute avec g++ les modules purs (types, cerveau, navigation,
   combat, survie, équipe, build fight) et valide
@@ -114,9 +123,9 @@ Référence technique : `docs/custom-bots/01_BRAIN_AND_STATES.md` à
   encaissé dans `RangeAttack`, avec `BoxEditPoint` comme point de visée ;
   l'édition d'un mur (propre ou ennemi, en triangle ou fenêtre) par
   `CustomBotsWallEditTick` et le retour au mur plein (`resetEdits`) sont
-  branchés derrière `boxEditEnabled` (**false par défaut**, appel natif avec
-  `Placer` nul non testé en boot). Search et Loot trient aussi par distance au
-  focus du cerveau.
+  branchés derrière `boxEditEnabled` (**true par défaut**, désactivable ; appel
+  natif avec `Placer` nul non testé en boot). Search et Loot trient aussi par
+  distance au focus du cerveau.
 - **`testbot` Chapitre 2 (Lot D)** : sur les builds à bots natifs Epic,
   `TestBot` appelle `SpawnBot` puis `GivePhoebeTestBotLoadout` : armes natives
   remplacées par le fusil et la pompe (`SwapGrantedItems`), 300 munitions par
@@ -336,7 +345,7 @@ avancer en parallèle s'ils ne touchent pas les mêmes fichiers du contrôleur.
 
 - [ ] Compilation `Evx.sln` Release x64 propre (`Core.dll`, `CoreClient.dll`, `CoreRedirect.dll`, 0 erreur).
 - [ ] Boots headless 10.40 + Chapitre 2 + régressions ciblées : `Server ready`, `CustomBots: match init`, aucune nouvelle erreur.
-- [ ] Les lots A à D exécutent leurs décisions en jeu ; chaque test d'acceptation observé (lots A à D branchés en statique, dont véhicules Quadcrasher/Driftboard/Baller/Motorboat, `testbot` Chapitre 2, utilitaires Rift/Boogie/Tremplin/Grappin/Bulle protectrice, pose de pièges et édition murs propres/ennemis/triangle ; édition des murs désactivée par défaut (`boxEditEnabled`) ; aucun boot effectué).
+- [ ] Les lots A à D exécutent leurs décisions en jeu ; chaque test d'acceptation observé (lots A à D branchés en statique, dont véhicules Quadcrasher/Driftboard/Baller/Motorboat, `testbot` Chapitre 2, utilitaires Rift/Boogie/Tremplin/Grappin/Bulle protectrice,   pose de pièges et édition murs propres/ennemis/triangle ; édition des murs active par défaut (`boxEditEnabled: true`, désactivable) ; aucun boot effectué).
 - [ ] `testbot` conforme (loadout complet ou limite Ch2 documentée).
 - [ ] `bots_config.json` pilote nombre, difficulté, debug ; bornes respectées.
 - [ ] 99 bots : budget cerveau < 15 ms/frame, ≤ 4 spawns/tick.

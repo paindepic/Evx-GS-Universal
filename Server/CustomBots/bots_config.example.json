@@ -45,7 +45,7 @@
     "boxTakeEnabled": true,
     "resetEdits": true,
     "boxTakeMaxDistance": 600.0,
-    "boxEditEnabled": false,
+    "boxEditEnabled": true,
     "boxEditMaxDistance": 4000.0,
     "boxEditEnemyWalls": true,
     "boxEditTriangle": true,

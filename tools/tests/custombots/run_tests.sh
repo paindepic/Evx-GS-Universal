@@ -36,7 +36,7 @@ if not isinstance(config, dict):
 for section in ("bots", "brain", "difficulty", "navigation", "combat", "survival", "team"):
     if not isinstance(config.get(section), dict):
         raise SystemExit(f"bots_config.example.json: missing section {section}")
-if config["combat"].get("boxEditEnabled") is not False:
-    raise SystemExit("bots_config.example.json: boxEditEnabled must stay false until a boot validates it")
+if config["combat"].get("boxEditEnabled") is not True:
+    raise SystemExit("bots_config.example.json: boxEditEnabled must be true (enabled by default; false disables wall edit)")
 print("bots_config.example.json OK")
 PY
