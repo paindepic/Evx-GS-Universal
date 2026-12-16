@@ -129,7 +129,10 @@ true  <=>  !bInCombat && !bNeedsRotation && Materials < Target
 
 Défaut `materialHarvestTarget = 250` (bois + pierre + métal). Le bot cueille
 au passage un arbre, une roche ou un mur proche sans s'arrêter ; la récolte
-elle-même est celle du contrôleur de base (`Harvest`).
+elle-même est celle du contrôleur de base (`Harvest`). Si rien n'est à moins
+de 8 m, `Harvest` cherche une cible jusqu'à 25 m (`SphereOverlapActors` filtré
+sur `ABuildingSMActor` + trace de vue vers le milieu de la cible) et le bot
+marche jusqu'à elle pour farmer ses matériaux.
 
 ### 5.4 Déblocage automatique : obstacles et falaises
 

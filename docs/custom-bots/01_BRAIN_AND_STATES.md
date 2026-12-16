@@ -239,9 +239,9 @@ retournés en majuscules par `StateName` (`NONE`, `TRAVELTOPOI`, `LOOT`,
 | --- | --- | --- | --- | --- |
 | 0 | `None` | `bDead` ou `bWarmup` | Le contrôleur de base gère l'échauffement et la mort. | Le bot quitte l'échauffement ou revit. |
 | 1 | `TravelToPOI` | Aucune urgence, aucun ennemi, aucun loot proche, `bHasPOI` | Se rendre au prochain point de loot (`GetNextPOI` / `GetPOI`). | Loot trouvé, ennemi, tempête, ou POI atteint. |
-| 2 | `Loot` | `bLootNearby` ou `bNeedsHeal` | Ramasser l'arme, les munitions ou le soin le plus proche. | Loot pris, soin ramassé, ennemi ou tempête. |
-| 3 | `Harvest` | `bNeedsMaterials && bHarvestTargetAvailable` | Récolter des matériaux (cible fournie par le contrôleur de base). | Matériaux suffisants ou ennemi. |
-| 4 | `Search` | `bContainerNearby` | Ouvrir le coffre ou la caisse de munitions le plus proche. | Conteneur fouillé, ennemi ou tempête. |
+| 2 | `Loot` | `bLootNearby` ou `bNeedsHeal` | Ramasser l'arme, les munitions ou le soin utile le mieux noté (distance × priorité de rareté pour les armes). | Loot pris, soin ramassé, ennemi ou tempête. |
+| 3 | `Harvest` | `bNeedsMaterials && bHarvestTargetAvailable` | Récolter des matériaux : cible proche ou, sinon, arbre/roche/mur jusqu'à 25 m rejoint à pied. | Matériaux suffisants ou ennemi. |
+| 4 | `Search` | `bContainerNearby` | Ouvrir le coffre ou la caisse de munitions le plus proche ; les coffres restent voulus tant qu'une arme est sous légendaire, qu'il manque des munitions (< 120) ou des soins (< 2 types). | Conteneur fouillé, ennemi ou tempête. |
 | 5 | `Hunt` | `bEnemyPresent` ou `bEnemyVisible` (vue, mémoire 5 s ou son) | Poursuivre et combattre la cible mémorisée. | Cible éliminée, mémoire expirée, tempête. |
 | 6 | `Storm` | `bInStorm`, `bOutsideNextZone` ou `bStormUrgent` | Rejoindre le prochain cercle avant la fermeture. | De retour dans le prochain cercle. |
 | 7 | `Regroup` | `bTeammateDown` ou `bSquadSeparated` | Se regrouper, réanimer un coéquipier à terre. | Coéquipier ranimé ou escouade réunie. |

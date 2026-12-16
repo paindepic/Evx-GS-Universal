@@ -1125,16 +1125,33 @@ static const wchar_t* RarityName(uint8_t Rarity)
     return Rarity < 6 ? Names[Rarity] : L"exotic";
 }
 
-// Whether Found is better than Held, a gun of the same kind (the community list: bots swap for higher rarity): a
-// rarer one unless it is clearly weaker, else one of the same rarity with a tenth more damage a second.
+// What a gun is worth to a bot: its damage a second, raised by rarity (each tier adds 25% and a flat value, plus a
+// boss-drop bonus from legendary up so a boss weapon still wins when its stats row is missing) and a small bonus for the
+// kinds a player wants first (assault rifle and shotgun over sniper and pistol). Used for swaps and pickup priority.
+static float WeaponValue(const FCoreAthenaBotWeapon& Weapon)
+{
+    const float Rarity = static_cast<float>(Weapon.Rarity);
+    const float BossBonus = 120.0f * FMath::Max(Rarity - 3.0f, 0.0f);
+    const float TypeFactor = 0.85f + 0.03f * TypePriority(Weapon.Type);
+    return (DamagePerSecond(Weapon) * (1.0f + 0.25f * Rarity) + 25.0f * Rarity + BossBonus) * TypeFactor;
+}
+
+// Whether Found is better than Held: a legendary or mythic gun beats any lower rarity on rarity alone (boss drops win
+// even with no stats row), else the better WeaponValue wins by a small margin so near ties do not swap back and forth.
 static bool IsBetterWeapon(const FCoreAthenaBotWeapon& Found, const FCoreAthenaBotWeapon& Held)
 {
-    // Legendary and mythic guns (boss drops) win on rarity alone, even when their stats row is missing.
-    if (Found.Rarity != Held.Rarity)
+    if (Found.Rarity != Held.Rarity && (Found.Rarity >= 4 || Held.Rarity >= 4))
     {
-        return Found.Rarity > Held.Rarity && (Found.Rarity >= 4 || DamagePerSecond(Found) > DamagePerSecond(Held) * 0.85f);
+        return Found.Rarity > Held.Rarity;
     }
-    return DamagePerSecond(Found) > DamagePerSecond(Held) * 1.1f;
+    return WeaponValue(Found) > WeaponValue(Held) * 1.08f;
+}
+
+// A rarer gun is worth a longer walk when a bot picks the next pickup: common 1.00, uncommon 0.84, rare 0.68, epic
+// 0.52, legendary 0.36, mythic 0.35. Non-weapon pickups use 1.00.
+static float PickupPriority(uint8_t Rarity)
+{
+    return FMath::Clamp(1.0f - 0.16f * static_cast<float>(Rarity), 0.35f, 1.0f);
 }
 
 static const wchar_t* GoalName(ECoreAthenaBotGoal Goal)
@@ -1193,8 +1210,9 @@ static void RecordShot(ECoreAthenaBotWeaponType Type, float Distance, bool bHit)
     UE_LOG(LogAthenaBots, Log, TEXT("Battle Royale bots: hit rates after %d shots: %s"), ShotStats.Total, *Rates);
 }
 
-// Battle Royale's epic rarity (EFortRarity::Quality): a bot with guns below it still searches chests for better ones.
-static constexpr uint8_t EpicRarity = 3;
+// Battle Royale's legendary rarity (EFortRarity::Fine): a bot with any gun below it still searches chests for better
+// ones, so it keeps opening chests until its guns are legendary or mythic (or it still wants ammo or healing items).
+static constexpr uint8_t LegendaryRarity = 4;
 
 // How often a bot takes on another bot it sees and that isn't after it: the admin panel's "Bot vs bot fight chance"
 // (30% by default), rolled again every 30 s per pair; doubled once the last few bots are left, so a match still ends.
@@ -5011,9 +5029,9 @@ bool FCoreAthenaBotController::WantsTargeting(float Now, float Distance)
 
 int32_t FCoreAthenaBotController::WeaponSlotFor(UFortWeaponItemDefinition* Definition) const
 {
-    // One gun of each kind, the better one kept (IsBetterWeapon: a higher rarity, else more damage a second from the stats
-    // row); with every slot full, a gun of a more wanted kind (assault rifle and shotgun, then SMG, sniper, pistol)
-    // replaces the least wanted one.
+    // One gun of each kind, the better value kept (IsBetterWeapon); with every slot full, any gun worth more than the
+    // weakest one held replaces it, whatever its kind (WeaponValue: rarity, damage a second and kind, with legendary and
+    // mythic boss guns on top).
     if (!Definition)
     {
         return -2;
@@ -5040,48 +5058,15 @@ int32_t FCoreAthenaBotController::WeaponSlotFor(UFortWeaponItemDefinition* Defin
     {
         return -1;
     }
-    // A legendary or mythic boss weapon replaces the weakest gun held, whatever its kind.
-    if (Found.Rarity >= 4)
-    {
-        int32_t Weakest = -1;
-        for (int32_t Index = 0; Index < WeaponList.Num(); ++Index)
-        {
-            if (Weakest < 0)
-            {
-                Weakest = Index;
-                continue;
-            }
-            const FCoreAthenaBotWeapon& Candidate = WeaponList[Index];
-            const FCoreAthenaBotWeapon& Current = WeaponList[Weakest];
-            if (Candidate.Rarity != Current.Rarity ? Candidate.Rarity < Current.Rarity
-                : TypePriority(Candidate.Type) != TypePriority(Current.Type) ? TypePriority(Candidate.Type) < TypePriority(Current.Type)
-                : DamagePerSecond(Candidate) < DamagePerSecond(Current))
-            {
-                Weakest = Index;
-            }
-        }
-        if (Weakest >= 0)
-        {
-            const FCoreAthenaBotWeapon& Held = WeaponList[Weakest];
-            if (Found.Rarity > Held.Rarity || (Found.Rarity == Held.Rarity && (DamagePerSecond(Found) > DamagePerSecond(Held) * 1.1f || TypePriority(Found.Type) > TypePriority(Held.Type))))
-            {
-                return Weakest;
-            }
-        }
-        return -2;
-    }
-    int32_t Worst = -2;
-    float WorstPriority = TypePriority(Found.Type);
+    int32_t Weakest = -1;
     for (int32_t Index = 0; Index < WeaponList.Num(); ++Index)
     {
-        const float Priority = TypePriority(WeaponList[Index].Type);
-        if (Priority < WorstPriority)
+        if (Weakest < 0 || WeaponValue(WeaponList[Index]) < WeaponValue(WeaponList[Weakest]))
         {
-            WorstPriority = Priority;
-            Worst = static_cast<int32_t>(Index);
+            Weakest = Index;
         }
     }
-    return Worst;
+    return Weakest >= 0 && IsBetterWeapon(Found, WeaponList[Weakest]) ? Weakest : -2;
 }
 
 const FCoreAthenaBotWeapon& FCoreAthenaBotController::GetWeaponInfo(UFortWeaponItemDefinition* Definition)
@@ -6956,11 +6941,17 @@ bool FCoreAthenaBotController::Loot(float Now, float MaxDistance)
     if (Now >= NextLootSearch && (!Target || !bCommitted || Dist2D(LocationOf(Target), Location) > 1000.0f))
     {
         NextLootSearch = Now + 1.0f;
-        float Best = 7000.0f;
+        const float MaxPickupRange = 7000.0f;
+        float BestScore = MaxPickupRange;
         AFortPickup* Nearest = nullptr;
         FVector LeashAround;
         float LeashRadius = 0.0f;
         const bool bLeashed = GetSquadLeash(LeashAround, LeashRadius);
+        const auto EntryScore = [this](const FCoreAthenaBotLoot& Entry, UFortItemDefinition* Definition, float Distance)
+        {
+            const float Priority = Entry.bWeapon ? PickupPriority(GetWeaponInfo(Cast<UFortWeaponItemDefinition>(Definition)).Rarity) : 1.0f;
+            return Distance * Priority;
+        };
         for (const FCoreAthenaBotLoot& Entry : Manager->GetLoot())
         {
             AFortPickup* Pickup = Entry.Pickup.Get();
@@ -6970,13 +6961,34 @@ bool FCoreAthenaBotController::Loot(float Now, float MaxDistance)
             }
             FFortItemEntry& PickupEntry = Pickup->PrimaryPickupItemEntry;
             const float Distance = (Entry.Location - FromLocation).Size();
-            if (Distance < Best && FMath::Abs(Entry.Location.Z - Location.Z) < 800.0f && WantsPickup(PickupEntry.ItemDefinition, Entry.bWeapon, Entry.bConsumable))
+            if (Distance >= MaxPickupRange || FMath::Abs(Entry.Location.Z - Location.Z) >= 800.0f || !WantsPickup(PickupEntry.ItemDefinition, Entry.bWeapon, Entry.bConsumable))
             {
-                Best = Distance;
+                continue;
+            }
+            // A rarer gun is worth a longer walk than common loot: choose the best value score, not just the nearest.
+            const float Score = EntryScore(Entry, PickupEntry.ItemDefinition, Distance);
+            if (Score < BestScore)
+            {
+                BestScore = Score;
                 Nearest = Pickup;
             }
         }
-        if (Nearest != Target && (!Target || !bCommitted || Best < (LocationOf(Target) - Location).Size() * 0.5f))
+        // The pickup the bot set out on is kept unless something clearly more valuable is around (60% of its score).
+        float TargetScore = 0.0f;
+        if (Target)
+        {
+            TargetScore = (LocationOf(Target) - Location).Size();
+            for (const FCoreAthenaBotLoot& Entry : Manager->GetLoot())
+            {
+                if (Entry.Pickup.Get() == Target)
+                {
+                    const float TargetDistance = (Entry.Location - Location).Size();
+                    TargetScore = EntryScore(Entry, Target->PrimaryPickupItemEntry.ItemDefinition, TargetDistance);
+                    break;
+                }
+            }
+        }
+        if (Nearest != Target && (!Target || !bCommitted || BestScore < TargetScore * 0.6f))
         {
             Target = Nearest;
             LootTargetTime = Now;
@@ -7420,7 +7432,7 @@ bool FCoreAthenaBotController::GiveItem(UFortItemDefinition* Definition, int32_t
         }
         EquippedIndex = -1;
         EquipWeapon(Index);
-        UE_LOG(LogAthenaBots, Log, TEXT("Battle Royale bots: %s picks up %s (%s, %d loaded, %d ammo held)"), *BotName, *NameOf(WeaponDefinition), WeaponTypeName(Weapon.Type), Weapon.LoadedAmmo, HeldCount(Ammo, Weapon.AmmoDefinition));
+        UE_LOG(LogAthenaBots, Log, TEXT("Battle Royale bots: %s picks up %s (%s %s, %.0f value, %d loaded, %d ammo held)"), *BotName, *NameOf(WeaponDefinition), RarityName(Weapon.Rarity), WeaponTypeName(Weapon.Type), WeaponValue(Weapon), Weapon.LoadedAmmo, HeldCount(Ammo, Weapon.AmmoDefinition));
     }
     else if (const int32_t Kind = MaterialKindOf(Definition); Kind >= 0)
     {
@@ -8948,17 +8960,17 @@ bool FCoreAthenaBotController::SearchContainer(float Now, float MaxDistance)
 {
 #if WITH_SERVER_CODE
     // Ammo boxes are worth it while the bot wants ammo for its guns; chests while it wants anything, a better gun too
-    // (a free slot, or one below epic: the community list, bots look for better loot).
+    // (a free slot or any gun below legendary) or healing items (up to the two kinds a player carries).
     AFortPlayerPawnAthena* Pawn = GetPawn();
     bool bWantsAmmo = false;
     bool bWantsBetter = WeaponList.Num() < MaxWeapons;
     for (const FCoreAthenaBotWeapon& Weapon : WeaponList)
     {
         const int32_t* Found = Ammo.Find(Weapon.AmmoDefinition);
-        bWantsAmmo = bWantsAmmo || !Found || *Found < 60;
-        bWantsBetter = bWantsBetter || Weapon.Rarity < EpicRarity;
+        bWantsAmmo = bWantsAmmo || !Found || *Found < 120;
+        bWantsBetter = bWantsBetter || Weapon.Rarity < LegendaryRarity;
     }
-    const bool bWantsChest = bWantsAmmo || bWantsBetter || Consumables.Num() == 0;
+    const bool bWantsChest = bWantsAmmo || bWantsBetter || Consumables.Num() < MaxConsumableKinds;
     ABuildingContainer* Target = ContainerTarget.Get();
     if (Target && (Target->IsPendingKill() || Target->bDestroyed || Target->IsAlreadySearched()))
     {
@@ -8968,13 +8980,14 @@ bool FCoreAthenaBotController::SearchContainer(float Now, float MaxDistance)
         SearchUntil = 0.0f;
         NextContainerSearch = 0.0f;
     }
-    if (!Pawn || (!bWantsChest && !Target))
+    // CustomBots: when the brain chose a nearby container (Search state with its focus), the bot opens it even when
+    // its guns are already legendary; the nearest to that focus comes first.
+    const bool bCustomFocus = CustomBots::IsEnabled() && bCustomHasFocus && CustomBrainState == static_cast<uint8_t>(CustomBots::EBrainState::Search);
+    if (!Pawn || (!bWantsChest && !bCustomFocus && !Target))
     {
         return false;
     }
     const FVector Location = LocationOf(Pawn);
-    // CustomBots: when the brain chose this container (Search state with its focus), the nearest to that focus comes first.
-    const bool bCustomFocus = CustomBots::IsEnabled() && bCustomHasFocus && CustomBrainState == static_cast<uint8_t>(CustomBots::EBrainState::Search);
     const FVector FromLocation = bCustomFocus ? CustomFocusLocation : Location;
     // One the bot only noted (it isn't its goal) gives way to the nearest when it looks again.
     if (Target && Goal != ECoreAthenaBotGoal::Search && SearchUntil <= 0.0f && Now >= NextContainerSearch)
@@ -8991,7 +9004,7 @@ bool FCoreAthenaBotController::SearchContainer(float Now, float MaxDistance)
         for (const FCoreAthenaBotContainer& Entry : Manager->GetContainers())
         {
             ABuildingContainer* Container = Entry.Container.Get();
-            const float Distance = Dist2D(Entry.Location, FromLocation) * (Entry.bChest ? 0.8f : 1.0f);
+            const float Distance = Dist2D(Entry.Location, FromLocation) * (Entry.bChest ? 0.7f : 1.0f);
             if (Container && (Entry.bChest || bWantsAmmo) && !IsUnreachable(Container) && Distance < Best && FMath::Abs(Entry.Location.Z - Location.Z) < 800.0f
                 && !IsTakenByTeammate(Container) && (!bLeashed || Dist2D(Entry.Location, LeashAround) <= LeashRadius))
             {
@@ -12001,6 +12014,29 @@ bool FCoreAthenaBotController::BuildPiece(const FCoreAthenaBotBuildDescriptor& D
 #endif
 }
 
+// 0 wood, 1 stone, 2 metal for a harvestable building; -1 for anything else (chests, player pieces, decorative meshes).
+static int32_t HarvestResourceKindOf(const ABuildingSMActor* Building)
+{
+    if (!Building)
+    {
+        return -1;
+    }
+    const uint8_t Resource = static_cast<uint8_t>(Building->ResourceType);
+    if (Resource == EFortResourceType::GetWood())
+    {
+        return 0;
+    }
+    if (Resource == EFortResourceType::GetStone())
+    {
+        return 1;
+    }
+    if (Resource == EFortResourceType::GetMetal())
+    {
+        return 2;
+    }
+    return -1;
+}
+
 bool FCoreAthenaBotController::Harvest(float Now)
 {
 #if WITH_SERVER_CODE
@@ -12061,13 +12097,73 @@ bool FCoreAthenaBotController::Harvest(float Now)
             }
             ABuildingSMActor* Building = HitActor ? Cast<ABuildingSMActor>(HitActor) : nullptr;
             const float Distance = Dist2D(Hit, Location);
-            const uint8_t Resource = Building ? static_cast<uint8_t>(Building->ResourceType) : 0;
-            const bool bHarvestable = Building && (Resource == EFortResourceType::GetWood() || Resource == EFortResourceType::GetStone() || Resource == EFortResourceType::GetMetal());
-            if (bHarvestable && !Building->bPlayerPlaced && Building->GetHealth() > 0.0f && !IsUnreachable(Building) && Distance < Best)
+            if (HarvestResourceKindOf(Building) >= 0 && !Building->bPlayerPlaced && Building->GetHealth() > 0.0f && !IsUnreachable(Building) && Distance < Best)
             {
                 Best = Distance;
                 Target = Building;
                 HarvestPoint = Hit;
+            }
+        }
+        // Nothing within arm's reach: farm on purpose by walking to the nearest tree, rock or wall around (up to 25 m).
+        // A sphere overlap lists the buildings nearby; a line trace to each one's middle finds a side the bot can reach.
+        if (!Target)
+        {
+            const float FarmRadius = 2500.0f;
+            TArray<uint8_t> ObjectTypes;
+            for (uint8_t ObjectType = 0; ObjectType < 32; ++ObjectType)
+            {
+                ObjectTypes.Add(ObjectType);
+            }
+            TArray<AActor*> Ignored;
+            const FVector Start(Location.X, Location.Y, Location.Z + 20.0f);
+            const TArray<AActor*> Nearby = UKismetSystemLibrary::SphereOverlapActors(Pawn, Start, FarmRadius, ObjectTypes, ABuildingSMActor::StaticClass(), Ignored);
+            Best = FarmRadius;
+            for (AActor* Actor : Nearby)
+            {
+                ABuildingSMActor* Building = Actor ? Cast<ABuildingSMActor>(reinterpret_cast<UObject*>(Actor)) : nullptr;
+                if (!Building || Cast<ABuildingContainer>(reinterpret_cast<UObject*>(Building)) || Building->bPlayerPlaced || Building->bDestroyed || Building->GetHealth() <= 0.0f
+                    || IsUnreachable(Building) || HarvestResourceKindOf(Building) < 0)
+                {
+                    continue;
+                }
+                FVector Origin;
+                FVector Extent;
+                Building->GetActorBounds(true, Origin, Extent);
+                if (Origin.Z + Extent.Z < Location.Z - 200.0f || Origin.Z - Extent.Z > Location.Z + 500.0f)
+                {
+                    continue;
+                }
+                const float HalfZ = FMath::Max(Extent.Z, 20.0f);
+                const FVector Aim(Origin.X, Origin.Y, FMath::Clamp(Location.Z + 20.0f, Origin.Z - HalfZ, Origin.Z + HalfZ));
+                const FVector ToAim = Aim - Start;
+                const float Length = ToAim.Size();
+                if (Length < 1.0f || Length > FarmRadius + Extent.Size())
+                {
+                    continue;
+                }
+                FVector Hit;
+                UObject* HitActor = nullptr;
+                UObject* HitComponent = nullptr;
+                if (!UKismetSystemLibrary::LineTraceSingle(Pawn, Start, Start + ToAim * ((Length + 150.0f) / Length), 0, false, true, Hit, HitActor, HitComponent)
+                    || HitActor != reinterpret_cast<UObject*>(Building))
+                {
+                    continue;
+                }
+                const float Distance = Dist2D(Hit, Location);
+                if (Distance < Best)
+                {
+                    Best = Distance;
+                    Target = Building;
+                    HarvestPoint = Hit;
+                }
+            }
+            if (Target)
+            {
+                static int32_t LoggedFarmTargets = 0;
+                if (LoggedFarmTargets++ < 8)
+                {
+                    UE_LOG(LogAthenaBots, Log, TEXT("Battle Royale bots: %s walks %.0f m to %s to farm materials"), *BotName, Best / 100.0f, *NameOf(reinterpret_cast<UObject*>(Target)));
+                }
             }
         }
         if (!Target)

@@ -1,5 +1,33 @@
 # Changelog — Evx (EvolutionX)
 
+## [v1.5.0] — 16 décembre 2026
+
+### CustomBots — Farm actif, valeur des armes et ouverture des coffres
+
+- **Valeur des armes** : `WeaponValue` note chaque arme (dégâts par seconde,
+  rareté, bonus boss légendaire/mythique, type d'arme). `IsBetterWeapon` et
+  `WeaponSlotFor` l'utilisent pour les échanges : en inventaire plein, une arme
+  de meilleure valeur remplace la plus faible quel que soit son type, et un
+  légendaire/mythique garde la priorité sur la seule rareté. Le journal de
+  ramassage affiche la rareté et la valeur de l'arme.
+- **Choix du loot au sol** : `Loot` note aussi les pickups (une arme rare,
+  épique ou légendaire vaut un détour : score = distance × priorité de rareté)
+  au lieu de prendre uniquement le plus proche.
+- **Coffres** : les bots ouvrent les coffres tant qu'ils ont une arme sous
+  légendaire, moins de trois armes, moins de 120 munitions pour une arme ou
+  moins de deux types de soins, et aussi quand le cerveau leur désigne un
+  conteneur proche (état `Search`). Les coffres sont préférés aux caisses de
+  munitions à distance égale (poids 0,7).
+- **Farm actif** : si aucun arbre, roche ou mur n'est à moins de 8 m, `Harvest`
+  cherche une cible jusqu'à 25 m (`SphereOverlapActors` + trace de vue) et le
+  bot marche jusqu'à elle pour récolter ses matériaux. Le seuil global reste
+  `navigation.materialHarvestTarget` (250 par défaut).
+- **Vérification** : compilation MSVC via CI, tests g++ locaux des modules purs
+  et validation JSON. Le farm, les échanges d'armes et l'ouverture des coffres
+  en match restent à confirmer en boot.
+
+Evx ❤️
+
 ## [v1.4.0] — 16 décembre 2026
 
 ### CustomBots — Boss et sbires MANG, armes légendaires et rythme de build
