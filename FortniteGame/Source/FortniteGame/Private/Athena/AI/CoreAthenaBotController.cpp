@@ -2392,8 +2392,6 @@ void FCoreAthenaBotController::ResetForNewMatch()
 {
     HotDrop = FVector();
     bHasHotDrop = false;
-    CustomBotsResetBuildFight();
-    CustomBuildFightPatternCounter = 0;
     CueTags.Empty();
     ImpactCueTags.Empty();
     WeaponFireWorks.Empty();
@@ -6626,7 +6624,7 @@ bool FCoreAthenaBotController::RangeAttack(float Now)
         FVector Destination = TargetLocation;
         if (bBuildFightPush)
         {
-            Destination += Direction2D(Location, TargetLocation) * 450.0f;
+            Destination = Destination + Direction2D(Location, TargetLocation) * 450.0f;
         }
         MoveTowards(Destination, Now, bBuildFightPush ? 70.0f : 50.0f);
     }
