@@ -803,6 +803,8 @@ namespace
         const bool bNeedsRotation = Snapshot.bInStorm || Snapshot.bOutsideNextZone || Snapshot.bStormUrgent;
         const bool bTurboBuild = CustomBots::ShouldTurboBuild(Runtime.Combat, Now, Config.TurboBuildWindow, Config.TurboBuildCooldown,
             Snapshot.Materials, Config.bTurboBuildDefensive);
+        AFortGameModeAthena* const GameMode = Manager.GetGameMode();
+        const int32_t StormPhase = GameMode ? static_cast<int32_t>(GameMode->SafeZonePhase) : 0;
         const bool bEndgameTarp = CustomBots::ShouldBuildEndgameTarp(StormPhase, Snapshot.Health, bBeingShot, bNeedsRotation,
             Config.bEndgameTarp, Config.EndgameTarpMinPhase);
         AFortPawn* const HeardTarget = bReactToGunfire ? GunfireSource : nullptr;

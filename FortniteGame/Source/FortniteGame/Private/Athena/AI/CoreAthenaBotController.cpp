@@ -435,6 +435,7 @@ namespace
 
 // EMovementMode: walking on the ground.
 static constexpr uint8_t MoveWalking = 1;
+static constexpr uint8_t MoveFalling = 3;
 // EFortMovementStyle.
 static constexpr uint8_t StyleRunning = 0;
 static constexpr uint8_t StyleWalking = 1;
@@ -2550,9 +2551,9 @@ void FCoreAthenaBotController::InitializeSkills(int32_t Level)
     int32_t EffectiveLevel = Level;
 #if WITH_SERVER_CODE
     EffectiveLevel = CustomBots::ResolveSkillLevel(BotIndex, Level);
+    CustomBotsSeed = CustomBots::BuildSeedForBot(BotIndex, CustomBots::GetConfig().BuildSeed);
 #endif
     CustomBotsSkillLevel = EffectiveLevel;
-    CustomBotsSeed = CustomBots::BuildSeedForBot(BotIndex, CustomBots::GetConfig().BuildSeed);
     AIBotSkills = FCoreAthenaBotManager::SkillsForLevel(EffectiveLevel);
     AIBotSkills.Perception = PerceptionSkillsAt(AIBotSkills.SkillLevel);
     AIBotSkills.Aiming = AimingSkillsAt(AIBotSkills.SkillLevel);
@@ -6707,11 +6708,11 @@ bool FCoreAthenaBotController::RangeAttack(float Now)
     {
         const ACharacter* const Character = static_cast<const ACharacter*>(reinterpret_cast<const APawn*>(Pawn));
         const UCharacterMovementComponent* const Movement = Character ? Character->CharacterMovement : nullptr;
-        if (Movement && Movement->MovementMode == MOVE_Falling)
+        if (Movement && Movement->MovementMode == MoveFalling)
         {
             const FVector Toward = Direction2D(Location, TrackedTargetLocation);
             const float Miss = FMath::Clamp(Distance * 0.035f, 18.0f, 90.0f);
-            AimError += FVector(-Toward.Y * Miss, Toward.X * Miss, 0.0f);
+            AimError = AimError + FVector(-Toward.Y * Miss, Toward.X * Miss, 0.0f);
         }
     }
     // CustomBots Lot B: on a box take, aim at the wall between the two at chest height (BoxEditPoint).
