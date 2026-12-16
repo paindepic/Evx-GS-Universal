@@ -552,13 +552,15 @@ Intégration des exécuteurs (mise à jour) :
 - le contrôleur applique Storm (rotation), Regroup (`StayWithTeam`), Hunt
   (avancée vers la dernière position connue), la priorité d'objectif du
   cerveau, `ChooseHealItem`, `CustomBotsTurboBuild`, `CustomBotsEndgameTarp`,
-  le filtre de réanimation et la condition d'émote.
+  le filtre de réanimation, la condition d'émote et les véhicules de
+  rotation (`ChooseVehicleKind` : Quadcrasher, Driftboard ; doc 04).
 
 Limites connues et travail restant :
 
-- Véhicules, utilitaires/pièges, prise de boîte et combo pompe → PM restent
-  au niveau des helpers de décision : pas de chemin d'exécution correspondant
-  dans le contrôleur de base, donc pas branchés (voir doc 03 et 04).
+- Utilitaires/pièges et édition de boîte (`resetEdits`) restent au niveau des
+  helpers de décision : pas de chemin d'exécution correspondant dans le
+  contrôleur de base, donc pas branchés (voir doc 03 et 04). Les véhicules
+  sont branchés pour les Quadcrasher et Driftboard mais non vérifiés en match.
 - Sur les builds à bots natifs Epic (Chapitre 2), `testbot` délègue au
   mutateur Phoebe : le bot est bien créé devant le joueur mais avec
   l'inventaire natif, pas le loadout forcé AR/pompe/500 matériaux.

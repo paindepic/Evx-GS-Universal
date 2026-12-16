@@ -11,8 +11,10 @@ Référence technique : `docs/custom-bots/01_BRAIN_AND_STATES.md` à
   regroupement (`StayWithTeam`), focus Hunt, priorité de
   choix d'objectif, soins (`ChooseHealItem`), turbo-build déterministe
   (`CustomBotsTurboBuild`, plafond de rampes via `CanAddRampFloor`), Endgame
-  Tarp (`CustomBotsEndgameTarp`), filtre de réanimation (rayon configuré) et
-  condition d'émote (`CanEmoteAfterElimination`).
+  Tarp (`CustomBotsEndgameTarp`), filtre de réanimation (rayon configuré),
+  condition d'émote (`CanEmoteAfterElimination`) et véhicules
+  (`ChooseVehicleKind`/`vehicleMinDistance` : `CustomBotsUseVehicle` et
+  `CustomBotsVehicleTick`, Quadcrasher et Driftboard).
 - **Navigation (Lot A)** : `ComputeBusJump` fixe l'heure de saut dans
   `AssignLandingSpots` quand le spot est dans la portée de voile configurée ;
   `diveFarDistance` (`FreeFalling`), `breakRoofOnLanding`
@@ -30,9 +32,10 @@ Référence technique : `docs/custom-bots/01_BRAIN_AND_STATES.md` à
   `ShouldTakeEnemyBox` (`boxTakeMaxDistance`) gatent la percée d'un ennemi
   encaissé dans `RangeAttack`, avec `BoxEditPoint` comme point de visée ;
   l'édition fenêtre/triangle et `resetEdits` restent des helpers.
-- **Encore au stade décision/helpers, non branché** : véhicules, utilitaires
-  et pièges (les bots ne portent pas de gadget) ; édition de boîte
-  (pas d'outil d'édition côté `AAIController`).
+- **Encore au stade décision/helpers, non branché** : utilitaires et pièges
+  (les bots ne portent pas de gadget) ; édition de boîte (pas d'outil
+  d'édition côté `AAIController`) ; types `MobileBubble` et `Motorboat` de
+  `ChooseVehicleKind`.
 - **Non vérifié ici** : compilation MSVC `Release | x64` et boots headless
   (environnement Linux sans MSVC/jeu). Voir `CHANGELOG.md`.
 
@@ -244,7 +247,7 @@ avancer en parallèle s'ils ne touchent pas les mêmes fichiers du contrôleur.
 
 - [ ] Compilation `Evx.sln` Release x64 propre (3 DLL Evx + copies, 0 erreur).
 - [ ] Boots headless 10.40 + Chapitre 2 + régressions ciblées : `Server ready`, `CustomBots: match init`, aucune nouvelle erreur.
-- [ ] Les lots A à D exécutent leurs décisions en jeu ; chaque test d'acceptation observé (lots A, B (hors boîte/édition), C (hors véhicules/utilitaires) et D branchés en statique ; véhicules, utilitaires, boîte restent à brancher ; aucun boot effectué).
+- [ ] Les lots A à D exécutent leurs décisions en jeu ; chaque test d'acceptation observé (lots A, B (hors boîte/édition), C (hors utilitaires/pièges ; véhicules branchés en statique) et D branchés en statique ; utilitaires/pièges, édition de boîte et conduite non vérifiée restent à valider ; aucun boot effectué).
 - [ ] `testbot` conforme (loadout complet ou limite Ch2 documentée).
 - [ ] `bots_config.json` pilote nombre, difficulté, debug ; bornes respectées.
 - [ ] 99 bots : budget cerveau < 15 ms/frame, ≤ 4 spawns/tick.

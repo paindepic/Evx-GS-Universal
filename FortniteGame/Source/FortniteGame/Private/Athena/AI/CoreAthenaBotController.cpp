@@ -1,5 +1,6 @@
 #include "pch.h"
 #if WITH_SERVER_CODE
+#include "Athena/FortAthenaVehicle.h"
 #include "CustomBots/CustomBotsBrain.h"
 #include "CustomBots/CustomBotsCombat.h"
 #include "CustomBots/CustomBotsConfig.h"
@@ -2323,6 +2324,7 @@ void FCoreAthenaBotController::SetCustomBotsDirective(uint8_t InBrainState, cons
         bCustomHasFocus = false;
         bCustomTurboBuild = false;
         bCustomEndgameTarp = false;
+        CustomBotsResetVehicle();
         return;
     }
     CustomBrainState = InBrainState;
@@ -2819,6 +2821,7 @@ bool FCoreAthenaBotController::SpawnPawnAt(const FVector& Location, float Yaw, b
     bWasMoving = false;
     bEmoting = false;
     bDanceStunned = false;
+    CustomBotsResetVehicle();
     // Path following moves the pawn with acceleration, as a player's input does (UNavMovementComponent::
     // bUseAccelerationForPaths, off by default: UPathFollowingComponent then calls RequestDirectMove, which sets the
     // velocity and leaves the movement's Acceleration at 0). Clients animate another player's pawn from the acceleration
@@ -3728,6 +3731,7 @@ void FCoreAthenaBotController::Tick(float Now, float DeltaSeconds)
         bCustomHasFocus = false;
         bCustomTurboBuild = false;
         bCustomEndgameTarp = false;
+        CustomBotsResetVehicle();
     }
     TakeTeamScore();
     AFortPlayerPawnAthena* Pawn = GetPawn();
@@ -3813,13 +3817,13 @@ void FCoreAthenaBotController::Tick(float Now, float DeltaSeconds)
                 // an enemy it hadn't seen, sometimes a box (Bunker's unknown threat).
                 AFortPawn* AttackerPawn = reinterpret_cast<AFortPawn*>(Attacker->GetCurrentPawn());
                 CustomBots::OnBotDamaged(reinterpret_cast<const AFortPawn*>(Pawn), AttackerPawn, LastHealthShield - HealthShield);
-                if (!bOutside && !Pawn->bIsDBNO && !DefensiveBuilding(Now, AttackerPawn) && AttackerPawn && AttackerPawn != CurrentTarget.Get() && AttackerPawn != LastSeenTarget.Get())
+                if (!bCustomDriving && !bOutside && !Pawn->bIsDBNO && !DefensiveBuilding(Now, AttackerPawn) && AttackerPawn && AttackerPawn != CurrentTarget.Get() && AttackerPawn != LastSeenTarget.Get())
                 {
                     Bunker(Now, AttackerPawn, true);
                 }
                 // CustomBots Lot B: deterministic turbo-build on the hit itself (no 0.20 s wait for the next brain
                 // tick); the function enforces config, materials, walking state and its own cooldown.
-                if (!bOutside && !Pawn->bIsDBNO && AttackerPawn && CustomBots::IsEnabled()
+                if (!bCustomDriving && !bOutside && !Pawn->bIsDBNO && AttackerPawn && CustomBots::IsEnabled()
                     && (bCustomTurboBuild || CustomBots::GetConfig().bTurboBuildDefensive))
                 {
                     CustomBotsTurboBuild(Now, AttackerPawn);
@@ -3864,6 +3868,20 @@ void FCoreAthenaBotController::Tick(float Now, float DeltaSeconds)
             StopFiring();
             StopMoving();
             CancelHeal();
+            TakeStormDamage(Now);
+            return;
+        }
+    }
+    // CustomBots Lot C: a bot in a vehicle it took for the rotation drives it towards the next circle; while seated the
+    // on-foot decisions stay off (CustomBotsVehicleTick gets it out once there, stuck or out of time).
+    if (bCustomDriving)
+    {
+        StopFiring();
+        SetTargeting(false);
+        StopMoving();
+        if (CustomBotsVehicleTick(Now, DeltaSeconds))
+        {
+            UpdateFacing(Now, DeltaSeconds);
             TakeStormDamage(Now);
             return;
         }
@@ -3987,6 +4005,12 @@ void FCoreAthenaBotController::Tick(float Now, float DeltaSeconds)
         if (bHarvestToUnstick && Harvest(Now))
         {
             Intent = L"harvest";
+        }
+        // CustomBots Lot C: long storm rotation by vehicle (ChooseVehicleKind, vehicleMinDistance).
+        else if (CustomBots::IsEnabled() && bHeadingForSafeZone && CustomBotsUseVehicle(Now))
+        {
+            Intent = L"vehicle";
+            SetGoal(ECoreAthenaBotGoal::Storm, Now);
         }
         else if (bHeadingForSafeZone && Storm(Now))
         {
@@ -9850,6 +9874,268 @@ bool FCoreAthenaBotController::CustomBotsEndgameTarp(float Now)
     return true;
 #else
     return false;
+#endif
+}
+
+#if WITH_SERVER_CODE
+// The RPC a pawn takes to leave a vehicle (AFortPlayerPawn::ServerOnExitVehicle, intact in the builds with vehicles; the
+// Pirate Cannon's fire calls it through this UFunction, FortWeaponRangedMountedCannon.cpp). Null where the build has none.
+static UFunction* VehicleExitFunction()
+{
+    UClass* const PawnClass = AFortPlayerPawn::StaticClass();
+    return PawnClass ? PawnClass->FindFunctionByName(FName(L"ServerOnExitVehicle", FNAME_Find)) : nullptr;
+}
+
+static bool LeaveVehicle(AFortPlayerPawn* Pawn)
+{
+    UFunction* const Function = VehicleExitFunction();
+    if (!Pawn || !Function)
+    {
+        return false;
+    }
+    Reflection::FParams Params(Function, true);
+    return Params.Call(Pawn);
+}
+
+// The ChooseVehicleKind kinds the layer drives: a Quadcrasher (its blueprint's name carries "Quad") and the Driftboard,
+// Chapter 1's Hoverboard (JackalVehicle_Athena_C, FortGameModeAthena's map rows). The others are left alone.
+static CustomBots::EVehicleKind VehicleKindOf(const AActor* Actor)
+{
+    const FString ClassName = Actor && Actor->GetClass() ? Actor->GetClass()->GetName() : FString();
+    if (ClassName.Contains(L"Quad"))
+    {
+        return CustomBots::EVehicleKind::Quadcrasher;
+    }
+    if (ClassName.Contains(L"Jackal") || ClassName.Contains(L"Driftboard"))
+    {
+        return CustomBots::EVehicleKind::Hoverboard;
+    }
+    return CustomBots::EVehicleKind::None;
+}
+#endif
+
+bool FCoreAthenaBotController::CustomBotsUseVehicle(float Now)
+{
+#if WITH_SERVER_CODE
+    // CustomBots Lot C: a long storm rotation (the next circle's edge farther than vehicleMinDistance, 200 m by default).
+    // A Quadcrasher or Driftboard within 3000 uu is picked by ChooseVehicleKind; the bot walks to it and ForceSeatSinglePawn
+    // seats it (-1: the vehicle's own seat choice), as AFortAthenaMutator_DeployToVehicle seats a player. False leaves the
+    // turn to the base Storm path on foot.
+    if (!CustomBots::IsEnabled() || bCustomDriving)
+    {
+        return false;
+    }
+    AFortPlayerPawnAthena* Pawn = GetPawn();
+    if (!Pawn || Pawn->bIsDBNO || State != ECoreAthenaBotState::Landed)
+    {
+        return false;
+    }
+    FVector Center;
+    float Radius = 0.0f;
+    if (!Manager->GetSafeZone(Center, Radius))
+    {
+        return false;
+    }
+    const FVector Location = LocationOf(Pawn);
+    const CustomBots::FConfig& Config = CustomBots::GetConfig();
+    const float DistanceToSafeZone = Dist2D(Location, Center) - Radius;
+    if (DistanceToSafeZone <= Config.VehicleMinDistance)
+    {
+        CustomVehicleTarget = nullptr;
+        return false;
+    }
+    AFortAthenaVehicle* Target = Cast<AFortAthenaVehicle>(CustomVehicleTarget.Get());
+    if ((!Target || Target->IsPendingKill()) && Now >= NextCustomVehicleSearch)
+    {
+        NextCustomVehicleSearch = Now + 2.0f;
+        CustomVehicleTarget = nullptr;
+        Target = nullptr;
+        UClass* const VehicleClass = AFortAthenaVehicle::StaticClass();
+        if (VehicleClass && VehicleExitFunction() && AFortAthenaVehicle::HasForceSeatSinglePawn())
+        {
+            AFortAthenaVehicle* Quad = nullptr;
+            AFortAthenaVehicle* Hover = nullptr;
+            float QuadDistance = 0.0f;
+            float HoverDistance = 0.0f;
+            for (AActor* Actor : UGameplayStatics::GetAllActorsOfClass(Pawn, VehicleClass))
+            {
+                AFortAthenaVehicle* Vehicle = Cast<AFortAthenaVehicle>(Actor);
+                if (!Vehicle || Vehicle->IsPendingKill())
+                {
+                    continue;
+                }
+                const CustomBots::EVehicleKind Kind = VehicleKindOf(Vehicle);
+                const float Distance = Dist2D(Location, LocationOf(Vehicle));
+                if (Kind == CustomBots::EVehicleKind::None || Distance > 3000.0f)
+                {
+                    continue;
+                }
+                if (Kind == CustomBots::EVehicleKind::Quadcrasher && (!Quad || Distance < QuadDistance))
+                {
+                    Quad = Vehicle;
+                    QuadDistance = Distance;
+                }
+                else if (Kind == CustomBots::EVehicleKind::Hoverboard && (!Hover || Distance < HoverDistance))
+                {
+                    Hover = Vehicle;
+                    HoverDistance = Distance;
+                }
+            }
+            // ChooseVehicleKind: the rotation's vehicle priority among those near the bot; the kinds the layer doesn't
+            // drive (MobileBubble, Motorboat) stay out of its flags.
+            const CustomBots::EVehicleKind Chosen = CustomBots::ChooseVehicleKind(DistanceToSafeZone, false, Quad != nullptr, Hover != nullptr, false, false, Config.VehicleMinDistance);
+            Target = Chosen == CustomBots::EVehicleKind::Quadcrasher ? Quad : Chosen == CustomBots::EVehicleKind::Hoverboard ? Hover : nullptr;
+            if (Target)
+            {
+                CustomVehicleTarget = Target;
+                CustomVehicleChosenAt = Now;
+                static int32_t LoggedPicks = 0;
+                if (LoggedPicks++ < 24)
+                {
+                    UE_LOG(LogAthenaBots, Log, TEXT("Battle Royale bots: %s heads for a %s at %.0f m (%.0f m past the next circle's edge)"), *BotName,
+                        Chosen == CustomBots::EVehicleKind::Quadcrasher ? L"Quadcrasher" : L"Driftboard", Dist2D(Location, LocationOf(Target)) / 100.0f, DistanceToSafeZone / 100.0f);
+                }
+            }
+        }
+    }
+    if (!Target)
+    {
+        return false;
+    }
+    const FVector VehicleLocation = LocationOf(Target);
+    if (Dist2D(Location, VehicleLocation) > 4500.0f || Now - CustomVehicleChosenAt > 20.0f)
+    {
+        // Walked away from it, or took too long to get there: on foot this time, another look a little later.
+        CustomVehicleTarget = nullptr;
+        NextCustomVehicleSearch = Now + 8.0f;
+        return false;
+    }
+    if (Dist2D(Location, VehicleLocation) <= 250.0f && Target->HasForceSeatSinglePawn())
+    {
+        StopMoving();
+        if (Target->ForceSeatSinglePawn(Pawn, -1))
+        {
+            bCustomDriving = true;
+            CustomVehicle = Target;
+            CustomVehicleTarget = nullptr;
+            CustomVehicleStartedAt = Now;
+            CustomVehicleProgressLocation = VehicleLocation;
+            CustomVehicleProgressAt = Now;
+            UE_LOG(LogAthenaBots, Log, TEXT("Battle Royale bots: %s gets in a %s (%.0f m past the next circle's edge)"), *BotName, *Target->GetClass()->GetName(), DistanceToSafeZone / 100.0f);
+            return true;
+        }
+        // Refused (full, broken or not allowed there): on foot, looked for again in a moment.
+        CustomVehicleTarget = nullptr;
+        NextCustomVehicleSearch = Now + 3.0f;
+        return false;
+    }
+    MoveTowards(VehicleLocation, Now, 150.0f);
+    return true;
+#else
+    return false;
+#endif
+}
+
+bool FCoreAthenaBotController::CustomBotsVehicleTick(float Now, float DeltaSeconds)
+{
+#if WITH_SERVER_CODE
+    if (!bCustomDriving)
+    {
+        return false;
+    }
+    AFortPlayerPawnAthena* Pawn = GetPawn();
+    AFortAthenaVehicle* Vehicle = CustomBots::IsEnabled() ? Cast<AFortAthenaVehicle>(CustomVehicle.Get()) : nullptr;
+    if (!Pawn || !Vehicle || Vehicle->IsPendingKill() || Pawn->bIsDBNO || State != ECoreAthenaBotState::Landed)
+    {
+        NextCustomVehicleSearch = Now + 10.0f;
+        CustomBotsResetVehicle();
+        return false;
+    }
+    const FVector Location = LocationOf(Vehicle);
+    FVector Center;
+    float Radius = 0.0f;
+    const wchar_t* LeaveReason = nullptr;
+    if (!Manager->GetSafeZone(Center, Radius))
+    {
+        LeaveReason = L"no next circle";
+    }
+    else
+    {
+        const bool bNeedsRotation = ShouldHeadForSafeZone(Now) || (CustomBots::IsEnabled() && CustomBrainState == static_cast<uint8_t>(CustomBots::EBrainState::Storm));
+        if (!bNeedsRotation)
+        {
+            LeaveReason = L"the rotation is over";
+        }
+        else if (Dist2D(Location, Center) <= Radius * 0.75f)
+        {
+            LeaveReason = L"it reached the circle";
+        }
+        else if (Now - CustomVehicleStartedAt > 45.0f)
+        {
+            LeaveReason = L"the drive took too long";
+        }
+        else if (Now - CustomVehicleProgressAt >= 3.0f)
+        {
+            if (Dist2D(Location, CustomVehicleProgressLocation) < 200.0f)
+            {
+                LeaveReason = L"it doesn't move";
+            }
+            else
+            {
+                CustomVehicleProgressLocation = Location;
+                CustomVehicleProgressAt = Now;
+            }
+        }
+    }
+    if (LeaveReason)
+    {
+        StopMoving();
+        const bool bLeft = LeaveVehicle(Pawn);
+        UE_LOG(LogAthenaBots, Log, TEXT("Battle Royale bots: %s leaves its %s (%s; %s)"), *BotName, *Vehicle->GetName(), LeaveReason, bLeft ? L"out" : L"no exit function");
+        NextCustomVehicleSearch = Now + 10.0f;
+        CustomBotsResetVehicle();
+        return false;
+    }
+    // The physics state a driver's client sends and the server applies (AFortAthenaVehicle::ServerUpdatePhysicsParams): the
+    // vehicle turned towards the next circle and given its speed, its physics carrying it (and its rider) between frames.
+    const FVector Direction = Direction2D(Location, Center);
+    if (Direction.SizeSquared() < 0.01f)
+    {
+        StopMoving();
+        LeaveVehicle(Pawn);
+        NextCustomVehicleSearch = Now + 10.0f;
+        CustomBotsResetVehicle();
+        return false;
+    }
+    const float Yaw = FMath::Atan2(Direction.Y, Direction.X) * (180.0f / 3.14159265f);
+    FRotator Rotation = Vehicle->GetActorRotation();
+    Rotation.Pitch = 0.0f;
+    Rotation.Roll = 0.0f;
+    Rotation.Yaw = Yaw;
+    FReplicatedAthenaVehiclePhysicsState State;
+    State.Translation = Location;
+    State.Rotation = Rotation.Quaternion();
+    State.LinearVelocity = FVector(Direction.X * 1100.0f, Direction.Y * 1100.0f, 0.0f);
+    State.AngularVelocity = FVector(0.0f, 0.0f, 0.0f);
+    State.SyncKey = 0;
+    Vehicle->ServerUpdatePhysicsParams_Implementation(State);
+    (void)DeltaSeconds;
+    return true;
+#else
+    return false;
+#endif
+}
+
+void FCoreAthenaBotController::CustomBotsResetVehicle()
+{
+#if WITH_SERVER_CODE
+    bCustomDriving = false;
+    CustomVehicle = nullptr;
+    CustomVehicleTarget = nullptr;
+    CustomVehicleChosenAt = 0.0f;
+    CustomVehicleStartedAt = 0.0f;
+    CustomVehicleProgressLocation = FVector();
+    CustomVehicleProgressAt = 0.0f;
 #endif
 }
 

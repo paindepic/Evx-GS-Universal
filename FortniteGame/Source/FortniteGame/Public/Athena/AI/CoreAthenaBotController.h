@@ -18,6 +18,7 @@ class APlayerState;
 class ABuildingContainer;
 class ABuildingSMActor;
 class AFortAthenaAircraft;
+class AFortAthenaVehicle;
 class AFortGameModeAthena;
 class AFortInventory;
 class AFortPawn;
@@ -834,6 +835,12 @@ private:
     bool CustomBotsTurboBuild(float Now, AFortPawn* Threat);
     // CustomBots Lot C: low endgame shelter (walls and a roof) in the final circles when low or under fire.
     bool CustomBotsEndgameTarp(float Now);
+    // CustomBots Lot C: vehicle for a long storm rotation (ChooseVehicleKind, vehicleMinDistance): heads for a nearby
+    // Quadcrasher or Driftboard and gets in (CustomBotsUseVehicle), then drives it towards the next circle and gets out
+    // (CustomBotsVehicleTick, called every frame while bCustomDriving).
+    bool CustomBotsUseVehicle(float Now);
+    bool CustomBotsVehicleTick(float Now, float DeltaSeconds);
+    void CustomBotsResetVehicle();
     // Starts a build: the origin cell is the bot's, forward the grid axis nearest the way to Towards. Pieces the bot can't
     // afford or whose place isn't clear are left out; false when none is left.
     bool StartBuildingQueue(float Now, const FVector& Towards, const TArray<FCoreAthenaBotBuildDescriptor>& Descriptors, float InitialDelay, float SameDelay, float SameDeviation,
@@ -1031,6 +1038,16 @@ private:
     float LastCustomTurboBuildAt = -100.0f;
     int32_t CustomRampFloors = 0;
     float NextCustomTarpAt = 0.0f;
+    // CustomBots Lot C: vehicle rotation (CustomBotsUseVehicle / CustomBotsVehicleTick). Target is the vehicle the bot
+    // walks to, Vehicle the one it drives; timers and the last spot for the stuck check.
+    TWeakObjectPtr<AActor> CustomVehicle;
+    TWeakObjectPtr<AActor> CustomVehicleTarget;
+    bool bCustomDriving = false;
+    float CustomVehicleChosenAt = 0.0f;
+    float CustomVehicleStartedAt = 0.0f;
+    float NextCustomVehicleSearch = 0.0f;
+    FVector CustomVehicleProgressLocation;
+    float CustomVehicleProgressAt = 0.0f;
     // CustomBots Lot A/D: sprint-jump cadence, and Lot B close-range combo state (pump shot then SMG).
     float NextCustomSprintJumpTime = 0.0f;
     bool bCustomComboUsingSmg = false;

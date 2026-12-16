@@ -53,10 +53,22 @@
   6 m par défaut) décident si un ennemi encaissé est percé par le chemin de
   base (tirs sur le mur qui le bloque, pioche si désarmé) ou traité comme un
   abri ordinaire ; `BoxEditPoint` sert de point de visée à hauteur de poitrine.
-- **Limites restantes** : véhicules et utilitaires/pièges restent au niveau
-  des helpers de décision ; l'édition fenêtre/triangle et `resetEdits` ne
-  sont pas branchés (pas d'outil d'édition côté `AAIController`). Rien de
-  tout cela n'a été compilé ni booté ici.
+- **Véhicules (Lot C)** : pour une rotation de Tempête dont le bord du
+  prochain cercle est à plus de `survival.vehicleMinDistance` (200 m), le
+  contrôleur cherche un Quadcrasher ou un Driftboard à moins de 30 m
+  (`ChooseVehicleKind`), marche jusqu'à lui, monte par
+  `ForceSeatSinglePawn`, le conduit vers le cercle en lui appliquant l'état
+  physique d'un conducteur (`ServerUpdatePhysicsParams_Implementation`) et
+  en descend par `ServerOnExitVehicle` (arrivée à 75 % du rayon, rotation
+  finie, bloqué 3 s ou 45 s). Repli à pied si le siège est refusé, le
+  véhicule est trop loin ou la sortie manque ; rien ne change sans
+  CustomBots.
+- **Limites restantes** : utilitaires et pièges restent au niveau des helpers
+  de décision (les bots ne portent pas de gadget) ; les types `MobileBubble`
+  et `Motorboat` de `ChooseVehicleKind` ne sont pas conduits ; l'édition
+  fenêtre/triangle et `resetEdits` ne sont pas branchés (pas d'outil
+  d'édition côté `AAIController`). La conduite des véhicules n'a été vérifiée
+  que statiquement : rien de tout cela n'a été compilé ni booté ici.
 
 ### Rebrand Evx (vagues 1 et 2)
 

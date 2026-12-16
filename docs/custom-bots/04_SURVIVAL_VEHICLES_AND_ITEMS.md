@@ -101,6 +101,33 @@ bHasMobileBubble, bHasMotorboat, MinDistance)` :
   par Core (`AFortAthenaVehicle::HookVTables`, `HookVehicleInterfaceVTables`),
   déjà présentes dans le dépôt.
 
+### 4.1 Branchement (Lot C)
+
+- `CustomBotsUseVehicle` (contrôleur de base, appelé quand le bot doit
+  rejoindre le cercle et que le bord du prochain cercle est à plus de
+  `vehicleMinDistance`) cherche toutes les 2 s les `AFortAthenaVehicle` à
+  moins de 3000 uu et retient les Quadcrasher (nom de classe contenant
+  `Quad`) et les Driftboard / Hoverboard (`Jackal`, `Driftboard`). Il les
+  passe à `ChooseVehicleKind` ; les types `MobileBubble` et `Motorboat` ne
+  sont pas passés (non conduits pour l'instant).
+- Le bot marche jusqu'au véhicule choisi (`MoveTowards`), puis entre par
+  `AFortAthenaVehicle::ForceSeatSinglePawn(Pawn, -1)` s'il est à moins de
+  2,5 m ; un siège refusé ou un trajet de plus de 20 s le renvoie au chemin
+  `Storm` à pied.
+- `CustomBotsVehicleTick`, appelé chaque frame pendant la conduite, applique
+  au véhicule l'état physique d'un conducteur
+  (`AFortAthenaVehicle::ServerUpdatePhysicsParams_Implementation`) : le
+  véhicule est tourné vers le centre du prochain cercle et reçoit une
+  vitesse de 1100 uu/s ; sa physique le déplace avec son passager.
+- Il sort du véhicule (`AFortPlayerPawn::ServerOnExitVehicle`) quand le bot
+  atteint 75 % du rayon du prochain cercle, quand la rotation n'est plus
+  nécessaire, quand le véhicule n'a pas avancé de 2 m en 3 s (bloqué ou
+  cassé) ou au bout de 45 s ; le turbo-build et la boîte défensive sont
+  coupés pendant la conduite.
+- Prérequis vérifiés avant de monter : `ForceSeatSinglePawn`,
+  `ServerOnExitVehicle` et `CustomBots::IsEnabled()`. Comportement sans
+  CustomBots inchangé.
+
 ## 5. Utilitaires et pièges
 
 `ChooseUtility(bNeedsRotation, bNeedsEscape, bEnemyNearby, bEnemyIsPlayer,
@@ -169,12 +196,17 @@ rotation de tempête forcée par l'état `Storm` (chemin `Storm` /
 `ShouldRotateToStorm` et `safeZoneEdgeBuffer` (cercle suivant réduit du
 tampon, urgence quand le rétrécissement est à 15 s ou moins),
 `CustomBotsEndgameTarp` (trois murs + toit via `StartBuildingQueue`,
-cooldown), dégâts de tempête de secours.
+cooldown), dégâts de tempête de secours, et véhicules (`ChooseVehicleKind`,
+`vehicleMinDistance`) via `CustomBotsUseVehicle` / `CustomBotsVehicleTick`
+(conduite des Quadcrasher et Driftboard par l'état physique conducteur de
+`AFortAthenaVehicle`, sortie par `ServerOnExitVehicle`, repli à pied si
+refus ou blocage).
 
 Déjà assuré par le contrôleur de base : annulation des soins en combat, boîte
 de soin.
 
-Encore au stade helpers, non branchés : `ChooseVehicleKind` (recherche
-d'acteurs, entrée/sortie de siège), `ChooseUtility` (pose des utilitaires et
-pièges). Aucun n'est actif tant que le branchement n'est pas fait et testé en
-match sur Windows ; aucune compilation ni boot n'a été réalisé ici.
+Encore au stade helpers, non branchés : `ChooseUtility` et la pose de pièges
+(les bots ne portent ni gadget, ni piège, ni outil de pose). Les types
+`MobileBubble` et `Motorboat` de `ChooseVehicleKind` restent aussi des
+helpers. Le branchement des véhicules n'a été vérifié que statiquement : aucune
+compilation MSVC ni boot en match n'a été réalisé ici.
