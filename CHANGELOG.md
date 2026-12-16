@@ -1,5 +1,33 @@
 # Changelog — Evx (EvolutionX)
 
+## [v1.6.1] — 16 décembre 2026
+
+### Tests — Suite automatique des modules CustomBots en CI
+
+- **Suite de tests** (`tools/tests/custombots/`) : `run_tests.sh` compile avec g++
+  (`-Wall -Wextra -Werror`) les modules purs et lance `test_custombots.cpp`.
+  La suite couvre les types et le cerveau (priorités des 9 états, mix
+  40/40/20, niveaux de compétence), la navigation (saut de bus, piqué, voile,
+  sprint-jump, récolte en mouvement, déblocage), le combat (cône de vision,
+  ligne de vue stricte, mémoire de cible, bruit à 80 m, turbo-build, plafond
+  de rampes, combo pompe → PM, prise de boîte, rythme de build), la survie
+  (ordre des soins, tempête, tarp, véhicules, utilitaires, pièges sol/mur/
+  plafond), l'équipe (réanimation, regroupement, émotes) et le build fight
+  (1000 patterns uniques, 100 variantes par archétype, déterminisme,
+  agression, styles).
+- **JSON** : le script valide aussi `bots_config.example.json` (JSON valide,
+  sections présentes, `boxEditEnabled` laissé à `false`).
+- **CI** : nouveau job `custombots-tests` sur `ubuntu-latest` dans
+  `.github/workflows/build.yml`, lancé sur push, pull request et lancement
+  manuel, en plus du build Windows existant. Les stubs Linux minimaux sont
+  dans `tools/tests/custombots/stubs/`.
+- **Limites** : le lecteur de configuration `CustomBotsConfig.cpp` (API
+  Windows) et `CustomBotsRuntime.cpp` (contrôleur/manager) ne sont pas dans
+  cette suite portable ; ils restent couverts par la compilation MSVC. Aucun
+  boot en jeu n'est effectué par la CI.
+
+Evx ❤️
+
 ## [v1.6.0] — 16 décembre 2026
 
 ### CustomBots — Pièges muraux et de plafond

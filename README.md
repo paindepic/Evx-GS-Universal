@@ -91,6 +91,8 @@ msbuild Evx.sln /m /p:Configuration=Release /p:Platform=x64
 
 Sortie : `x64\Release\Core.dll`, `CoreClient.dll` et `CoreRedirect.dll`.
 
+Tests des modules CustomBots (Linux/WSL, g++, sans le jeu) : `bash tools/tests/custombots/run_tests.sh`. La CI GitHub Actions exécute aussi ces tests à chaque push.
+
 ### 🙌 Crédits & origine
 
 > **Core V2 — PongooDev et les contributeurs**
@@ -176,6 +178,8 @@ msbuild Evx.sln /m /p:Configuration=Release /p:Platform=x64
 ```
 
 Output: `x64\Release\Core.dll`, `CoreClient.dll` and `CoreRedirect.dll`.
+
+CustomBots module tests (Linux/WSL, g++, no game needed): `bash tools/tests/custombots/run_tests.sh`. GitHub Actions CI also runs these tests on every push.
 
 ### 🙌 Credits & origin
 

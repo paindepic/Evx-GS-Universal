@@ -8,6 +8,13 @@ Référence technique : `docs/custom-bots/01_BRAIN_AND_STATES.md` à
 
 ## 0. Statut d'intégration (mis à jour)
 
+- **Tests automatiques en CI (v1.6.1)** : `tools/tests/custombots/run_tests.sh`
+  compile et exécute avec g++ les modules purs (types, cerveau, navigation,
+  combat, survie, équipe, build fight) et valide
+  `bots_config.example.json`. Le job `custombots-tests` de
+  `.github/workflows/build.yml` le lance sur `ubuntu-latest`. Le lecteur
+  Windows `CustomBotsConfig.cpp` et le runtime/contrôleur restent couverts
+  par la compilation MSVC ; aucun boot en jeu.
 - **Pièges muraux et de plafond (v1.6.0)** : `TrapKindOf`
   (`CustomBotsSurvival.h/.cpp`) classe le piège par son nom de classe
   (`Floor`, `Wall`, `Ceiling`, `None`) ; `CustomBotsTrapTick` pose le piège
@@ -268,6 +275,7 @@ Matrice minimale avant chaque push :
 | Vérification | Commande / moyen | Attendu |
 | --- | --- | --- |
 | Compilation complète | MSBuild 2022 `Evx.sln` Release x64 | 3 DLL Evx (+ copies), 0 erreur |
+| Tests des modules purs | `bash tools/tests/custombots/run_tests.sh` (job CI `custombots-tests`) | `CustomBots tests OK`, JSON valide |
 | Boot 10.40 | Serveur headless de test, port backend de test | `Server ready`, `CustomBots: match init`, 0 `[Fatal]` |
 | Boot Chapitre 2 | Même méthode sur un build 12.x | Même résultat |
 | Boots de régression | Builds 1.x/anciens touchés par le code partagé | Aucune nouvelle erreur `not found`/`[Fatal]` |
