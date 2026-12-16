@@ -731,6 +731,7 @@ namespace
         {
             Runtime.Brain.State = Next;
             Runtime.Brain.StateEnteredAt = Now;
+            CustomBots::RecordMatchState(GRuntime.Summary, Next);
             if (Config.bDebugLog)
             {
                 const FString Label = CustomBots::FormatDebugLabel(DisplayName, Bot.GetBotName());

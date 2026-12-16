@@ -5,6 +5,7 @@
 
 class AFortGameModeAthena;
 class AFortPawn;
+class AFortWeapon;
 
 // The four anchors of CoreV2 the CustomBots layer plugs into
 // (docs/custom-bots/01_BRAIN_AND_STATES.md, "Anchors"):

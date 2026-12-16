@@ -375,7 +375,9 @@ namespace
         {
             if ((*Directory)[Index] == L'\\' || (*Directory)[Index] == L'/')
             {
-                return FString(std::wstring_view(std::wstring(**Directory, static_cast<size_t>(Index + 1)) + L"bots_config.json"));
+                FString ConfigPath(std::wstring_view(*Directory, static_cast<size_t>(Index + 1)));
+                ConfigPath += L"bots_config.json";
+                return ConfigPath;
             }
         }
         return FString(L"bots_config.json");
