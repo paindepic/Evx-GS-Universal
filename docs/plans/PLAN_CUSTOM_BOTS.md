@@ -9,7 +9,9 @@ Référence technique : `docs/custom-bots/01_BRAIN_AND_STATES.md` à
 - **Branché dans le contrôleur** : directive runtime (`SetCustomBotsDirective`),
   rotation tempête (snapshot : `ShouldRotateToStorm` + `safeZoneEdgeBuffer`),
   regroupement (`StayWithTeam`), focus Hunt, priorité de
-  choix d'objectif, soins (`ChooseHealItem`), turbo-build déterministe
+  choix d'objectif, soins (`ChooseHealItem`), retraite critique
+  (`CustomBotsCriticalRetreat` : boîte ou fuite hors de vue sous
+  `healMedkitThreshold`, avant soin ; `survival.criticalRetreat`), turbo-build déterministe
   (`CustomBotsTurboBuild`, plafond de rampes via `CanAddRampFloor`), Endgame
   Tarp (`CustomBotsEndgameTarp`), filtre de réanimation (rayon configuré),
   condition d'émote (`CanEmoteAfterElimination`) et véhicules

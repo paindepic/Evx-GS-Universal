@@ -31,9 +31,15 @@ contre 50 BV en 5 s) quand le bouclier manque.
   contrôleur de base).
 - Le contrôleur de base annule le soin dès qu'un ennemi est en combat
   (`CancelHeal`), et pose une boîte pour se soigner (`Bunker(Now, nullptr, false)`).
-- Retraite critique : sous 35 PV (seuil Medkit) ou en Tempête, le bot annule
-  le soin, rompt le combat et se met à couvert avant de soigner ; l'état
-  cerveau correspondant est `Storm` (doc 01).
+- Retraite critique : sous `healMedkitThreshold` (35 PV) avec un soin de
+  santé en stock et une menace (cible en vue ou attaquant subi depuis moins
+  de 8 s), `CustomBotsCriticalRetreat` (appelé dans `Tick`) fait sortir le bot
+  du combat avant de soigner : boîte déterministe (quatre murs et un toit via
+  `StartBuildingQueue`, sans tirage aléatoire) s'il a des matériaux, sinon
+  fuite à 900 uu opposée à la menace. `HideEndTime` le garde à couvert, `Heal`
+  démarre dès qu'il n'est plus en combat, puis le combat reprend au-dessus du
+  seuil. `survival.criticalRetreat` (défaut vrai) désactive ce comportement.
+  En Tempête, l'état `Storm` reste prioritaire. Non vérifié en boot.
 
 ## 2. Rotation de Tempête
 
@@ -182,6 +188,7 @@ Notes :
 | `survival.healBandageThreshold` | 50.0 | PV sous lesquels utiliser un Bandage |
 | `survival.healMedkitThreshold` | 35.0 | PV sous lesquels utiliser un Medkit |
 | `survival.shieldPotionThreshold` | 40.0 | bouclier sous lequel utiliser un soin de bouclier |
+| `survival.criticalRetreat` | true | active la retraite sous `healMedkitThreshold` (boîte ou fuite avant soin) |
 | `survival.vehicleMinDistance` | 20000.0 | distance (uu) au-dessus de laquelle prendre un véhicule |
 | `survival.endgameTarp` | true | active l'Endgame Tarp |
 | `survival.endgameTarpMinPhase` | 2 | phase de tempête minimale pour le tunnel |
@@ -204,6 +211,8 @@ Tests de logique :
 Critères en match :
 
 - [ ] Un bot sous 50 PV se soigne hors combat, dans l'ordre défini.
+- [ ] Un bot sous 35 PV menacé pose une boîte ou rompt la vue, puis se soigne
+      avant de reprendre le combat.
 - [ ] Un bot hors du cercle court vers le prochain cercle avant la fermeture.
 - [ ] Un bot à plus de 200 m de la zone monte dans un véhicule disponible.
 - [ ] Un bot en fin de partie construit un abri bas et s'y soigne.
@@ -212,6 +221,8 @@ Critères en match :
 
 Branché : `ChooseHealItem` (ordre strict et seuils de config quand un soin
 classé est porté ; les consommables non classés gardent le choix natif),
+retraite critique `CustomBotsCriticalRetreat` (boîte quatre murs + toit ou
+fuite hors de vue sous `healMedkitThreshold`, avant `Heal` ; non bootée),
 rotation de tempête forcée par l'état `Storm` (chemin `Storm` /
 `ShouldHeadForSafeZone`) ; le snapshot du runtime applique
 `ShouldRotateToStorm` et `safeZoneEdgeBuffer` (cercle suivant réduit du

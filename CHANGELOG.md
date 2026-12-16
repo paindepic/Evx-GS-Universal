@@ -205,6 +205,13 @@
 
 - **Ordre de soin** : Medkit, Bandage, Small Shield, Shield Potion, Chug Jug,
   seuils configurables (35 / 50 / 40), retraite et soin à couvert.
+- **Retraite critique** : `CustomBotsCriticalRetreat` (dans `Tick`) sort le
+  bot du combat sous `healMedkitThreshold` (35 PV) quand il a un soin de santé
+  et une menace : boîte déterministe quatre murs + toit via
+  `StartBuildingQueue` s'il a des matériaux, sinon fuite à 900 uu opposée à
+  la menace ; `HideEndTime` le garde à couvert puis `Heal` démarre hors
+  combat. `survival.criticalRetreat` (défaut vrai) désactive ce comportement.
+  Non vérifié en boot.
 - **Rotation de Tempête** (`ShouldRotateToStorm`) : hors du prochain cercle,
   marge de fermeture, tampon de bord de zone (500 uu).
 - **Endgame Tarp** : abri/tunnel bas dans les cercles finaux

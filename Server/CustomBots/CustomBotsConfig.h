@@ -76,6 +76,9 @@ namespace CustomBots
         float HealBandageThreshold = 50.0f;
         float HealMedkitThreshold = 35.0f;
         float ShieldPotionThreshold = 40.0f;
+        // Critical retreat: under healMedkitThreshold with a health item and a threat, box up (or break line of sight),
+        // heal, then re-engage.
+        bool bCriticalRetreat = true;
         float VehicleMinDistance = 20000.0f;
         bool bEndgameTarp = true;
         int32_t EndgameTarpMinPhase = 2;

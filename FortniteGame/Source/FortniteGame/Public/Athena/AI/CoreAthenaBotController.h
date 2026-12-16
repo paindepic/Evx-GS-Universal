@@ -839,6 +839,10 @@ private:
     // both in hand under shotgunRange, standing up as soon as the combo ends or the bot heals, drives, skydives, is down,
     // is stunned or rotates. Called from Tick.
     void CustomBotsComboStance(float Now);
+    // CustomBots Lot C: critical-health retreat (survival.criticalRetreat): under healMedkitThreshold with a health item
+    // and a threat, boxes up (four walls and a roof) or runs out of sight, then lets Heal start; false lets the base combat
+    // and healing take over. Called from Tick.
+    bool CustomBotsCriticalRetreat(float Now);
     // CustomBots Lot C: low endgame shelter (walls and a roof) in the final circles when low or under fire.
     bool CustomBotsEndgameTarp(float Now);
     // CustomBots Lot C: vehicle for a long storm rotation (ChooseVehicleKind, vehicleMinDistance): heads for a nearby
@@ -1070,6 +1074,8 @@ private:
     bool bCustomComboStanceActive = false;
     bool bCustomComboCrouched = false;
     float NextCustomComboCrouchAt = 0.0f;
+    // CustomBots Lot C: critical-health retreat box cooldown.
+    float NextCustomRetreatBoxAt = 0.0f;
     // UFortAthenaAIBotBuildingComponent: the build under way (BuildQueue), the next piece's index, when the last piece went
     // up (LastBuildTime) and the wait before the next (DelayBeforeNextBuildPiece).
     FCoreAthenaBotBuildingQueue BuildQueue;

@@ -2651,6 +2651,7 @@ bool FCoreAthenaBotController::SpawnPawnAt(const FVector& Location, float Yaw, b
     bCustomComboStanceActive = false;
     bCustomComboCrouched = false;
     NextCustomComboCrouchAt = 0.0f;
+    NextCustomRetreatBoxAt = 0.0f;
     NextCustomSprintJumpTime = 0.0f;
     // A player pawn takes its ability system (its player state's) in OnRep_PlayerState (AFortPlayerPawn's, 3.0
     // 0xDF4E10), which on the server only AFortPlayerController's possession runs: an AI controller's doesn't, and a
@@ -3737,6 +3738,7 @@ void FCoreAthenaBotController::Tick(float Now, float DeltaSeconds)
         CustomBotsResetVehicle();
         CustomEditedWall = nullptr;
         CustomEditedWallSolidClass = nullptr;
+        NextCustomRetreatBoxAt = 0.0f;
     }
     TakeTeamScore();
     AFortPlayerPawnAthena* Pawn = GetPawn();
@@ -4001,6 +4003,13 @@ void FCoreAthenaBotController::Tick(float Now, float DeltaSeconds)
         StopFiring();
         SetTargeting(false);
         Intent = L"build";
+    }
+    // CustomBots Lot C: low health under threat: box up or break line of sight, then heal once safe.
+    else if (!HealingItem && CustomBots::IsEnabled() && CustomBotsCriticalRetreat(Now))
+    {
+        StopFiring();
+        SetTargeting(false);
+        Intent = Heal(Now) ? L"critical heal" : L"critical retreat";
     }
     else if (HealingItem || !RangeAttack(Now))
     {
@@ -9911,7 +9920,8 @@ void FCoreAthenaBotController::CustomBotsComboStance(float Now)
     if (CustomBots::IsEnabled() && Config.bComboCrouch && State == ECoreAthenaBotState::Landed && !bCustomDriving && !Pawn->bIsDBNO
         && !Pawn->bIsSkydiving && !Pawn->bIsParachuteOpen && !Pawn->bIsDying && !HealingItem && !HarvestTarget.Get() && !IsReviving()
         && !IsDanceStunned() && BuildQueue.Descriptors.Num() == 0 && !ShouldHeadForSafeZone(Now)
-        && CustomBrainState != static_cast<uint8_t>(CustomBots::EBrainState::Storm))
+        && CustomBrainState != static_cast<uint8_t>(CustomBots::EBrainState::Storm)
+        && !(Config.bCriticalRetreat && Pawn->GetHealth() < FMath::Clamp(Config.HealMedkitThreshold, 1.0f, 100.0f)))
     {
         AFortPawn* const Target = CurrentTarget.Get();
         UCharacterMovementComponent* const Movement = Character->CharacterMovement;
@@ -9970,6 +9980,118 @@ void FCoreAthenaBotController::CustomBotsComboStance(float Now)
     }
 #else
     (void)Now;
+#endif
+}
+
+bool FCoreAthenaBotController::CustomBotsCriticalRetreat(float Now)
+{
+#if WITH_SERVER_CODE
+    // CustomBots Lot C: under healMedkitThreshold with a health item left and a threat, a bot leaves the fight: a
+    // deterministic box (four walls and a roof, base building queue) when it has materials, else it runs away from the
+    // threat; Heal starts once the threat is out of sight and the hit memory has expired, then RangeAttack resumes.
+    AFortPlayerPawnAthena* Pawn = GetPawn();
+    const CustomBots::FConfig& Config = CustomBots::GetConfig();
+    if (!Pawn || !CustomBots::IsEnabled() || !Config.bCriticalRetreat || State != ECoreAthenaBotState::Landed || Pawn->bIsDBNO || Pawn->bIsDying
+        || bCustomDriving || HealingItem || Pawn->bIsSkydiving || Pawn->bIsParachuteOpen || IsDanceStunned() || IsReviving() || HarvestTarget.Get()
+        || ShouldHeadForSafeZone(Now) || CustomBrainState == static_cast<uint8_t>(CustomBots::EBrainState::Storm))
+    {
+        return false;
+    }
+    const float Health = Pawn->GetHealth();
+    const float Threshold = FMath::Clamp(Config.HealMedkitThreshold, 1.0f, 100.0f);
+    if (Health >= Threshold)
+    {
+        return false;
+    }
+    bool bHasHealthHeal = false;
+    for (const TPair<UFortItemDefinition*, int32_t>& Held : Consumables)
+    {
+        const FCoreAthenaBotConsumable* Info = Held.Value > 0 ? GetConsumableInfo(Held.Key) : nullptr;
+        if (Info && Info->Health > 0.0f && Health < FMath::Min(Info->HealthCap, FMath::Max(Pawn->GetMaxHealth(), 1.0f)))
+        {
+            bHasHealthHeal = true;
+            break;
+        }
+    }
+    if (!bHasHealthHeal)
+    {
+        return false;
+    }
+    const FVector Location = LocationOf(Pawn);
+    AFortPawn* Threat = nullptr;
+    if (AFortPawn* const Target = CurrentTarget.Get(); Target && !Target->bIsDying && !Target->IsPendingKill() && bHasVisualLineOfSightOnTarget)
+    {
+        Threat = Target;
+    }
+    else if (AFortPlayerStateAthena* const AttackerState = LastAttacker.Get(); AttackerState && Now - LastAttackerTime < 8.0f)
+    {
+        if (APawn* const AttackerPawn = AttackerState->GetCurrentPawn(); AttackerPawn && !AttackerPawn->IsPendingKill())
+        {
+            Threat = reinterpret_cast<AFortPawn*>(AttackerPawn);
+        }
+    }
+    if (!Threat || (!bHasVisualLineOfSightOnTarget && !IsInCombat(Now)))
+    {
+        return false;
+    }
+    const FVector ThreatLocation = LocationOf(Threat);
+    // Box up first when materials allow it: four walls and a roof through the base queue, no random roll.
+    if (Now >= NextCustomRetreatBoxAt && GetMaterialCount() > 0 && Natives::ABuildingActor_InitializeBuildingActorIndex >= 0
+        && Natives::ABuildingActor_PostInitializeSpawnedBuildingActorIndex >= 0)
+    {
+        NextCustomRetreatBoxAt = Now + 1.5f;
+        ACharacter* const Character = static_cast<ACharacter*>(reinterpret_cast<APawn*>(Pawn));
+        UCharacterMovementComponent* const Movement = Character ? Character->CharacterMovement : nullptr;
+        if (Movement && Movement->MovementMode == MoveWalking)
+        {
+            TArray<FCoreAthenaBotBuildDescriptor> Descriptors = {
+                { { 0, 0, 0 }, ECoreOrientedConstructionBuildingType::WallForward },
+                { { 0, 0, 0 }, ECoreOrientedConstructionBuildingType::WallLeft },
+                { { 0, 0, 0 }, ECoreOrientedConstructionBuildingType::WallRight },
+                { { 0, 0, 0 }, ECoreOrientedConstructionBuildingType::WallBack },
+                { { 0, 0, 1 }, ECoreOrientedConstructionBuildingType::Roof },
+            };
+            const FCoreAthenaBotBuildingSkills& Skills = AIBotSkills.Building;
+            if (StartBuildingQueue(Now, ThreatLocation, Descriptors, Skills.InitialBuildDelay, Skills.SamePieceBuildDelay, Skills.SamePieceBuildDelayRandomDeviation,
+                    Skills.DifferentPieceBuildDelay, Skills.DifferentPieceBuildDelayRandomDeviation, L"a critical-health box"))
+            {
+                const int32_t Walls = static_cast<int32_t>(Algo::CountIf(BuildQueue.Descriptors, [](const FCoreAthenaBotBuildDescriptor& Descriptor) { return IsWallPiece(Descriptor.BuildingType); }));
+                if (Walls >= 3)
+                {
+                    HideEndTime = Now + Skills.InitialBuildDelay + static_cast<float>(BuildQueue.Descriptors.Num()) * FMath::Max(Skills.DifferentPieceBuildDelay, 0.1f) + 5.0f;
+                    NextBunkerTime = FMath::Max(NextBunkerTime, HideEndTime);
+                    NextCustomRetreatBoxAt = Now + 8.0f;
+                    static int32_t LoggedRetreats = 0;
+                    if (LoggedRetreats++ < 12)
+                    {
+                        UE_LOG(LogAthenaBots, Log, TEXT("Battle Royale bots: %s boxes up at %.0f health (critical retreat, %d walls)"), *BotName, Health, Walls);
+                    }
+                    return true;
+                }
+                ClearBuildingQueue();
+            }
+        }
+    }
+    // Already in its box: stay under cover while Heal becomes safe.
+    if (Now < HideEndTime)
+    {
+        StopMoving();
+        return true;
+    }
+    // No box: break the threat's line of sight by running away from it.
+    const FVector Away = Direction2D(ThreatLocation, Location);
+    if (Away.SizeSquared() > 0.01f)
+    {
+        MoveTowards(Location + Away * 900.0f, Now, 100.0f);
+    }
+    else
+    {
+        StopMoving();
+    }
+    return true;
+#else
+    (void)Now;
+    return false;
 #endif
 }
 

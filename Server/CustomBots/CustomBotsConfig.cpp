@@ -486,6 +486,7 @@ namespace
             Config.HealBandageThreshold = FMath::Clamp(ReadFloat(Survival, L"healBandageThreshold", Config.HealBandageThreshold), 0.0f, 100.0f);
             Config.HealMedkitThreshold = FMath::Clamp(ReadFloat(Survival, L"healMedkitThreshold", Config.HealMedkitThreshold), 0.0f, 100.0f);
             Config.ShieldPotionThreshold = FMath::Clamp(ReadFloat(Survival, L"shieldPotionThreshold", Config.ShieldPotionThreshold), 0.0f, 100.0f);
+            Config.bCriticalRetreat = ReadBool(Survival, L"criticalRetreat", Config.bCriticalRetreat);
             Config.VehicleMinDistance = FMath::Max(ReadFloat(Survival, L"vehicleMinDistance", Config.VehicleMinDistance), 0.0f);
             Config.bEndgameTarp = ReadBool(Survival, L"endgameTarp", Config.bEndgameTarp);
             Config.EndgameTarpMinPhase = FMath::Max(ReadInt(Survival, L"endgameTarpMinPhase", Config.EndgameTarpMinPhase), 0);

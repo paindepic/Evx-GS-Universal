@@ -422,6 +422,7 @@ Structure JSON complète (toutes les clés, valeur = défaut) :
     "healBandageThreshold": 50.0,
     "healMedkitThreshold": 35.0,
     "shieldPotionThreshold": 40.0,
+    "criticalRetreat": true,
     "vehicleMinDistance": 20000.0,
     "endgameTarp": true,
     "endgameTarpMinPhase": 2,
