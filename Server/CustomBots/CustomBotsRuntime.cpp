@@ -147,10 +147,14 @@ namespace
         float DistanceToNextEdge = -1.0f;
         if (bHasNextZone)
         {
-            DistanceToNextEdge = NextRadius - Dist2D(Location, NextCenter);
+            // safeZoneEdgeBuffer: head for the inside of the next circle, not its exact edge.
+            const float SafeRadius = FMath::Max(NextRadius - Config.SafeZoneEdgeBuffer, 0.0f);
+            DistanceToNextEdge = SafeRadius - Dist2D(Location, NextCenter);
             Snapshot.bOutsideNextZone = DistanceToNextEdge < 0.0f;
             const float Finish = Manager.GetSafeZoneFinishShrinkTime();
-            Snapshot.bStormUrgent = Snapshot.bOutsideNextZone && Finish >= 0.0f && (Finish - Now) <= 15.0f;
+            const float SecondsToShrink = Finish >= 0.0f ? Finish - Now : -1.0f;
+            // ShouldRotateToStorm: in the storm, or outside the buffered circle with the shrink inside the 15 s reserve.
+            Snapshot.bStormUrgent = CustomBots::ShouldRotateToStorm(Location, NextCenter, SafeRadius, Snapshot.bInStorm, SecondsToShrink, 15.0f);
         }
 
         // Heal need (the base controller chooses the item; this is the brain's flag).

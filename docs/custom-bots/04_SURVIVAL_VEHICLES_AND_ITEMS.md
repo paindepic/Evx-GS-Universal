@@ -165,8 +165,11 @@ Critères en match :
 Branché : `ChooseHealItem` (ordre strict et seuils de config quand un soin
 classé est porté ; les consommables non classés gardent le choix natif),
 rotation de tempête forcée par l'état `Storm` (chemin `Storm` /
-`ShouldHeadForSafeZone`), `CustomBotsEndgameTarp` (trois murs + toit via
-`StartBuildingQueue`, cooldown), dégâts de tempête de secours.
+`ShouldHeadForSafeZone`) ; le snapshot du runtime applique
+`ShouldRotateToStorm` et `safeZoneEdgeBuffer` (cercle suivant réduit du
+tampon, urgence quand le rétrécissement est à 15 s ou moins),
+`CustomBotsEndgameTarp` (trois murs + toit via `StartBuildingQueue`,
+cooldown), dégâts de tempête de secours.
 
 Déjà assuré par le contrôleur de base : annulation des soins en combat, boîte
 de soin.
