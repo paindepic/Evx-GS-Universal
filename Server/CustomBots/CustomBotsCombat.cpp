@@ -63,6 +63,43 @@ namespace CustomBots
         return true;
     }
 
+    bool NoteGunfireNoise(FCombatMemory& Memory, const FVector& ListenerLocation, AFortPawn* Shooter, const FVector& NoiseLocation, float Now,
+        float HearingRadius, float ReactionRadius)
+    {
+        if (!Shooter || !NoteAudioNoise(Memory, ListenerLocation, NoiseLocation, Now, HearingRadius))
+        {
+            return false;
+        }
+        const float DX = NoiseLocation.X - ListenerLocation.X;
+        const float DY = NoiseLocation.Y - ListenerLocation.Y;
+        const float DZ = NoiseLocation.Z - ListenerLocation.Z;
+        const float DistSq = DX * DX + DY * DY + DZ * DZ;
+        const float Reaction = FMath::Clamp(ReactionRadius, 0.0f, HearingRadius);
+        if (DistSq <= Reaction * Reaction)
+        {
+            Memory.LastGunfireSource = TWeakObjectPtr<AFortPawn>(Shooter);
+            Memory.LastGunfireAt = Now;
+            Memory.LastGunfireDistance = FMath::Sqrt(DistSq);
+        }
+        return true;
+    }
+
+    bool HasRecentGunfire(const FCombatMemory& Memory, float Now, float MemorySeconds, float ReactionRadius)
+    {
+        const AFortPawn* const Source = Memory.LastGunfireSource.Get();
+        if (!Source || Source->bIsDying || Source->IsDead() || Memory.LastGunfireAt < 0.0f || Now - Memory.LastGunfireAt > MemorySeconds)
+        {
+            return false;
+        }
+        const float Radius = FMath::Max(ReactionRadius, 0.0f);
+        return Memory.LastGunfireDistance >= 0.0f && Memory.LastGunfireDistance <= Radius;
+    }
+
+    bool ShouldReactToGunfire(const FCombatMemory& Memory, float Now, float MemorySeconds, float ReactionRadius, bool bHasActiveTarget)
+    {
+        return !bHasActiveTarget && HasRecentGunfire(Memory, Now, MemorySeconds, ReactionRadius);
+    }
+
     bool HasLiveMemory(const FCombatMemory& Memory, float Now, float MemorySeconds)
     {
         const AFortPawn* Target = Memory.Target.Get();
@@ -93,6 +130,24 @@ namespace CustomBots
             return false;
         }
         return true;
+    }
+
+    bool ShouldBuildDefensiveWall(int32_t Materials, bool bConfigEnabled, bool bEditEnabled, int32_t StormPhase, int32_t BuildFightStartPhase,
+        float EarlyGameBuildChance, float Roll)
+    {
+        return bConfigEnabled && bEditEnabled && Materials > 0 && ShouldAllowBuild(StormPhase, BuildFightStartPhase, EarlyGameBuildChance, Roll);
+    }
+
+    bool ShouldReplaceDefensiveWall(bool bHadWall, bool bWallAlive, float Now, float NextRebuildAt, int32_t Materials, bool bConfigEnabled, bool bEditEnabled,
+        int32_t StormPhase, int32_t BuildFightStartPhase, float EarlyGameBuildChance, float Roll)
+    {
+        return bHadWall && !bWallAlive && Now >= NextRebuildAt
+            && ShouldBuildDefensiveWall(Materials, bConfigEnabled, bEditEnabled, StormPhase, BuildFightStartPhase, EarlyGameBuildChance, Roll);
+    }
+
+    bool ShouldMeleeJump(float Distance, bool bTargetVisible, float Now, float NextJumpAt, bool bConfigEnabled)
+    {
+        return bConfigEnabled && bTargetVisible && Distance >= 0.0f && Distance <= 350.0f && Now >= NextJumpAt;
     }
 
     bool CanAddRampFloor(const FCombatMemory& Memory, int32_t MaxFloors)

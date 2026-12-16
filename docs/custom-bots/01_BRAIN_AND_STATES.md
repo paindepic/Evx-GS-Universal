@@ -174,12 +174,12 @@ suit `ThinkIntervalSeconds` (défaut `0.20 s`) avec un étalement par index
 Chaque bot mémorise `NextThinkAt` et n'est recalculé que lorsque
 `Now >= NextThinkAt`.
 
-### 2.3 Ancre 3 — ProcessEvent (tirs et dégâts)
+### 2.3 Ancre 3 — ProcessEvent, tirs, constructions et bruit
 
 Le jeu déclenche les tirs et l'application des dégâts via le Gameplay Ability
 System, lui-même atteint par `UObject::ProcessEvent`. Conformément à
 `AGENTS.md`, `ProcessEvent` (code moteur intact) n'est **pas** hooké. Evx
-expose déjà deux notifications fiables de ces événements :
+expose déjà deux notifications fiables des dégâts :
 
 1. `FCoreAthenaBotManager::ApplyBotDamage` : dégâts appliqués par Core aux
    bots (tirs de bots, explosions, tempête) ;
@@ -187,26 +187,58 @@ expose déjà deux notifications fiables de ces événements :
    contrôleur de base pour les tirs venant des joueurs ou d'armes natives.
 
 Ces deux chemins alimentent `CustomBots::OnBotDamaged(Victim, Attacker, Damage)`.
-Les tirs des bots alimentent aussi `CustomBots::OnBotFired(Shooter)` depuis
-`FireShot` (voie native ou voie Core) : chaque bot ennemi du tireur à portée
-d'écoute note le bruit (`NoteAudioNoise`). Les constructions et réparations
-des joueurs (`AFortPlayerController::CreateBuildingActor` et
-`ServerRepairBuildingActor`, dans `FortPlayerControllerBuilding.cpp`)
-appellent `CustomBots::OnNoise` : les bots ennemis du joueur dans le rayon du
-bruit de construction (10 m) le retiennent.
-La fonction `OnBotDamaged` mémorise la cible, l'attaquant, l'heure et le bruit audio associé
-pour le Turbo-Build défensif et la réaction aux tirs, sans modifier le flux de
-dégâts. Le contexte runtime du bot est retrouvé par pointeur
-(`TWeakObjectPtr<FCoreAthenaBotController>`), pas par index de tableau : un
-bot de test apparu en cours de match ne peut pas écrire dans le contexte d'un
-autre bot. Si le bot n'a pas encore été vu par le cerveau (moins de 0,20 s), le
-dégât est ignoré jusqu'à sa première pensée.
+Depuis la v1.8.0, les tirs sont en plus captés **dès le tir** sans modifier le
+moteur :
+
+- deux natifs ajoutés par `UClass::AddNativeFunction` (`OnWeaponEquippedDelegate`
+  sur `AFortPawn`, `OnLocalAmmoChanged` sur `AFortWeapon`) écoutent les
+  délégués déjà diffusés par le jeu. Les pawns et armes des joueurs, bots
+  natifs et sbires sont suivis et liés par `AddUniqueDynamic` (`WatchPawnWeapon`,
+  `RefreshWeaponWatchers`) ; les bots Core restent couverts par
+  `CustomBots::OnBotFired(Shooter)` depuis `FireShot` (voie native ou voie
+  Core) ;
+- chaque baisse d'`AmmoCount` ou signal `OnLocalAmmoChanged` appelle
+  `NotifyGunfire`, qui note le tir (`NoteGunfireNoise`) pour les bots ennemis
+  dans `hearingRadius` ; un balayage de secours dans `OnManagerTick`
+  (`PollWeaponWatchers`) compare `AmmoCount` au tick précédent si un délégué
+  manque sur un build ;
+- les bruits de pas et autres bruits tiers sont lus par réflexion dans
+  `UAISense_Hearing::NoiseEvents` (même chaîne
+  `PerceptionSystem -> Senses -> AISense_Hearing` que `DescribeHearingSenses`
+  dans `FortCheatManager`), avec un hash de file pour ne pas rejouer un
+  événement qui n'est pas vidé et un rayon borné à `hearingRadius` ;
+- les constructions des bots (`BuildPiece`) appellent `CustomBots::OnNoise`
+  (rayon 10 m), comme celles des joueurs (`AFortPlayerController::CreateBuildingActor`
+  et `ServerRepairBuildingActor`, dans `FortPlayerControllerBuilding.cpp`).
+
+Un tir entendu à moins de `shotReactionRadius` (2500 uu = 25 m par défaut) est
+mémorisé avec sa source (`NoteGunfireNoise`). Si le bot n'a pas de cible
+active, `ShouldReactToGunfire` déclenche la réaction : le cerveau vise la
+source, le contrôleur la reçoit par `SetCustomBotsDirective` et la choisit
+dans `UpdateCurrentTarget` lorsqu'elle est à portée et encore ennemie. Un log
+court et throttlé (2 s par source) indique la source (joueur ou bot), la
+distance et l'état visé : `CustomBots: Bot_3 hears gunfire from Player_1
+(player) at 1420 uu: no active target -> hunt` ou `target Bot_7 (active,
+kept)`.
+
+La fonction `OnBotDamaged` mémorise la cible, l'attaquant, l'heure et le bruit
+audio associé pour le Turbo-Build défensif et la réaction aux tirs, sans
+modifier le flux de dégâts. Le contexte runtime du bot est retrouvé par
+pointeur (`TWeakObjectPtr<FCoreAthenaBotController>`), pas par index de
+tableau : un bot de test apparu en cours de match ne peut pas écrire dans le
+contexte d'un autre bot. Si le bot n'a pas encore été vu par le cerveau (moins
+de 0,20 s), le dégât est ignoré jusqu'à sa première pensée.
 
 ### 2.4 Ancre 4 — Fin de match
 
-À l'entrée dans la phase `GetEndGame`, `OnMatchEnded` journalise le bilan CPU
-(nombre de mises à jour, moyenne, maximum, reports pour budget) puis remet le
-runtime à zéro.
+À l'entrée dans la phase `GetEndGame`, `OnMatchEnded` journalise le bilan
+complet du match puis remet le runtime à zéro :
+`FMatchSummary` compte les bots créés, les entrées dans chaque état
+(`RecordMatchState`, `FormatMatchStates`), les mises à jour du cerveau, le
+temps moyen (`MatchSummaryAverageMs`) et maximum, et les reports pour budget.
+La ligne produite est
+`CustomBots: match summary: N bots, states [LOOT 2, HUNT 5], M brain updates,
+avg ... ms, max ... ms, D deferred reports`.
 
 ### 2.5 Budget CPU : < 15 ms/frame pour 99 bots, max 4 spawns/tick
 
@@ -363,9 +395,17 @@ Lecture unique par processus (`LoadConfig`), tolérante :
   `CustomBots: bots_config.json is not valid JSON; defaults in use` ;
 - clés absentes → défaut conservé ; valeurs bornées (ex. `maxBots` 1-256,
   `visionConeDegrees` 10-360, `maxRampFloors` 1-3, niveaux 1-10,
-  `maxSpawnsPerTick` 1-4, `count` 0-100) ;
+  `maxSpawnsPerTick` 1-4, `count` 0-100, `shotReactionRadius` 0 à
+  `hearingRadius`) ;
 - parseur : objets, tableaux, chaînes (échappements JSON), nombres, booléens,
   `null`, BOM UTF-8 accepté.
+
+Rechargement sans recompiler : `CustomBots::ReloadConfig()` (commande
+`cheat reloadbotsconfig`, alias `reloadbots`) relit le fichier à chaud. Si le
+fichier manque ou est invalide, l'ancienne configuration reste active et un
+avertissement explique pourquoi ; sinon les nouvelles valeurs s'appliquent
+immédiatement (les écritures se font sur une copie avant de remplacer la
+configuration active).
 
 Structure JSON complète (toutes les clés, valeur = défaut) :
 
@@ -408,12 +448,14 @@ Structure JSON complète (toutes les clés, valeur = défaut) :
     "visionRange": 12000.0,
     "targetMemorySeconds": 5.0,
     "hearingRadius": 8000.0,
+    "shotReactionRadius": 2500.0,
     "turboBuildDefensive": true,
     "turboBuildWindow": 1.5,
     "turboBuildCooldown": 0.35,
     "maxRampFloors": 3,
     "shotgunRange": 1500.0,
     "comboCrouch": true,
+    "meleeJump": true,
     "boxTakeEnabled": true,
     "resetEdits": true,
     "boxTakeMaxDistance": 600.0,
@@ -427,7 +469,7 @@ Structure JSON complète (toutes les clés, valeur = défaut) :
     "buildFightMinMaterials": 30,
     "buildFightTurtleHealth": 35.0,
     "buildFightStartPhase": 4,
-    "earlyGameBuildChance": 0.05,
+    "earlyGameBuildChance": 0.0,
     "bossHuntingEnabled": true,
     "bossHuntRange": 35000.0,
     "bossMaxHunters": 4
@@ -472,7 +514,9 @@ Clés principales :
 | `difficulty.*` | 40 / 40 / 20, niveaux 4 / 7 / 9 | Mix de difficulté par partie ; `enabled: false` conserve le niveau du panneau. |
 | `team.testBotCommandEnabled` | `true` | Autorise la commande `testbot`. |
 | `combat.buildFightStartPhase` | `4` | Phase de tempête (`SafeZonePhase`) à partir de laquelle les build fights démarrent (0 = dès le début). |
-| `combat.earlyGameBuildChance` | `0.05` | Probabilité (0-1) de construction défensive avant `buildFightStartPhase`. |
+| `combat.earlyGameBuildChance` | `0.0` | Probabilité (0-1) de construction défensive avant `buildFightStartPhase` ; `0` = aucune (jamais de build au début). |
+| `combat.shotReactionRadius` | `2500.0` | Rayon de réaction aux tirs (uu, 25 m) : un bot sans cible active va vers la source. |
+| `combat.meleeJump` | `true` | Saut au corps-à-corps (≤ 350 uu) contre une cible visible. |
 | `combat.bossHuntingEnabled` | `true` | Active la chasse aux boss et sbires MANG (12.00+). |
 | `combat.bossHuntRange` | `35000` | Portée de chasse d'un garde (uu, 350 m). |
 | `combat.bossMaxHunters` | `4` | Bots maximum poursuivant le même garde. |
@@ -536,6 +580,21 @@ Note : si le mode debug est désactivé en cours de match, les noms déjà
 préfixés restent jusqu'à la fin du match ou au respawn du bot ; activer
 `debug` au chargement pour un affichage propre.
 
+### 6.3 Rechargement à chaud de `bots_config.json`
+
+`cheat reloadbotsconfig` (alias `cheat reloadbots`) appelle
+`UFortCheatManager::ReloadBotsConfig` → `CustomBots::ReloadConfig()`. Les
+nouvelles valeurs sont lues sans redémarrer le serveur ni recompiler :
+
+- fichier valide → confirmation dans le chat
+  (`bots_config.json reloaded: enabled|disabled, shotReactionRadius ...,
+  meleeJump ..., earlyGameBuildChance ...`) et nouvelles valeurs actives ;
+- fichier absent ou JSON invalide → l'ancienne configuration reste active,
+  message explicite et avertissement dans le journal du serveur.
+
+Le rechargement ne réinitialise pas les bots en cours de match ; il change les
+réglages lus ensuite (rayon de réaction, saut, soins, construction, etc.).
+
 ## 7. Journal et vérification
 
 Au démarrage d'un match (`OnMatchInit`) :
@@ -550,8 +609,15 @@ Avec `"debug": true`, chaque changement d'état :
 CustomBots: WANDER -> LOOT ([LOOT] BotName)
 ```
 
+Réaction à un tir proche (throttlée à 2 s par source) :
+
+```text
+CustomBots: Bot_3 hears gunfire from Player_1 (player) at 1420 uu: no active target -> hunt
+CustomBots: Bot_3 hears gunfire from Bot_7 (bot) at 900 uu: target Bot_5 (active, kept)
+```
+
 À la fin du match :
-`CustomBots: match ended (N brain updates, avg ... ms, max ... ms, D deferred for the frame budget)`.
+`CustomBots: match summary: N bots, states [LOOT 2, HUNT 5], M brain updates, avg ... ms, max ... ms, D deferred reports`.
 
 Critères d'acceptation :
 
@@ -603,7 +669,15 @@ Intégration des exécuteurs (mise à jour) :
   `CustomBotsUtilityTick` exécute `ChooseUtility` (Rift-To-Go, Boogie-Woogie,
   Tremplin, Grappin, **Bulle protectrice** via l'`AbilitySet` du gadget) et
   `CustomBotsTrapTick` pose les pièges au sol, sur un mur entre le bot et
-  l'ennemi ou sous un plafond (`TrapKindOf`, doc 04).
+  l'ennemi ou sous un plafond (`TrapKindOf`, doc 04) ;
+- **réaction aux joueurs, tirs et bruit (v1.8.0)** : tirs captés par les
+  délégués natifs `OnWeaponEquippedDelegate` / `OnLocalAmmoChanged` et par le
+  balayage `AmmoCount` de secours, bruits de pas lus dans `NoiseEvents`,
+  constructions des bots dans `CustomBots::OnNoise`, réaction à moins de
+  `shotReactionRadius` (2500 uu) avec log court, mur défensif au premier tir
+  remplacé quand il casse, saut au corps-à-corps (`meleeJump`), soin de
+  bouclier après chaque deuxième kill, bilan de match `FMatchSummary` et
+  commande `reloadbotsconfig` (docs 01, 03, 05).
 
 Limites connues et travail restant :
 

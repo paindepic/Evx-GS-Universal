@@ -117,6 +117,27 @@ Comportement :
 - Le bot de test utilise le contrôleur Core existant pour se déplacer et
   combattre immédiatement.
 
+### 4.1 Rechargement de `bots_config.json` sans rebuild
+
+`cheat reloadbotsconfig` (alias `cheat reloadbots`) est associé à
+`UFortCheatManager::ReloadBotsConfig` dans `CoreCommands`
+(`FortPlayerController.cpp`) et appelé par `RunServerCheat` (y compris via
+`ListCoreCheats`). Il appelle `CustomBots::ReloadConfig()` :
+
+- fichier valide → les nouvelles valeurs remplacent la configuration active
+  sans redémarrer le serveur ; réponse chat
+  `bots_config.json reloaded: enabled|disabled, shotReactionRadius ...,
+  meleeJump ..., earlyGameBuildChance ...` et ligne de journal
+  `CustomBots: loaded <chemin> (...)` ;
+- fichier absent ou JSON invalide → l'ancienne configuration reste active ;
+  réponse `bots_config.json not reloaded (missing or invalid); previous
+  configuration kept (the server log says why)` et avertissement
+  `CustomBots: reload failed, <chemin> is missing or unreadable; previous
+  configuration kept` (ou `is not valid JSON`).
+
+Le rechargement est immédiat mais ne recrée pas les bots déjà en jeu ; les
+prochains ticks cérébraux et événements utilisent les nouveaux réglages.
+
 ## 5. Mode debug et libellé `[STATE] Nom` au-dessus de la tête
 
 - `"debug": true` dans `bots_config.json` active simultanément le journal des
@@ -144,6 +165,28 @@ Comportement :
 - Note : désactiver `debug` en cours de match ne restaure pas les noms déjà
   préfixés ; activer le mode debug au chargement du serveur.
 
+### 5.1 Bilan de match et log de réaction aux tirs
+
+À la fin du match (`OnMatchEnded`, phase `GetEndGame`), le runtime journalise
+un bilan unique construit par `FMatchSummary` (`CustomBotsTypes.h/.cpp`) :
+
+```text
+CustomBots: match summary: 12 bots, states [LOOT 4, HUNT 9, STORM 2], 320 brain updates, avg 0.412 ms, max 2.850 ms, 3 deferred reports
+```
+
+- `BotsCreated` : contextes de bots créés et suivis pendant le match ;
+- `states` : nombre d'entrées dans chaque état (`RecordMatchState`), formaté
+  par `FormatMatchStates` (`none` si aucun état) ;
+- `brain updates`, `avg` (`MatchSummaryAverageMs`) et `max` : appels du
+  cerveau et temps passé ;
+- `deferred reports` : bots dus reportés à la frame suivante par le budget
+  `brain.frameBudgetMs`.
+
+Pendant le match, un tir entendu à moins de `shotReactionRadius` (2500 uu)
+est journalisé au plus toutes les 2 s par source :
+`CustomBots: <bot> hears gunfire from <source> (player|bot) at <distance>
+uu: no active target -> hunt` ou `target <cible> (active, kept)`.
+
 ## 6. Paramètres
 
 | Clé JSON | Défaut | Effet |
@@ -169,6 +212,14 @@ Tests de logique :
 - `FormatDebugLabel(L"HUNT", FString("Bot_1"))` → `"[HUNT] Bot_1"`.
 - `FormatOverheadLabel(EBrainState::Loot, FString("Bot1"))` →
   `"[LOOT] Bot1"`.
+- `FMatchSummary` : `RecordMatchState` compte Loot/Hunt et ignore None et les
+  états invalides ; `FormatMatchStates` → `"LOOT 1, HUNT 2"` ou `"none"` ;
+  `MatchSummaryAverageMs` → 0 sans mise à jour, sinon `TotalMs / BrainUpdates`.
+- Réaction et combat (v1.8.0) : `NoteGunfireNoise`, `HasRecentGunfire`,
+  `ShouldReactToGunfire`, `ShouldBuildDefensiveWall`,
+  `ShouldReplaceDefensiveWall`, `ShouldMeleeJump`, `ShouldShieldAfterKill`,
+  `ChooseShieldAfterKill`, défauts `shotReactionRadius = 2500`,
+  `meleeJump = true`, `earlyGameBuildChance = 0` (voir doc 03).
 
 En match (Windows, après compilation) :
 
@@ -180,6 +231,12 @@ En match (Windows, après compilation) :
       `[HUNT] Bot_1`, `[TURBO-BUILD] Bot_1` ou `[HEAL] Bot_1` selon l'état.
 - [ ] Un bot à moins de 50 m d'un coéquipier DBNO, zone nettoyée, le ranime.
 - [ ] Un bot qui élimine un ennemi danse seulement si la zone est sûre.
+- [ ] `cheat reloadbotsconfig` recharge le fichier à chaud ; un fichier
+      invalide conserve l'ancienne configuration (message clair).
+- [ ] À la fin du match, la ligne `CustomBots: match summary: ...` donne bots
+      créés, états atteints, temps moyen/max et reports.
+- [ ] Un bot sans cible réagit à un tir à moins de 2500 uu (log court avec
+      source, distance et état visé) et va vers la source.
 
 ## 8. Statut d'implémentation
 
@@ -187,6 +244,10 @@ Fourni et branché : fonctions de portée et de regroupement, condition
 d'émote (`CanEmoteAfterElimination` filtrant l'émote post-élimination),
 format de libellé, commande `testbot` (spawn Core immédiat + repli natif),
 mode debug avec libellé live répliqué dans le nom du player state.
+
+Depuis la v1.8.0 : bilan de match `FMatchSummary` dans `OnMatchEnded`, log
+court de réaction aux tirs (source, distance, cible), et rechargement à chaud
+via `cheat reloadbotsconfig` / `reloadbots` (`ReloadConfig`).
 
 Branché dans le contrôleur : l'état `Regroup` passe avant le loot et appelle
 `StayWithTeam` ; `ReviveTeammate` utilise `ReviveSearchRadius` (50 m par

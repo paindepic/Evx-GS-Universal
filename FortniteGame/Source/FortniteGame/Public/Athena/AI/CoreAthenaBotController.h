@@ -452,7 +452,8 @@ public:
     void SetTestBot(bool bInTestBot) { bTestBot = bInTestBot; }
     // CustomBots directive pushed by CustomBotsRuntime on each staggered brain tick. BrainState is the
     // CustomBots::EBrainState value; the flags are plain so this shared header stays independent of Server/CustomBots.
-    void SetCustomBotsDirective(uint8_t InBrainState, const FVector& InFocusLocation, bool bInHasFocus, bool bInTurboBuild, bool bInEndgameTarp);
+    void SetCustomBotsDirective(uint8_t InBrainState, const FVector& InFocusLocation, bool bInHasFocus, bool bInTurboBuild, bool bInEndgameTarp,
+        AFortPawn* InHeardTarget = nullptr);
     // Ramp floors in the current turbo-build burst (CustomBotsTurboBuild), mirrored by CustomBotsRuntime.
     int32_t GetCustomRampFloors() const { return CustomRampFloors; }
     void InitializeSkills(int32_t Level);
@@ -845,6 +846,11 @@ private:
     // both in hand under shotgunRange, standing up as soon as the combo ends or the bot heals, drives, skydives, is down,
     // is stunned or rotates. Called from Tick.
     void CustomBotsComboStance(float Now);
+    // CustomBots gunfire reaction and defensive wall: the heard shooter becomes the target when none is held, and the
+    // first hit puts a wall up (replaced when it breaks) while edit and materials allow it. Called from Tick.
+    void CustomBotsDefensiveWallTick(float Now);
+    // CustomBots close-quarters jump (combat.meleeJump): jump at melee range against a visible target. Called from Tick.
+    void CustomBotsMeleeJump(float Now);
     // CustomBots Lot C: critical-health retreat (survival.criticalRetreat): under healMedkitThreshold with a health item
     // and a threat, boxes up (four walls and a roof) or runs out of sight, then lets Heal start; false lets the base combat
     // and healing take over. Called from Tick.
@@ -1075,6 +1081,18 @@ private:
     float LastCustomTurboBuildAt = -100.0f;
     int32_t CustomRampFloors = 0;
     float NextCustomTarpAt = 0.0f;
+    // CustomBots gunfire reaction: the shooter heard inside shotReactionRadius, offered by the runtime.
+    TWeakObjectPtr<AFortPawn> CustomHeardTarget;
+    // CustomBots first-hit defensive wall (combat.turboBuildDefensive): the wall built, its attacker and rebuild state.
+    TWeakObjectPtr<ABuildingSMActor> CustomDefensiveWall;
+    TWeakObjectPtr<AFortPawn> CustomDefensiveThreat;
+    bool bCustomDefensiveWallWanted = false;
+    bool bCustomDefensiveWallBuilt = false;
+    bool bCustomDefensiveWallQueue = false;
+    float NextCustomDefensiveRebuildAt = 0.0f;
+    // Close-quarters jump cooldown and the shield heal due after every second kill.
+    float NextCustomMeleeJumpAt = 0.0f;
+    bool bCustomShieldAfterKill = false;
     // CustomBots Lot C: vehicle rotation (CustomBotsUseVehicle / CustomBotsVehicleTick). Target is the vehicle the bot
     // walks to, Vehicle the one it drives; timers and the last spot for the stuck check.
     TWeakObjectPtr<AActor> CustomVehicle;

@@ -69,7 +69,7 @@ Fonctions :
 - `NoteDamaged(Memory, Attacker, Now)` : mémorise l'heure et l'attaquant.
 - Appelées depuis `CustomBots::OnBotDamaged` (ancrage 3) et `RunBotThink`.
 
-## 4. Détection audio (80 m, bruit tiers)
+## 4. Détection audio, tirs et réaction (v1.8.0)
 
 `NoteAudioNoise(Memory, ListenerLocation, NoiseLocation, Now, HearingRadius)` :
 
@@ -82,24 +82,74 @@ Défaut `hearingRadius = 8000 uu` (80 m). Quand vrai : `LastHeardAt = Now`,
 `LastHeardLocation = Noise`. Le snapshot considère un ennemi présent si un
 bruit a été retenu dans les 5 s (`bEnemyPresent`).
 
-Sources branchées aujourd'hui : les dégâts reçus et les tirs des autres bots.
-`OnBotDamaged` appelle `NoteDamaged`, puis `NoteAudioNoise` avec la position de
-l'attaquant comme bruit (retenu s'il est à moins de `hearingRadius` de la
-victime) et note aussi ce bruit pour les autres bots ennemis de l'attaquant à
-portée. `FCoreAthenaBotController::FireShot` appelle `CustomBots::OnBotFired`
-à chaque tir (voie native `ActivateWeaponFire` et voie Core, hors pioche et
-hors échauffement) : chaque bot ennemi du tireur à moins de `hearingRadius`
-reçoit le bruit dans sa mémoire (`LastHeardAt`, `LastHeardLocation`). Le
-snapshot vise `LastHeardLocation` quand seul le bruit signale l'ennemi.
-Bruit des constructions et réparations : les points existants qui émettent
-déjà l'événement de bruit du jeu (`AFortPlayerController::CreateBuildingActor`
-et `AFortPlayerController::ServerRepairBuildingActor`, dans
-`FortPlayerControllerBuilding.cpp`) appellent `CustomBots::OnNoise(Source,
-Localisation, BuildingNoiseRange)` quand CustomBots est actif. Les bots
-ennemis du joueur à moins de `BuildingNoiseRange` (1000 uu = 10 m) retiennent
-le bruit.
-Limite : les tirs des joueurs ne sont retenus que lorsqu'ils touchent un bot
-(`OnBotDamaged`) ; aucun hook `ProcessEvent` n'est ajouté (règle du projet).
+### 4.1 Tirs dès le tir (délégués natifs, sans hook moteur)
+
+- `AFortPawn::OnWeaponEquippedDelegate` et
+  `AFortWeapon::OnLocalAmmoChanged` sont écoutés par deux natifs ajoutés avec
+  `UClass::AddNativeFunction` (méthode déjà utilisée par les cheats, aucun
+  hook sur du code moteur intact, aucun `ProcessEvent` global).
+- `WatchPawnWeapon` lie les délégués sur les pawns et armes des joueurs, bots
+  natifs et sbires (`GetEnemyPawns` / `GetBossPawns`) ; les bots Core restent
+  couverts par `CustomBots::OnBotFired` depuis `FireShot` (hors pioche et
+  échauffement).
+- Chaque baisse d'`AmmoCount` ou signal `OnLocalAmmoChanged` appelle
+  `NotifyGunfire` ; `PollWeaponWatchers` dans `OnManagerTick` sert de filet de
+  secours en comparant `AmmoCount` au tick précédent si un délégué manque sur
+  un build.
+- `OnBotFired` et `OnBotDamaged` notent aussi le tir pour les bots ennemis
+  dans `hearingRadius`.
+
+### 4.2 Bruits de pas, constructions et bruits tiers
+
+- `OnManagerTick` lit par réflexion `UAISense_Hearing::NoiseEvents`
+  (`PerceptionSystem -> Senses -> AISense_Hearing`), la même chaîne que
+  `DescribeHearingSenses` dans `FortCheatManager` : les pas et les autres
+  bruits proches sont mémorisés pour les bots ennemis, dans la limite de
+  `hearingRadius`. Un hash de la file évite de rejouer un événement qu'un
+  build ne viderait pas.
+- Constructions et réparations des joueurs :
+  `AFortPlayerController::CreateBuildingActor` et
+  `ServerRepairBuildingActor` (`FortPlayerControllerBuilding.cpp`) appellent
+  `CustomBots::OnNoise(Source, Localisation, 1000 uu)`.
+- Constructions des bots : `BuildPiece` appelle aussi `CustomBots::OnNoise`
+  (1000 uu = 10 m) après chaque pièce posée.
+
+### 4.3 Réaction à un tir proche (< 2500 uu)
+
+`combat.shotReactionRadius` (défaut `2500.0 uu` = 25 m, borné à
+`hearingRadius`) :
+
+- `NoteGunfireNoise` mémorise le tireur, l'heure et la distance quand le bruit
+  est dans `shotReactionRadius` (`LastGunfireSource`, `LastGunfireAt`,
+  `LastGunfireDistance`) ; au-delà, le tir reste un simple bruit entendu ;
+- `HasRecentGunfire` vérifie que la source est vivante et que le tir date de
+  moins de `targetMemorySeconds` ;
+- `ShouldReactToGunfire` est vrai si ce tir récent existe et que le bot n'a
+  pas de cible active ;
+- le cerveau vise alors la source, la passe au contrôleur par
+  `SetCustomBotsDirective(..., HeardTarget)` et `UpdateCurrentTarget` la
+  choisit si elle est toujours ennemie et à portée ; sinon la cible active
+  est conservée ;
+- log court throttlé (2 s par source) :
+  `CustomBots: <bot> hears gunfire from <source> (player|bot) at <distance> uu:
+  no active target -> hunt` ou `target <cible> (active, kept)`.
+
+### 4.4 Combat crédible
+
+- Les tirs ratés restent possibles (pas de visée parfaite ajoutée) et les
+déplacements/strafes existants sont conservés.
+- Saut au corps-à-corps : `ShouldMeleeJump(Distance, bTargetVisible, Now,
+  NextJumpAt, bConfigEnabled)` est vrai pour une cible visible à ≤ 350 uu quand
+  `combat.meleeJump` est actif et le cooldown écoulé ; `CustomBotsMeleeJump`
+  (appelé dans `Tick`) déclenche `ACharacter::Jump` avec un cooldown de
+  1,1 s.
+- Soin de bouclier après certains kills : `ShouldShieldAfterKill(Kills,
+  bHasShieldItem, Shield, MaxShield)` est vrai après chaque deuxième kill
+  (2, 4, 6…) si un objet de bouclier est porté et que le bouclier n'est pas
+  plein ; `ChooseShieldAfterKill` choisit un petit bouclier sous 50 de bouclier,
+  sinon une potion sous 100. Dans `Heal`, ce choix passe avant l'ordre habituel
+  sauf si un soin de vie (Medkit/Bandage) est dû ; le drapeau est posé par
+  `AddKill` et effacé au début du soin de bouclier.
 
 ## 5. Turbo-Build défensif
 
@@ -113,26 +163,36 @@ ShouldTurboBuild = bConfigEnabled && Materials > 0
                    && Now >= NextTurboBuildAt
 ```
 
-Branchement dans le contrôleur : `CustomBotsTurboBuild(Now, AttackerPawn)`
-part du contrôle de dégâts, sans attendre le tick cérébral de 0,20 s (avec
-`bCustomTurboBuild` ou `turboBuildDefensive`). Il pose un mur face à
-l'attaquant puis une rampe derrière via `StartBuildingQueue`, plafonne les
-paliers avec `CanAddRampFloor` (`maxRampFloors`, 3) et respecte
-`turboBuildCooldown` (0,35 s). Les ressources sont décomptées par le
-contrôleur de base (`BuildPiece`).
+Branchement dans le contrôleur (v1.8.0) : sur le premier tir reçu, l'appel à
+`CustomBotsTurboBuild(Now, AttackerPawn)` passe **avant** `DefensiveBuilding`
+et `Bunker`, sans attendre le tick cérébral de 0,20 s. Il pose un mur face à
+l'attaquant (puis une rampe derrière si `CanAddRampFloor` l'autorise) via
+`StartBuildingQueue`, plafonne les paliers avec `CanAddRampFloor`
+(`maxRampFloors`, 3) et respecte `turboBuildCooldown` (0,35 s). Les ressources
+sont décomptées par le contrôleur de base (`BuildPiece`).
+
+Conditions du mur au premier tir (`ShouldBuildDefensiveWall`) :
+`turboBuildDefensive` actif, `boxEditEnabled` actif et édition disponible sur
+le build (`CustomWallEditAvailable`), matériaux > 0, et rythme de partie
+ouvert (`ShouldAllowBuild`). Le mur construit est mémorisé
+(`CustomDefensiveWall`) ; tant qu'il tient, aucun second mur n'est lancé.
+Quand il est cassé ou détruit, `CustomBotsDefensiveWallTick` (appelé dans
+`Tick`) le reconstruit via `ShouldReplaceDefensiveWall` dès que le cooldown
+est passé et que les conditions restent réunies.
 
 Le contrôleur de base contient déjà `DefensiveBuilding` (mur ou mur + rampe)
 et `Bunker` (boîte 1x1 + plafond + rampe intérieure). Le module fournit le
-test de déclenchement et le cooldown ; il ne remplace pas ces fonctions.
+déclenchement et le suivi du mur ; il ne remplace pas ces fonctions.
 
-**Rythme de début de partie (v1.4.0)** : tant que `SafeZonePhase <
-combat.buildFightStartPhase` (défaut 4), ces trois constructions
-(`DefensiveBuilding`, `Bunker`, `CustomBotsTurboBuild`) et la boîte de
-`CustomBotsCriticalRetreat` ne passent que si
+**Rythme de début de partie (v1.8.0)** : tant que `SafeZonePhase <
+combat.buildFightStartPhase` (défaut 4), ces constructions
+(`DefensiveBuilding`, `Bunker`, `CustomBotsTurboBuild`), le remplacement du
+mur défensif et la boîte de `CustomBotsCriticalRetreat` ne passent que si
 `ShouldAllowBuild(phase, startPhase, earlyGameBuildChance, tirage)` est vrai.
-Avec `earlyGameBuildChance = 0.05` (défaut), les bots construisent presque
-jamais au début ; à partir de `buildFightStartPhase`, le tirage n'est plus
-utilisé et les constructions sont ouvertes.
+Depuis la v1.8.0, `earlyGameBuildChance` vaut `0.0` par défaut : **aucun
+build au début de partie**, ils sont réservés au milieu et à la fin
+(`buildFightStartPhase` et au-delà). Mettre une valeur > 0 réautorise un tirage
+rare avant cette phase (0.05 = presque jamais).
 
 ## 6. Prise de boîte, édition et remise à zéro
 
@@ -204,6 +264,24 @@ changements de direction (`StrafeSign` du contrôleur de base) et
 accroupissement par à-coups (`Crouch`/`UnCrouch` via les fonctions réfléchies
 `ACharacter`, `CustomBotsComboStance`), sans jamais rester immobile.
 
+## 7bis. Saut au corps-à-corps et soin de bouclier après les kills
+
+- **Saut au corps-à-corps** : `ShouldMeleeJump(Distance, bTargetVisible, Now,
+  NextJumpAt, bConfigEnabled)` (≤ 350 uu, cible visible, cooldown écoulé,
+  `combat.meleeJump` actif). `CustomBotsMeleeJump` est appelé dans `Tick`,
+  vérifie que le bot est debout, en marche, sans soin/récolte/réanimation/
+  véhicule, puis appelle `Character->Jump()` avec un cooldown de 1,1 s. Log
+  limité : `Battle Royale bots: <bot> jumps at <cible> in melee range (<dist>
+  uu)`.
+- **Soin de bouclier après certains kills** : `AddKill` pose
+  `bCustomShieldAfterKill`; `ShouldShieldAfterKill(Kills, bHasShieldItem,
+  Shield, MaxShield)` est vrai après chaque deuxième kill (2, 4, 6…) avec un
+  objet de bouclier et un bouclier non plein. `ChooseShieldAfterKill` prend le
+  petit bouclier sous 50, sinon la potion sous 100. Dans `Heal`, ce choix est
+  prioritaire sauf si un soin de vie (Medkit/Bandage) est dû ; il est effacé
+  dès que le soin de bouclier démarre, et le soin reste soumis à
+  `IsInCombat` (le combat doit être fini).
+
 ## 8. Interdiction des escaliers infinis
 
 `CanAddRampFloor(Memory, MaxFloors)` : `Memory.RampFloors < clamp(maxRampFloors, 1, 3)`
@@ -221,6 +299,8 @@ infinie ni de bot perché hors de portée.
 | `combat.visionRange` | 12000.0 | portée de vision (uu) |
 | `combat.targetMemorySeconds` | 5.0 | durée de mémoire d'une cible |
 | `combat.hearingRadius` | 8000.0 | rayon d'écoute du bruit tiers (uu) |
+| `combat.shotReactionRadius` | 2500.0 | rayon de réaction aux tirs (uu, 25 m ; borné à `hearingRadius`) : un bot sans cible active va vers la source |
+| `combat.meleeJump` | true | saut au corps-à-corps contre une cible visible à ≤ 350 uu |
 | `combat.turboBuildDefensive` | true | active le Turbo-Build défensif |
 | `combat.turboBuildWindow` | 1.5 | fenêtre après un dégât (s) |
 | `combat.turboBuildCooldown` | 0.35 | délai minimal entre rafales (s) |
@@ -235,7 +315,7 @@ infinie ni de bot perché hors de portée.
 | `combat.boxEditEnemyWalls` | true | édite aussi le mur plein de l'équipe ennemie (équipe conservée) |
 | `combat.boxEditTriangle` | true | essaie une classe triangle avant la fenêtre |
 | `combat.buildFightStartPhase` | 4 | phase de tempête (`SafeZonePhase`) où commencent les build fights (0 = dès le début) |
-| `combat.earlyGameBuildChance` | 0.05 | probabilité (0-1) de construction défensive avant `buildFightStartPhase` |
+| `combat.earlyGameBuildChance` | 0.0 | probabilité (0-1) de construction défensive avant `buildFightStartPhase` ; `0` = aucune (jamais de build au début) |
 | `combat.bossHuntingEnabled` | true | active la chasse aux boss et sbires MANG (12.00+) |
 | `combat.bossHuntRange` | 35000.0 | portée de chasse d'un garde (uu, 350 m ; bornée 2000-100000) |
 | `combat.bossMaxHunters` | 4 | nombre max de bots qui poursuivent le même garde (1-12) |
@@ -254,7 +334,20 @@ Tests unitaires de logique (à faire sur Windows ou par un harness) :
 - `ShouldTakeEnemyBox` : 5,9 m → vrai, 6,1 m → faux ;
 - `CustomBotsComboStance` : alterne `Crouch`/`UnCrouch` toutes les 0,35 s
   pendant le combo et remet debout dès que la cible sort de `shotgunRange`
-  (non vérifié en boot).
+  (non vérifié en boot) ;
+- `NoteGunfireNoise` / `HasRecentGunfire` / `ShouldReactToGunfire` : source
+  mémorisée à 1000 uu, ignorée à 2501 uu, réaction seulement sans cible
+  active, source morte ignorée, tir hors `hearingRadius` refusé ;
+- `ShouldBuildDefensiveWall` / `ShouldReplaceDefensiveWall` : mur possible
+  en phase 4, jamais en phase 0/3 avec `earlyGameBuildChance = 0`, refusé sans
+  matériaux, sans édition ou sans config ; remplacement seulement si le mur
+  est cassé, hors cooldown et dans la bonne phase ;
+- `ShouldMeleeJump` : ≤ 350 uu visible → vrai, 351 uu ou sans vue → faux,
+  respect du cooldown et de `meleeJump` ;
+- `ShouldShieldAfterKill` / `ChooseShieldAfterKill` : soin après 2e/4e kill
+  seulement, petit bouclier sous 50 puis potion sous 100 ;
+- `FMatchSummary` : comptage des états (None/invalide ignorés), format
+  `LOOT 1, HUNT 2`, moyenne du temps cerveau et reports.
 
 Critères en match :
 
@@ -289,14 +382,21 @@ plein (propre ou ennemi) face à un ennemi connu en triangle ou fenêtre quand
 le combat est fini ; tri du Loot et des caisses par distance au focus du
 cerveau.
 
-Bruit des tirs : `CustomBots::OnBotFired`, appelé depuis `FireShot`, note le
-tir pour les bots ennemis dans `hearingRadius` ; `OnBotDamaged` note aussi le
-bruit de l'attaquant pour ces bots ; le snapshot vise le lieu du bruit
-(`LastHeardLocation`) quand aucun ennemi n'est vu. Les constructions et
-réparations des joueurs sont entendues via `CustomBots::OnNoise` depuis les
-chemins existants de `FortPlayerControllerBuilding.cpp` (rayon
-`BuildingNoiseRange`, 10 m). Les tirs des joueurs ne sont entendus qu'en cas
-d'impact sur un bot (pas de hook `ProcessEvent`).
+Tirs et bruit (v1.8.0) : les tirs des joueurs, bots natifs et sbires sont
+captés dès le tir par les délégués `OnWeaponEquippedDelegate`
+(`AFortPawn`) et `OnLocalAmmoChanged` (`AFortWeapon`) via des natifs
+`UClass::AddNativeFunction`, plus un balayage `AmmoCount` de secours dans
+`OnManagerTick` ; les tirs des bots Core passent toujours par
+`CustomBots::OnBotFired` (`FireShot`). Les pas et autres bruits proches sont
+lus par réflexion dans `UAISense_Hearing::NoiseEvents` (hash anti-doublon,
+rayon `hearingRadius`). Les constructions des joueurs (`OnNoise` dans
+`FortPlayerControllerBuilding.cpp`) et des bots (`BuildPiece`) sont entendues
+à 10 m. Un tir entendu à moins de `shotReactionRadius` (2500 uu) fait réagir un
+bot sans cible active : `ShouldReactToGunfire`, log court source/distance/état
+visé, focus vers la source et ciblage par `UpdateCurrentTarget` via
+`SetCustomBotsDirective`. Le mur défensif du premier tir est suivi et
+remplacé (`CustomBotsDefensiveWallTick`), le saut au corps-à-corps et le soin
+de bouclier après les kills sont branchés (sections 4.4 et 7bis).
 `RampFloors` : le compteur de paliers du contrôleur (`CustomRampFloors`) est
 reporté au runtime à chaque pensée via `GetCustomRampFloors()`.
 

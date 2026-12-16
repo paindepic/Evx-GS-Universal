@@ -4,6 +4,24 @@
 
 namespace CustomBots
 {
+    bool ShouldShieldAfterKill(int32_t Kills, bool bHasShieldItem, float Shield, float MaxShield)
+    {
+        return bHasShieldItem && Kills > 0 && Kills % 2 == 0 && Shield < MaxShield;
+    }
+
+    EHealItem ChooseShieldAfterKill(float Shield, int32_t SmallShields, int32_t ShieldPotions)
+    {
+        if (Shield < 50.0f && SmallShields > 0)
+        {
+            return EHealItem::SmallShield;
+        }
+        if (Shield < 100.0f && ShieldPotions > 0)
+        {
+            return EHealItem::ShieldPotion;
+        }
+        return EHealItem::None;
+    }
+
     EHealItem ChooseHealItem(float Health, float Shield, int32_t Bandages, int32_t Medkits, int32_t SmallShields, int32_t ShieldPotions, int32_t ChugJugs,
         float BandageThreshold, float MedkitThreshold, float ShieldThreshold)
     {

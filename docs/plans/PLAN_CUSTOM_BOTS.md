@@ -8,6 +8,21 @@ Référence technique : `docs/custom-bots/01_BRAIN_AND_STATES.md` à
 
 ## 0. Statut d'intégration (mis à jour)
 
+- **Réaction aux joueurs, tirs et bruit (v1.8.0)** : tirs des joueurs, bots
+  natifs et sbires captés dès le tir par les délégués
+  `OnWeaponEquippedDelegate` / `OnLocalAmmoChanged` via des natifs
+  `UClass::AddNativeFunction` (sans hook moteur ni `ProcessEvent`), avec
+  balayage `AmmoCount` de secours ; bruits de pas lus par réflexion dans
+  `UAISense_Hearing::NoiseEvents` (hash anti-doublon) ; constructions des bots
+  dans `CustomBots::OnNoise` ; réaction à moins de `shotReactionRadius`
+  (2500 uu) vers la source avec log court source/distance/état visé ; mur
+  défensif posé au premier tir (édition + matériaux + phase) et remplacé
+  quand il casse ; `earlyGameBuildChance` par défaut `0.0` (aucun build au
+  début) ; saut au corps-à-corps (`meleeJump`), soin de bouclier après
+  chaque deuxième kill, bilan de match `FMatchSummary` et rechargement à
+  chaud (`ReloadConfig`, `cheat reloadbotsconfig`). Tests portables et
+  compilation CI OK (v1.8.0) ; délégués, file de bruit, mur, saut, soin et
+  rechargement non vérifiés en boot.
 - **Édition des murs active par défaut et build fights complets (v1.7.0)** :
   `combat.boxEditEnabled` passe à `true` par défaut (exemple JSON et docs
   alignés) ; `CustomBotsBuildFightTick` garde les pièces `WallForward` quand
@@ -53,8 +68,9 @@ Référence technique : `docs/custom-bots/01_BRAIN_AND_STATES.md` à
   mythiques (remplacement de l'arme la plus faible), et `HasLiveMemory`
   oublie les cibles mortes pour ramasser leur butin. Rythme de build :
   `buildFightStartPhase` (défaut 4) coupe les build fights avant la fin de
-  partie ; `earlyGameBuildChance` (0,05) gate `DefensiveBuilding`, `Bunker`,
-  `CustomBotsTurboBuild` et la boîte de retraite critique au début
+  partie ; `earlyGameBuildChance` (0,05 en v1.4.0, **0.0 depuis la v1.8.0**)
+  gate `DefensiveBuilding`, `Bunker`, `CustomBotsTurboBuild`, le remplacement
+  du mur défensif et la boîte de retraite critique au début
   (`ShouldAllowBuild`, `ShouldStartBuildFight`). Vérifié localement (g++ sur
   `CustomBotsCombat.cpp`, JSON valide) et compilation CI OK (v1.4.0) ; boot
   restant à faire.
@@ -95,15 +111,18 @@ Référence technique : `docs/custom-bots/01_BRAIN_AND_STATES.md` à
   (`ChooseVehicleKind`/`vehicleMinDistance` : `CustomBotsUseVehicle` et
   `CustomBotsVehicleTick`, Quadcrasher, Driftboard, Baller et Motorboat
   Chapitre 2, dormant en 10.40).
-- **Bruit et mémoire audio** : `CustomBots::OnBotFired` (appelé par `FireShot`
-  à chaque tir d'un bot) et `OnBotDamaged` notent le bruit pour les bots
-  ennemis dans `hearingRadius` (`NoteAudioNoise`) ; le snapshot vise
-  `LastHeardLocation` quand seul le bruit signale l'ennemi ; le compteur
-  `CustomRampFloors` du contrôleur est reporté au runtime
-  (`GetCustomRampFloors`). Les constructions et réparations des joueurs
-  (`CreateBuildingActor`/`ServerRepairBuildingActor`) appellent
-  `CustomBots::OnNoise` (rayon `BuildingNoiseRange`, 10 m). Les tirs des
-  joueurs ne sont entendus qu'à l'impact sur un bot.
+- **Bruit et mémoire audio** : depuis la v1.8.0, les tirs des joueurs, bots
+  natifs et sbires sont captés par les délégués `OnWeaponEquippedDelegate` /
+  `OnLocalAmmoChanged` (natifs `UClass::AddNativeFunction`) et le balayage
+  `AmmoCount` de secours ; `OnBotFired` (`FireShot`) et `OnBotDamaged` notent
+  le bruit pour les bots ennemis dans `hearingRadius` (`NoteAudioNoise`,
+  `NoteGunfireNoise`). Les pas et bruits tiers sont lus par réflexion dans
+  `UAISense_Hearing::NoiseEvents` ; les constructions/réparations des joueurs
+  (`CreateBuildingActor`/`ServerRepairBuildingActor`) et des bots
+  (`BuildPiece`) appellent `CustomBots::OnNoise` (10 m). Un tir à moins de
+  `shotReactionRadius` (2500 uu) détourne un bot sans cible active vers sa
+  source (log court). Le compteur `CustomRampFloors` du contrôleur est
+  reporté au runtime (`GetCustomRampFloors`).
 - **Navigation (Lot A)** : `ComputeBusJump` fixe l'heure de saut dans
   `AssignLandingSpots` quand le spot est dans la portée de voile configurée ;
   `DiveSteering`/`diveFarDistance` (`FreeFalling`), `breakRoofOnLanding`

@@ -469,12 +469,14 @@ namespace
             Config.VisionRange = FMath::Max(ReadFloat(Combat, L"visionRange", Config.VisionRange), 100.0f);
             Config.TargetMemorySeconds = FMath::Max(ReadFloat(Combat, L"targetMemorySeconds", Config.TargetMemorySeconds), 0.0f);
             Config.HearingRadius = FMath::Max(ReadFloat(Combat, L"hearingRadius", Config.HearingRadius), 0.0f);
+            Config.ShotReactionRadius = FMath::Clamp(ReadFloat(Combat, L"shotReactionRadius", Config.ShotReactionRadius), 0.0f, Config.HearingRadius);
             Config.bTurboBuildDefensive = ReadBool(Combat, L"turboBuildDefensive", Config.bTurboBuildDefensive);
             Config.TurboBuildWindow = FMath::Max(ReadFloat(Combat, L"turboBuildWindow", Config.TurboBuildWindow), 0.0f);
             Config.TurboBuildCooldown = FMath::Max(ReadFloat(Combat, L"turboBuildCooldown", Config.TurboBuildCooldown), 0.0f);
             Config.MaxRampFloors = FMath::Clamp(ReadInt(Combat, L"maxRampFloors", Config.MaxRampFloors), 1, 3);
             Config.ShotgunRange = FMath::Max(ReadFloat(Combat, L"shotgunRange", Config.ShotgunRange), 1.0f);
             Config.bComboCrouch = ReadBool(Combat, L"comboCrouch", Config.bComboCrouch);
+            Config.bMeleeJump = ReadBool(Combat, L"meleeJump", Config.bMeleeJump);
             Config.bBoxTakeEnabled = ReadBool(Combat, L"boxTakeEnabled", Config.bBoxTakeEnabled);
             Config.bResetEdits = ReadBool(Combat, L"resetEdits", Config.bResetEdits);
             Config.BoxTakeMaxDistance = FMath::Max(ReadFloat(Combat, L"boxTakeMaxDistance", Config.BoxTakeMaxDistance), 0.0f);
@@ -531,35 +533,55 @@ namespace
 
 namespace CustomBots
 {
+    bool ReloadConfig()
+    {
+        const bool bHadConfig = GLoaded;
+        GLoaded = true;
+        const FString Path = ConfigFilePath();
+        std::wstring Text;
+        if (!ReadFileText(Path, Text))
+        {
+            if (bHadConfig && !GConfig.SourcePath.IsEmpty())
+            {
+                Log::Warning(L"CustomBots: reload failed, {} is missing or unreadable; previous configuration kept", *Path);
+                return false;
+            }
+            GConfig = FConfig();
+            GConfig.SourcePath.Reset();
+            Log::Info(L"CustomBots: no bots_config.json next to Core.dll, defaults in use (enabled {}, think {} s, budget {} ms, difficulty mix {} %/{} %/{} %)",
+                GConfig.bEnabled, GConfig.ThinkIntervalSeconds, GConfig.FrameBudgetMs, GConfig.MediumPercent, GConfig.GoodPercent, GConfig.ElitePercent);
+            return false;
+        }
+        FJsonValue Root;
+        FJsonParser Parser(Text);
+        if (!Parser.Parse(Root) || Root.Type != FJsonValue::EType::Object)
+        {
+            if (bHadConfig && !GConfig.SourcePath.IsEmpty())
+            {
+                Log::Warning(L"CustomBots: reload failed, {} is not valid JSON; previous configuration kept", *Path);
+                return false;
+            }
+            GConfig = FConfig();
+            GConfig.SourcePath.Reset();
+            Log::Warning(L"CustomBots: bots_config.json is not valid JSON; defaults in use");
+            return false;
+        }
+        FConfig Loaded = FConfig();
+        Loaded.SourcePath = Path;
+        ApplyJson(Loaded, Root);
+        GConfig = Loaded;
+        Log::Info(L"CustomBots: loaded {} (enabled {}, think {} s, budget {} ms, difficulty mix {} %/{} %/{} %)",
+            *GConfig.SourcePath, GConfig.bEnabled, GConfig.ThinkIntervalSeconds, GConfig.FrameBudgetMs, GConfig.MediumPercent, GConfig.GoodPercent, GConfig.ElitePercent);
+        return true;
+    }
+
     void LoadConfig()
     {
         if (GLoaded)
         {
             return;
         }
-        GLoaded = true;
-        GConfig = FConfig();
-        GConfig.SourcePath = ConfigFilePath();
-
-        std::wstring Text;
-        if (!ReadFileText(GConfig.SourcePath, Text))
-        {
-            GConfig.SourcePath.Reset();
-            Log::Info(L"CustomBots: no bots_config.json next to Core.dll, defaults in use (enabled {}, think {} s, budget {} ms, difficulty mix {} %/{} %/{} %)",
-                GConfig.bEnabled, GConfig.ThinkIntervalSeconds, GConfig.FrameBudgetMs, GConfig.MediumPercent, GConfig.GoodPercent, GConfig.ElitePercent);
-            return;
-        }
-        FJsonValue Root;
-        FJsonParser Parser(Text);
-        if (!Parser.Parse(Root) || Root.Type != FJsonValue::EType::Object)
-        {
-            GConfig.SourcePath.Reset();
-            Log::Warning(L"CustomBots: bots_config.json is not valid JSON; defaults in use");
-            return;
-        }
-        ApplyJson(GConfig, Root);
-        Log::Info(L"CustomBots: loaded {} (enabled {}, think {} s, budget {} ms, difficulty mix {} %/{} %/{} %)",
-            *GConfig.SourcePath, GConfig.bEnabled, GConfig.ThinkIntervalSeconds, GConfig.FrameBudgetMs, GConfig.MediumPercent, GConfig.GoodPercent, GConfig.ElitePercent);
+        ReloadConfig();
     }
 
     const FConfig& GetConfig()

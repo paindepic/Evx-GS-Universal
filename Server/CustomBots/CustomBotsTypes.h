@@ -2,6 +2,7 @@
 
 #include <cstdint>
 
+#include "Containers/UnrealString.h"
 #include "Math/Vector.h"
 
 // Shared value types of the CustomBots layer (Server/CustomBots).
@@ -37,6 +38,27 @@ namespace CustomBots
     };
 
     const wchar_t* DifficultyName(EDifficulty Difficulty);
+
+    // End-of-match counters (one log line from CustomBotsRuntime::OnMatchEnded): bots tracked, entries into each
+    // state, brain updates, time spent in the brain and reports deferred by the frame budget.
+    struct FMatchSummary
+    {
+        int32_t BotsCreated = 0;
+        int32_t StateEntries[static_cast<int32_t>(EBrainState::Count)] = {};
+        int32_t BrainUpdates = 0;
+        int32_t Deferred = 0;
+        double TotalMs = 0.0;
+        double MaxMs = 0.0;
+    };
+
+    // Counts one entry into State (None and out-of-range states are ignored).
+    void RecordMatchState(FMatchSummary& Summary, EBrainState State);
+
+    // Mean brain time per update in milliseconds (0 when there was no update).
+    double MatchSummaryAverageMs(const FMatchSummary& Summary);
+
+    // "HUNT 4, LOOT 2": the states reached with their entry counts, or "none".
+    FString FormatMatchStates(const FMatchSummary& Summary);
 
     // What the brain reads about one bot. Built by CustomBotsRuntime from the
     // live manager and controller; never from hard-coded transitions or offsets.

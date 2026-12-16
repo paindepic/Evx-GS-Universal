@@ -29,16 +29,18 @@ et en vue, il arrête de construire et prend le tir depuis son point haut.
 | `buildFightMinMaterials` | `30` | Matériaux minimums (tous types confondus) pour lancer un build fight. |
 | `buildFightTurtleHealth` | `35` | Sous ce seuil de vie, un bot touché ou proche bascule sur une boîte de défense. |
 | `buildFightStartPhase` | `4` | Phase de tempête (`SafeZonePhase`) à partir de laquelle les build fights démarrent : `0` = dès le début, `4` = cinquième cercle et après (fin de partie), plafonné à 32. |
-| `earlyGameBuildChance` | `0.05` | Avant `buildFightStartPhase`, probabilité (0 à 1) qu'une construction défensive soit quand même autorisée ; `0` = aucune, `0.05` = presque aucune. |
+| `earlyGameBuildChance` | `0.0` | Avant `buildFightStartPhase`, probabilité (0 à 1) qu'une construction défensive soit quand même autorisée ; `0` = aucune (défaut, jamais au début), `0.05` = presque aucune. |
 
 **Rythme de partie** : tant que `SafeZonePhase < buildFightStartPhase`,
 `CustomBotsBuildFightTick` se réinitialise et ne lance aucun pattern. Les
 constructions défensives du contrôleur (`DefensiveBuilding`, `Bunker`,
-`CustomBotsTurboBuild`, boîte de `CustomBotsCriticalRetreat`) ne passent que
-si le tirage `earlyGameBuildChance` les autorise : les bots restent calmes au
-début. À partir de `buildFightStartPhase`, les build fights et les
-constructions défensives sont ouverts sans tirage. Mettre
-`buildFightStartPhase: 0` rétablit les build fights dès le début.
+`CustomBotsTurboBuild`, remplacement du mur défensif et boîte de
+`CustomBotsCriticalRetreat`) ne passent que si le tirage
+`earlyGameBuildChance` les autorise : avec le défaut `0.0` (v1.8.0), les bots
+ne construisent **jamais** au début de partie. À partir de
+`buildFightStartPhase`, les build fights et les constructions défensives sont
+ouverts sans tirage. Mettre `buildFightStartPhase: 0` rétablit les build
+fights dès le début.
 
 Une cible non visible et qui ne tire pas n'est chassée que jusqu'à 18 m
 (`Reach` plafonné) : le bot garde ses matériaux pour un combat qu'il voit.
@@ -134,6 +136,13 @@ chaque archétype, soit les 1000 patterns, dans un ordre qui lui est propre.
 - Priorités : la tempête (`bHeadingForSafeZone`), les soins, la retraite
   critique, les utilitaires et les véhicules passent avant ; le build fight
   s'arrête et se réinitialise quand la cible meurt, disparaît ou change.
+- **Mur défensif au premier tir (v1.8.0)** : hors build fight, sur le premier
+  tir reçu, `CustomBotsTurboBuild` passe avant `DefensiveBuilding` et `Bunker`
+  et pose un mur (avec rampe optionnelle) si `boxEditEnabled` + édition
+  disponible, matériaux et phase (`buildFightStartPhase`) le permettent
+  (`ShouldBuildDefensiveWall`). Le mur est suivi (`CustomDefensiveWall`) et
+  remplacé quand il casse (`CustomBotsDefensiveWallTick`,
+  `ShouldReplaceDefensiveWall`).
 - **Sécurité du mur avant** : depuis la v1.7.0, `combat.boxEditEnabled` est
   vrai par défaut et les pièces `WallForward` des patterns sont posées quand
   l'édition des murs est disponible sur le build (`AllPlayerBuildableClasses`
@@ -160,8 +169,11 @@ Vérifié localement (g++ sur le module pur) : 1000 patterns générés,
 `UniquePieces = 1000`, `UniqueFull = 1000`, 100/100 variantes uniques par
 archétype, bornes et cônes en dernier valides, décisions de boîte à basse vie
 et de high-ground retake conformes. Rythme de build vérifié aussi localement
-(g++ sur `CustomBotsCombat.cpp`) : `ShouldAllowBuild` (phase 0 → refus sauf
-si `Roll < 0,05`, phase 4+ → vrai) et `ShouldStartBuildFight` (phase 3 →
-faux, phase 4+ → vrai). Non vérifié en jeu : la pose réelle des rampes
-enchaînées, la montée sur rampe, le saut de ruée et le déclenchement au bon
-cercle demandent un boot de contrôle.
+(g++ sur `CustomBotsCombat.cpp`) : `ShouldAllowBuild` (phase 0 → refus avec le
+défaut `0.0`, phase 4+ → vrai), `ShouldBuildDefensiveWall` /
+`ShouldReplaceDefensiveWall` (mur au premier tir et remplacement seulement au
+milieu/fin de partie, avec édition et matériaux) et `ShouldStartBuildFight`
+(phase 3 → faux, phase 4+ → vrai). Non vérifié en jeu : la pose réelle des
+rampes enchaînées, la montée sur rampe, le saut de ruée, la pose/remplacement
+du mur défensif et le déclenchement au bon cercle demandent un boot de
+contrôle.

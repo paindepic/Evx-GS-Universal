@@ -57,6 +57,8 @@ namespace CustomBots
         float VisionRange = 12000.0f;
         float TargetMemorySeconds = 5.0f;
         float HearingRadius = 8000.0f;
+        // Gunfire heard inside this radius (25 m by default) sends a bot with no active target to its source.
+        float ShotReactionRadius = 2500.0f;
         bool bTurboBuildDefensive = true;
         float TurboBuildWindow = 1.5f;
         float TurboBuildCooldown = 0.35f;
@@ -64,6 +66,8 @@ namespace CustomBots
         float ShotgunRange = 1500.0f;
         // Close-range combo: crouch/uncrouch jiggle while the pump and SMG are both in hand under shotgunRange.
         bool bComboCrouch = true;
+        // Jump at close range (melee range) while fighting a target in sight.
+        bool bMeleeJump = true;
         bool bBoxTakeEnabled = true;
         bool bResetEdits = true;
         float BoxTakeMaxDistance = 600.0f;
@@ -87,8 +91,8 @@ namespace CustomBots
         // Build pacing: the storm phase (AFortGameModeAthena::SafeZonePhase) from which build fights start.
         // 0 = from the start, 4 = late game (5th circle and later).
         int32_t BuildFightStartPhase = 4;
-        // Chance (0 to 1) that an early defensive build is still allowed before BuildFightStartPhase; 0.05 = almost none.
-        float EarlyGameBuildChance = 0.05f;
+        // Chance (0 to 1) that an early defensive build is still allowed before BuildFightStartPhase; 0 = never.
+        float EarlyGameBuildChance = 0.0f;
         // Boss and henchman hunting (12.00 MANG guards): bots without a legendary or mythic gun go after them.
         bool bBossHuntingEnabled = true;
         float BossHuntRange = 35000.0f;
@@ -135,4 +139,8 @@ namespace CustomBots
 
     // Drops the loaded values so the next GetConfig reads the file again (tests).
     void ResetConfig();
+
+    // Reads bots_config.json again now ("cheat reloadbotsconfig"), without rebuilding. A missing or invalid file
+    // keeps the previous configuration and logs why; true when the new values were applied.
+    bool ReloadConfig();
 }

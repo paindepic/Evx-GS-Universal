@@ -185,6 +185,9 @@ public:
     // Core's own command, "cheat testbot": spawns one armed test bot (assault rifle, pump shotgun, heals, 500 materials)
     // just in front of the player, facing them, for immediate testing. With debug mode on, its state shows above its head.
     void TestBot(const FString& Arguments);
+    // Core's own command, "cheat reloadbotsconfig" (or "reloadbots"): reads bots_config.json again now, without
+    // rebuilding; the previous configuration is kept when the file is missing or invalid.
+    void ReloadBotsConfig(const FString& Arguments);
     // The actor class a name or path means (SpawnActor's lookup, loading the class when a path names one not loaded).
     static UClass* FindActorClass(const FString& Query);
     // Core's own command, "cheat tpactor <class, name or path> [n]" (#146): the player's pawn goes on top of the nearest

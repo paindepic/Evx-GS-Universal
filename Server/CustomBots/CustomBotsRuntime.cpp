@@ -18,12 +18,22 @@
 #include "Math/Transform.h"
 #include "Math/UnrealMathUtility.h"
 #include "Pawns/FortPawn.h"
+#include "Containers/ScriptArray.h"
+#include "GameFramework/Actor.h"
+#include "Templates/Casts.h"
+#include "UObject/Class.h"
+#include "UObject/ScriptDelegates.h"
+#include "UObject/Stack.h"
+#include "UObject/UObjectGlobals.h"
+#include "UObject/UnrealType.h"
+#include "Weapons/FortWeapon.h"
 
 // The runtime overlay of the CustomBots layer (docs/custom-bots/01_BRAIN_AND_STATES.md).
 // It runs the 9-state brain for each bot at most every ThinkIntervalSeconds (0.20 s),
 // staggered inside the interval, inside a strict per-frame wall-clock budget (15 ms).
-// It never reflects UObjects and never reads hard-coded offsets: every value comes from
-// the public getters of FCoreAthenaBotManager and FCoreAthenaBotController.
+// It reads bot state through the public getters of FCoreAthenaBotManager and FCoreAthenaBotController,
+// takes gunfire from the game's own delegates (OnWeaponEquippedDelegate, OnLocalAmmoChanged) and reads
+// UAISense_Hearing's NoiseEvents queue by reflection for footsteps and other noises.
 namespace
 {
     struct FBotRuntime
@@ -34,15 +44,14 @@ namespace
         CustomBots::FCombatMemory Combat;
         FString DebugLabel;
         bool bInitialized = false;
+        float LastReactionLogAt = -1000.0f;
+        TWeakObjectPtr<AFortPawn> LastReactionLogSource;
     };
 
     struct FRuntimeState
     {
         bool bMatchActive = false;
-        int32_t Updates = 0;
-        int32_t Deferred = 0;
-        double TotalMs = 0.0;
-        double MaxMs = 0.0;
+        CustomBots::FMatchSummary Summary;
         float NextSummaryAt = 0.0f;
         TArray<FBotRuntime> Bots;
     };
@@ -85,14 +94,17 @@ namespace
         return nullptr;
     }
 
-    // Notes a noise for every bot of another team than Source, except Source's own pawn.
-    void NoteNoiseForBots(FCoreAthenaBotManager& Manager, const AFortPawn* Source, const FVector& NoiseLocation, float Now, float NoiseRadius)
+    // Notes a noise for every bot of another team than Source, except Source's own pawn. A gunfire noise also
+    // records Source as the reaction target when the listener is inside shotReactionRadius (2500 uu by default).
+    void NoteNoiseForBots(FCoreAthenaBotManager& Manager, const AFortPawn* Source, const FVector& NoiseLocation, float Now, float NoiseRadius, bool bGunfire)
     {
         if (!Source)
         {
             return;
         }
         const uint8_t SourceTeam = Manager.TeamOfPawn(Source);
+        AFortPawn* const Shooter = const_cast<AFortPawn*>(Source);
+        const float ReactionRadius = bGunfire ? CustomBots::GetConfig().ShotReactionRadius : 0.0f;
         for (FBotRuntime& Runtime : GRuntime.Bots)
         {
             FCoreAthenaBotController* const ListenerBot = Runtime.Bot.Get();
@@ -101,7 +113,316 @@ namespace
             {
                 continue;
             }
-            CustomBots::NoteAudioNoise(Runtime.Combat, LocationOf(ListenerPawn), NoiseLocation, Now, NoiseRadius);
+            const FVector ListenerLocation = LocationOf(ListenerPawn);
+            if (bGunfire)
+            {
+                CustomBots::NoteGunfireNoise(Runtime.Combat, ListenerLocation, Shooter, NoiseLocation, Now, NoiseRadius, ReactionRadius);
+            }
+            else
+            {
+                CustomBots::NoteAudioNoise(Runtime.Combat, ListenerLocation, NoiseLocation, Now, NoiseRadius);
+            }
+        }
+    }
+
+    void NotifyGunfire(const AFortPawn* Shooter)
+    {
+        if (!Shooter || !CustomBots::GetConfig().bEnabled)
+        {
+            return;
+        }
+        FCoreAthenaBotManager* const Manager = FCoreAthenaBotManager::Get();
+        if (!Manager)
+        {
+            return;
+        }
+        AFortGameModeAthena* const GameMode = Manager->GetGameMode();
+        UWorld* const World = GameMode ? GameMode->GetWorld() : nullptr;
+        const float Now = World ? World->GetTimeSeconds() : 0.0f;
+        NoteNoiseForBots(*Manager, Shooter, LocationOf(Shooter) + FVector(0.0f, 0.0f, 60.0f), Now, CustomBots::GetConfig().HearingRadius, true);
+    }
+
+    UProperty* FindReflectedProperty(const UStruct* Owner, const wchar_t* Name, EClassCastFlags CastFlag)
+    {
+        UProperty* const Property = Owner ? Owner->FindPropertyByName(FName(Name, FNAME_Find)) : nullptr;
+        return Property && Property->GetClass()->HasAnyCastFlag(CastFlag) ? Property : nullptr;
+    }
+
+    UFunction* AddDelegateNative(UClass* Class, const wchar_t* Name, FNativeFuncPtr Native, const wchar_t* DelegateName)
+    {
+        const UProperty* const Property = Class ? Class->FindPropertyByName(FName(DelegateName, FNAME_Find)) : nullptr;
+        const UFunction* const Signature = Property && Property->GetClass()->HasAnyCastFlag(CASTCLASS_UMulticastDelegateProperty)
+            ? static_cast<const UMulticastDelegateProperty*>(Property)->SignatureFunction : nullptr;
+        return Signature ? Class->AddNativeFunction(Name, Native, Signature) : nullptr;
+    }
+
+    // Watched pawns and their current weapons. The delegates are bound only on these; the ammo fallback scan
+    // in OnManagerTick catches a drop if a delegate is missing on an older build.
+    struct FPawnWatch
+    {
+        TWeakObjectPtr<AFortPawn> Pawn;
+        TWeakObjectPtr<AFortWeapon> Weapon;
+        int32_t LastAmmo = 0;
+        bool bPawnBound = false;
+    };
+
+    UFunction* GWeaponEquippedHandler = nullptr;
+    UFunction* GAmmoChangedHandler = nullptr;
+    TArray<FPawnWatch> GPawnWatches;
+    uint64_t GLastNoiseHash = 0;
+
+    FPawnWatch* FindWatch(const AFortPawn* Pawn)
+    {
+        for (FPawnWatch& Watch : GPawnWatches)
+        {
+            if (Watch.Pawn.Get() == Pawn)
+            {
+                return &Watch;
+            }
+        }
+        return nullptr;
+    }
+
+    void UnbindWatchWeapon(FPawnWatch& Watch)
+    {
+        if (AFortWeapon* const Old = Watch.Weapon.Get())
+        {
+            if (GAmmoChangedHandler)
+            {
+                Old->OnLocalAmmoChanged.RemoveDynamic(Old, GAmmoChangedHandler->GetFName());
+            }
+        }
+        Watch.Weapon = nullptr;
+        Watch.LastAmmo = 0;
+    }
+
+    void WatchPawnWeapon(AFortPawn* Pawn)
+    {
+        if (!Pawn || Pawn->IsPendingKill() || Pawn->bIsDying || Pawn->IsDead())
+        {
+            return;
+        }
+        FPawnWatch* Watch = FindWatch(Pawn);
+        if (!Watch)
+        {
+            FCoreAthenaBotManager* const Manager = FCoreAthenaBotManager::Get();
+            if (Manager && Manager->FindBot(reinterpret_cast<const UObject*>(Pawn)))
+            {
+                // Core bots already report their shots through OnBotFired (FireShot).
+                return;
+            }
+            Watch = &GPawnWatches[GPawnWatches.Emplace()];
+            Watch->Pawn = TWeakObjectPtr<AFortPawn>(Pawn);
+        }
+        AFortWeapon* const Weapon = Pawn->CurrentWeapon;
+        if (Watch->Weapon.Get() != Weapon)
+        {
+            UnbindWatchWeapon(*Watch);
+            Watch->Weapon = TWeakObjectPtr<AFortWeapon>(Weapon);
+            Watch->LastAmmo = Weapon ? Weapon->AmmoCount : 0;
+            if (Weapon && GAmmoChangedHandler)
+            {
+                Weapon->OnLocalAmmoChanged.AddUniqueDynamic(Weapon, GAmmoChangedHandler->GetFName());
+            }
+        }
+        if (GWeaponEquippedHandler && !Watch->bPawnBound)
+        {
+            Pawn->OnWeaponEquippedDelegate.AddUniqueDynamic(Pawn, GWeaponEquippedHandler->GetFName());
+            Watch->bPawnBound = true;
+        }
+    }
+
+    void RefreshWeaponWatchers(FCoreAthenaBotManager& Manager)
+    {
+        for (const TWeakObjectPtr<AFortPawn>& Weak : Manager.GetEnemyPawns())
+        {
+            WatchPawnWeapon(Weak.Get());
+        }
+        for (const TWeakObjectPtr<AFortPawn>& Weak : Manager.GetBossPawns())
+        {
+            WatchPawnWeapon(Weak.Get());
+        }
+        GPawnWatches.RemoveAll([](FPawnWatch& Watch)
+        {
+            const AFortPawn* const Pawn = Watch.Pawn.Get();
+            if (Pawn && !Pawn->IsPendingKill() && !Pawn->bIsDying && !Pawn->IsDead())
+            {
+                return false;
+            }
+            UnbindWatchWeapon(Watch);
+            return true;
+        });
+    }
+
+    void NoteWatchAmmoDrop(FPawnWatch& Watch)
+    {
+        AFortWeapon* const Weapon = Watch.Weapon.Get();
+        if (!Weapon)
+        {
+            return;
+        }
+        const int32_t Ammo = Weapon->AmmoCount;
+        if (Ammo < Watch.LastAmmo)
+        {
+            AFortPawn* Shooter = Watch.Pawn.Get();
+            if (!Shooter)
+            {
+                Shooter = Cast<AFortPawn>(static_cast<AActor*>(Weapon->Instigator));
+            }
+            if (Shooter)
+            {
+                NotifyGunfire(Shooter);
+            }
+        }
+        Watch.LastAmmo = Ammo;
+    }
+
+    void PollWeaponWatchers()
+    {
+        for (FPawnWatch& Watch : GPawnWatches)
+        {
+            NoteWatchAmmoDrop(Watch);
+        }
+    }
+
+    // Reads UAISense_Hearing's NoiseEvents queue (PerceptionSystem -> Senses -> AISense_Hearing -> NoiseEvents,
+    // the same fields FortCheatManager's DescribeHearingSenses shows) without touching engine code. The queue's
+    // hash keeps an AI sense that leaves old events in place from reporting them again on every tick.
+    void ScanGameNoiseQueue(FCoreAthenaBotManager& Manager, float Now)
+    {
+        AFortGameModeAthena* const GameMode = Manager.GetGameMode();
+        UWorld* const World = GameMode ? GameMode->GetWorld() : nullptr;
+        UObject* const AISystem = World ? reinterpret_cast<UObject*>(World->GetAISystem()) : nullptr;
+        if (!AISystem)
+        {
+            return;
+        }
+        UProperty* const SystemProperty = FindReflectedProperty(AISystem->GetClass(), L"PerceptionSystem", CASTCLASS_UObjectProperty);
+        UObject* const Perception = SystemProperty ? *SystemProperty->ContainerPtrToValuePtr<UObject*>(AISystem) : nullptr;
+        UArrayProperty* const SensesProperty = Perception ? static_cast<UArrayProperty*>(FindReflectedProperty(Perception->GetClass(), L"Senses", CASTCLASS_UArrayProperty)) : nullptr;
+        UClass* const HearingClass = FindObject<UClass>(nullptr, L"/Script/AIModule.AISense_Hearing");
+        if (!SensesProperty || !Cast<UObjectProperty>(SensesProperty->Inner) || !HearingClass)
+        {
+            return;
+        }
+        const CustomBots::FConfig& Config = CustomBots::GetConfig();
+        for (UObject* const Sense : *SensesProperty->ContainerPtrToValuePtr<TArray<UObject*>>(Perception))
+        {
+            if (!Sense || !Sense->IsA(HearingClass))
+            {
+                continue;
+            }
+            UArrayProperty* const EventsProperty = static_cast<UArrayProperty*>(FindReflectedProperty(Sense->GetClass(), L"NoiseEvents", CASTCLASS_UArrayProperty));
+            UStructProperty* const EventProperty = EventsProperty ? Cast<UStructProperty>(EventsProperty->Inner) : nullptr;
+            if (!EventsProperty || !EventProperty || !EventProperty->Struct)
+            {
+                continue;
+            }
+            const UScriptStruct* const EventStruct = EventProperty->Struct;
+            UProperty* const InstigatorProperty = FindReflectedProperty(EventStruct, L"Instigator", CASTCLASS_UObjectProperty);
+            UStructProperty* const LocationProperty = static_cast<UStructProperty*>(FindReflectedProperty(EventStruct, L"NoiseLocation", CASTCLASS_UStructProperty));
+            UProperty* const MaxRangeProperty = FindReflectedProperty(EventStruct, L"MaxRange", CASTCLASS_UFloatProperty);
+            if (!InstigatorProperty || !LocationProperty || LocationProperty->ElementSize != static_cast<int32_t>(sizeof(FVector)))
+            {
+                continue;
+            }
+            const FScriptArray& Events = *EventsProperty->ContainerPtrToValuePtr<FScriptArray>(Sense);
+            const int32_t Num = Events.Num();
+            if (Num <= 0)
+            {
+                GLastNoiseHash = 0;
+                continue;
+            }
+            const int32_t EntryStride = EventProperty->ElementSize;
+            const uint8_t* const Data = static_cast<const uint8_t*>(Events.GetData());
+            uint64_t Hash = 1469598103934665603ull;
+            const auto Mix = [&Hash](uint64_t Value)
+            {
+                Hash ^= Value;
+                Hash *= 1099511628211ull;
+            };
+            Mix(static_cast<uint64_t>(Num));
+            for (int32_t Index = 0; Index < Num; ++Index)
+            {
+                const uint8_t* const Entry = Data + static_cast<size_t>(Index) * static_cast<size_t>(EntryStride);
+                UObject* const Instigator = *InstigatorProperty->ContainerPtrToValuePtr<UObject*>(Entry);
+                const FVector& Location = *LocationProperty->ContainerPtrToValuePtr<FVector>(Entry);
+                const float MaxRange = MaxRangeProperty ? *MaxRangeProperty->ContainerPtrToValuePtr<float>(Entry) : 0.0f;
+                Mix(static_cast<uint64_t>(reinterpret_cast<uintptr_t>(Instigator)));
+                Mix(static_cast<uint64_t>(static_cast<int64_t>(Location.X * 10.0f)));
+                Mix(static_cast<uint64_t>(static_cast<int64_t>(Location.Y * 10.0f)));
+                Mix(static_cast<uint64_t>(static_cast<int64_t>(Location.Z * 10.0f)));
+                Mix(static_cast<uint64_t>(static_cast<int64_t>(MaxRange * 10.0f)));
+            }
+            if (Hash == GLastNoiseHash)
+            {
+                continue;
+            }
+            GLastNoiseHash = Hash;
+            for (int32_t Index = 0; Index < Num; ++Index)
+            {
+                const uint8_t* const Entry = Data + static_cast<size_t>(Index) * static_cast<size_t>(EntryStride);
+                UObject* const Instigator = *InstigatorProperty->ContainerPtrToValuePtr<UObject*>(Entry);
+                AFortPawn* const Source = Instigator ? Cast<AFortPawn>(Instigator) : nullptr;
+                if (!Source || Source->IsPendingKill() || Source->bIsDying || Source->IsDead())
+                {
+                    continue;
+                }
+                FVector Location = *LocationProperty->ContainerPtrToValuePtr<FVector>(Entry);
+                if (Location.SizeSquared() <= 0.0f)
+                {
+                    Location = LocationOf(Source);
+                }
+                const float MaxRange = MaxRangeProperty ? *MaxRangeProperty->ContainerPtrToValuePtr<float>(Entry) : 0.0f;
+                if (MaxRange <= 0.0f)
+                {
+                    continue;
+                }
+                const float Range = FMath::Min(MaxRange, Config.HearingRadius);
+                if (Range <= 0.0f)
+                {
+                    continue;
+                }
+                NoteNoiseForBots(Manager, Source, Location, Now, Range, false);
+            }
+        }
+    }
+
+    DEFINE_FUNCTION(execCustomBotsWeaponEquipped)
+    {
+        P_FINISH;
+        P_NATIVE_BEGIN;
+#if WITH_SERVER_CODE
+        if (AFortPawn* const Pawn = Cast<AFortPawn>(Context))
+        {
+            CustomBots::OnPawnWeaponChanged(Pawn);
+        }
+#endif
+        P_NATIVE_END;
+    }
+
+    DEFINE_FUNCTION(execCustomBotsAmmoChanged)
+    {
+        P_FINISH;
+        P_NATIVE_BEGIN;
+#if WITH_SERVER_CODE
+        if (AFortWeapon* const Weapon = Cast<AFortWeapon>(Context))
+        {
+            CustomBots::OnWeaponAmmoChanged(Weapon);
+        }
+#endif
+        P_NATIVE_END;
+    }
+
+    void InitDelegateNatives()
+    {
+        if (!GWeaponEquippedHandler)
+        {
+            GWeaponEquippedHandler = AddDelegateNative(AFortPawn::StaticClass(), L"CustomBotsHandleWeaponEquipped", &execCustomBotsWeaponEquipped, L"OnWeaponEquippedDelegate");
+        }
+        if (!GAmmoChangedHandler)
+        {
+            GAmmoChangedHandler = AddDelegateNative(AFortWeapon::StaticClass(), L"CustomBotsHandleAmmoChanged", &execCustomBotsAmmoChanged, L"OnLocalAmmoChanged");
         }
     }
 
@@ -128,12 +449,11 @@ namespace
     void ResetRuntime()
     {
         GRuntime.bMatchActive = false;
-        GRuntime.Updates = 0;
-        GRuntime.Deferred = 0;
-        GRuntime.TotalMs = 0.0;
-        GRuntime.MaxMs = 0.0;
+        GRuntime.Summary = CustomBots::FMatchSummary();
         GRuntime.NextSummaryAt = 0.0f;
         GRuntime.Bots.Reset();
+        GPawnWatches.Reset();
+        GLastNoiseHash = 0;
     }
 
     void RunBotThink(FCoreAthenaBotManager& Manager, FCoreAthenaBotController& Bot, const CustomBots::FConfig& Config, float Now, FBotRuntime& Runtime)
@@ -252,7 +572,37 @@ namespace
         }
         const bool bLiveMemory = CustomBots::HasLiveMemory(Runtime.Combat, Now, Config.TargetMemorySeconds);
         const bool bHeardRecently = Runtime.Combat.LastHeardAt >= 0.0f && Now - Runtime.Combat.LastHeardAt <= Config.TargetMemorySeconds;
-        if (!Snapshot.bEnemyVisible && bLiveMemory)
+        const AFortPawn* const ActiveTarget = Bot.GetCurrentTarget();
+        const bool bHasActiveTarget = ActiveTarget && !ActiveTarget->bIsDying && !ActiveTarget->IsPendingKill() && !ActiveTarget->IsDead();
+        const bool bHeardGunfire = CustomBots::HasRecentGunfire(Runtime.Combat, Now, Config.TargetMemorySeconds, Config.ShotReactionRadius);
+        const bool bReactToGunfire = !Snapshot.bEnemyVisible
+            && CustomBots::ShouldReactToGunfire(Runtime.Combat, Now, Config.TargetMemorySeconds, Config.ShotReactionRadius, bHasActiveTarget);
+        AFortPawn* const GunfireSource = Runtime.Combat.LastGunfireSource.Get();
+        if (bHeardGunfire && (GunfireSource != Runtime.LastReactionLogSource.Get() || Now - Runtime.LastReactionLogAt >= 2.0f))
+        {
+            Runtime.LastReactionLogAt = Now;
+            Runtime.LastReactionLogSource = TWeakObjectPtr<AFortPawn>(GunfireSource);
+            const FString SourceName = GunfireSource ? GunfireSource->GetName() : FString(L"unknown");
+            const bool bSourceIsBot = GunfireSource && Manager.FindBot(reinterpret_cast<const UObject*>(GunfireSource)) != nullptr;
+            FString TargetState;
+            if (bHasActiveTarget)
+            {
+                TargetState = FString(L"target ") + ActiveTarget->GetName() + FString(L" (active, kept)");
+            }
+            else
+            {
+                TargetState = bReactToGunfire ? FString(L"no active target -> hunt") : FString(L"no active target (visible)");
+            }
+            Log::Info(L"CustomBots: {} hears gunfire from {} ({}) at {:.0f} uu: {}", *Bot.GetBotName(), *SourceName, bSourceIsBot ? L"bot" : L"player",
+                static_cast<double>(Runtime.Combat.LastGunfireDistance), *TargetState);
+        }
+        if (!Snapshot.bEnemyVisible && bReactToGunfire && GunfireSource)
+        {
+            // A shot inside shotReactionRadius (25 m by default) with no active target: go to its source.
+            Snapshot.EnemyLocation = LocationOf(GunfireSource) + FVector(0.0f, 0.0f, 60.0f);
+            Snapshot.EnemyDistance = Dist3D(Location, Snapshot.EnemyLocation);
+        }
+        else if (!Snapshot.bEnemyVisible && bLiveMemory)
         {
             Snapshot.EnemyLocation = Runtime.Combat.LastKnownLocation;
             Snapshot.EnemyDistance = Dist3D(Location, Snapshot.EnemyLocation);
@@ -263,7 +613,7 @@ namespace
             Snapshot.EnemyLocation = Runtime.Combat.LastHeardLocation;
             Snapshot.EnemyDistance = Dist3D(Location, Snapshot.EnemyLocation);
         }
-        Snapshot.bEnemyPresent = Snapshot.bEnemyVisible || bLiveMemory || bHeardRecently;
+        Snapshot.bEnemyPresent = Snapshot.bEnemyVisible || bLiveMemory || bHeardRecently || bReactToGunfire;
 
         // Loot and containers close by.
         float BestLootSq = 3000.0f * 3000.0f;
@@ -453,7 +803,8 @@ namespace
             Snapshot.Materials, Config.bTurboBuildDefensive);
         const bool bEndgameTarp = CustomBots::ShouldBuildEndgameTarp(StormPhase, Snapshot.Health, bBeingShot, bNeedsRotation,
             Config.bEndgameTarp, Config.EndgameTarpMinPhase);
-        Bot.SetCustomBotsDirective(static_cast<uint8_t>(Next), FocusLocation, bHasFocus, bTurboBuild, bEndgameTarp);
+        AFortPawn* const HeardTarget = bReactToGunfire ? GunfireSource : nullptr;
+        Bot.SetCustomBotsDirective(static_cast<uint8_t>(Next), FocusLocation, bHasFocus, bTurboBuild, bEndgameTarp, HeardTarget);
         Runtime.Brain.LastThinkAt = Now;
     }
 }
@@ -466,6 +817,7 @@ namespace CustomBots
         (void)GameMode;
         const FConfig& Config = GetConfig();
         ResetRuntime();
+        InitDelegateNatives();
         GRuntime.bMatchActive = true;
         Log::Info(L"CustomBots: match init (enabled {}, think {} s, budget {} ms, max bots {}, difficulty mix {}/{}/{} % at levels {}/{}/{})",
             Config.bEnabled, Config.ThinkIntervalSeconds, Config.FrameBudgetMs, Config.MaxBots,
@@ -486,6 +838,9 @@ namespace CustomBots
         {
             return;
         }
+        ScanGameNoiseQueue(*Manager, Now);
+        RefreshWeaponWatchers(*Manager);
+        PollWeaponWatchers();
         const TArray<TUniquePtr<FCoreAthenaBotController>>& Bots = Manager->GetBots();
         const int32_t Count = FMath::Min(Bots.Num(), Config.MaxBots);
         while (GRuntime.Bots.Num() < Count)
@@ -506,6 +861,7 @@ namespace CustomBots
             if (!Runtime.bInitialized)
             {
                 Runtime.bInitialized = true;
+                ++GRuntime.Summary.BotsCreated;
                 // Spread the bots over the interval: index % 8 starts in its own eighth.
                 Runtime.Brain.NextThinkAt = Now + static_cast<float>(Index % 8) * (Interval * 0.125f);
             }
@@ -517,15 +873,15 @@ namespace CustomBots
             if (SpentMs >= Config.FrameBudgetMs)
             {
                 // Budget spent: the rest of the due bots wait for the next frame.
-                ++GRuntime.Deferred;
+                ++GRuntime.Summary.Deferred;
                 continue;
             }
             const double ThinkStartMs = FPlatformTime::Seconds() * 1000.0;
             RunBotThink(*Manager, *Bot, Config, Now, Runtime);
             const double ThinkMs = FPlatformTime::Seconds() * 1000.0 - ThinkStartMs;
-            GRuntime.TotalMs += ThinkMs;
-            GRuntime.MaxMs = FMath::Max(GRuntime.MaxMs, ThinkMs);
-            ++GRuntime.Updates;
+            GRuntime.Summary.TotalMs += ThinkMs;
+            GRuntime.Summary.MaxMs = FMath::Max(GRuntime.Summary.MaxMs, ThinkMs);
+            ++GRuntime.Summary.BrainUpdates;
             Runtime.Brain.NextThinkAt = Now + Interval;
         }
         (void)DeltaSeconds;
@@ -561,12 +917,12 @@ namespace CustomBots
         const float Now = World ? World->GetTimeSeconds() : 0.0f;
         FCombatMemory& Memory = Runtime->Combat;
         NoteDamaged(Memory, Attacker, Now);
-        // The attacker's position is the noise heard on the hit (80 m by default).
+        // The attacker's position is the gunfire heard on the hit (25 m reaction, 80 m hearing by default).
         if (Attacker)
         {
-            NoteAudioNoise(Memory, LocationOf(Victim), LocationOf(Attacker), Now, Config.HearingRadius);
+            NoteGunfireNoise(Memory, LocationOf(Victim), const_cast<AFortPawn*>(Attacker), LocationOf(Attacker), Now, Config.HearingRadius, Config.ShotReactionRadius);
             // The other enemy bots in range hear the attacker's shot too.
-            NoteNoiseForBots(*Manager, Attacker, LocationOf(Attacker), Now, Config.HearingRadius);
+            NoteNoiseForBots(*Manager, Attacker, LocationOf(Attacker), Now, Config.HearingRadius, true);
         }
 #endif
     }
@@ -574,21 +930,36 @@ namespace CustomBots
     void OnBotFired(const AFortPawn* Shooter)
     {
 #if WITH_SERVER_CODE
-        const FConfig& Config = GetConfig();
-        if (!Config.bEnabled || !Shooter)
+        NotifyGunfire(Shooter);
+#endif
+    }
+
+    void OnPawnWeaponChanged(const AFortPawn* Pawn)
+    {
+#if WITH_SERVER_CODE
+        if (!GetConfig().bEnabled || !Pawn)
         {
             return;
         }
-        FCoreAthenaBotManager* const Manager = FCoreAthenaBotManager::Get();
-        if (!Manager)
+        WatchPawnWeapon(const_cast<AFortPawn*>(Pawn));
+#endif
+    }
+
+    void OnWeaponAmmoChanged(const AFortWeapon* Weapon)
+    {
+#if WITH_SERVER_CODE
+        if (!GetConfig().bEnabled || !Weapon)
         {
             return;
         }
-        AFortGameModeAthena* const GameMode = Manager->GetGameMode();
-        UWorld* const World = GameMode ? GameMode->GetWorld() : nullptr;
-        const float Now = World ? World->GetTimeSeconds() : 0.0f;
-        const FVector NoiseLocation = LocationOf(Shooter) + FVector(0.0f, 0.0f, 60.0f);
-        NoteNoiseForBots(*Manager, Shooter, NoiseLocation, Now, Config.HearingRadius);
+        for (FPawnWatch& Watch : GPawnWatches)
+        {
+            if (Watch.Weapon.Get() == Weapon)
+            {
+                NoteWatchAmmoDrop(Watch);
+                return;
+            }
+        }
 #endif
     }
 
@@ -608,7 +979,7 @@ namespace CustomBots
         AFortGameModeAthena* const GameMode = Manager->GetGameMode();
         UWorld* const World = GameMode ? GameMode->GetWorld() : nullptr;
         const float Now = World ? World->GetTimeSeconds() : 0.0f;
-        NoteNoiseForBots(*Manager, Source, NoiseLocation, Now, NoiseRadius);
+        NoteNoiseForBots(*Manager, Source, NoiseLocation, Now, NoiseRadius, false);
 #endif
     }
 
@@ -618,8 +989,11 @@ namespace CustomBots
         const FConfig& Config = GetConfig();
         if (Config.bEnabled)
         {
-            const double AverageMs = GRuntime.Updates > 0 ? GRuntime.TotalMs / static_cast<double>(GRuntime.Updates) : 0.0;
-            Log::Info(L"CustomBots: match ended ({} brain updates, avg {} ms, max {} ms, {} deferred for the frame budget)", GRuntime.Updates, AverageMs, GRuntime.MaxMs, GRuntime.Deferred);
+            const CustomBots::FMatchSummary& Summary = GRuntime.Summary;
+            const FString States = CustomBots::FormatMatchStates(Summary);
+            const double AverageMs = CustomBots::MatchSummaryAverageMs(Summary);
+            Log::Info(L"CustomBots: match summary: {} bots, states [{}], {} brain updates, avg {:.3f} ms, max {:.3f} ms, {} deferred reports",
+                Summary.BotsCreated, *States, Summary.BrainUpdates, AverageMs, Summary.MaxMs, Summary.Deferred);
         }
         ResetRuntime();
 #endif

@@ -26,6 +26,11 @@ namespace CustomBots
         float LastHeardAt = -1000.0f;
         FVector LastHeardLocation;
 
+        // Gunfire heard from a shooter inside shotReactionRadius (2500 uu = 25 m by default).
+        TWeakObjectPtr<AFortPawn> LastGunfireSource;
+        float LastGunfireAt = -1000.0f;
+        float LastGunfireDistance = -1.0f;
+
         // Turbo-build defensive state.
         float NextTurboBuildAt = 0.0f;
         float LastTurboBuildAt = -1000.0f;
@@ -50,6 +55,17 @@ namespace CustomBots
     // A third-party noise: remembered only inside HearingRadius (8000 = 80 m).
     bool NoteAudioNoise(FCombatMemory& Memory, const FVector& ListenerLocation, const FVector& NoiseLocation, float Now, float HearingRadius);
 
+    // Gunfire: remembered inside HearingRadius; the shooter is also kept as the reaction source when the
+    // noise is inside ReactionRadius. Returns false when the shooter or the noise is out of hearing range.
+    bool NoteGunfireNoise(FCombatMemory& Memory, const FVector& ListenerLocation, AFortPawn* Shooter, const FVector& NoiseLocation, float Now,
+        float HearingRadius, float ReactionRadius);
+
+    // A live gunfire source heard inside ReactionRadius within MemorySeconds.
+    bool HasRecentGunfire(const FCombatMemory& Memory, float Now, float MemorySeconds, float ReactionRadius);
+
+    // A shot reaction: gunfire heard inside ReactionRadius while no active target is held.
+    bool ShouldReactToGunfire(const FCombatMemory& Memory, float Now, float MemorySeconds, float ReactionRadius, bool bHasActiveTarget);
+
     // Whether the target is still inside the memory window (5 s by default).
     bool HasLiveMemory(const FCombatMemory& Memory, float Now, float MemorySeconds);
 
@@ -58,6 +74,18 @@ namespace CustomBots
     // Defensive turbo-build: true once the bot was shot inside WindowSeconds, out of
     // CooldownSeconds, with at least one material, and the config allows it.
     bool ShouldTurboBuild(const FCombatMemory& Memory, float Now, float WindowSeconds, float CooldownSeconds, int32_t Materials, bool bConfigEnabled);
+
+    // First-hit defensive wall: config, wall edit and materials allow it and the build pacing is open
+    // (never at the start of the match with earlyGameBuildChance = 0).
+    bool ShouldBuildDefensiveWall(int32_t Materials, bool bConfigEnabled, bool bEditEnabled, int32_t StormPhase, int32_t BuildFightStartPhase,
+        float EarlyGameBuildChance, float Roll);
+
+    // Wall replacement: a wall was built, it is gone or broken, the rebuild cooldown has passed and the wall may be built.
+    bool ShouldReplaceDefensiveWall(bool bHadWall, bool bWallAlive, float Now, float NextRebuildAt, int32_t Materials, bool bConfigEnabled, bool bEditEnabled,
+        int32_t StormPhase, int32_t BuildFightStartPhase, float EarlyGameBuildChance, float Roll);
+
+    // Close-quarters jump: target in sight within 350 uu (melee range) and the jump cooldown has passed.
+    bool ShouldMeleeJump(float Distance, bool bTargetVisible, float Now, float NextJumpAt, bool bConfigEnabled);
 
     // Infinite stairs ban: the number of ramp floors may never pass MaxFloors (2 to 3).
     bool CanAddRampFloor(const FCombatMemory& Memory, int32_t MaxFloors);

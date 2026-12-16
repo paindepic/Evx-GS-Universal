@@ -3149,6 +3149,24 @@ void UFortCheatManager::SpawnBot(const FString& Arguments)
 #endif
 }
 
+void UFortCheatManager::ReloadBotsConfig(const FString& Arguments)
+{
+#if WITH_SERVER_CODE
+    (void)Arguments;
+    if (!CustomBots::ReloadConfig())
+    {
+        Reply(TEXT("bots_config.json not reloaded (missing or invalid); previous configuration kept (the server log says why)"));
+        return;
+    }
+    const CustomBots::FConfig& Config = CustomBots::GetConfig();
+    Reply(FString::Printf(TEXT("bots_config.json reloaded: %s, shotReactionRadius %.0f, meleeJump %s, earlyGameBuildChance %.2f"),
+        Config.bEnabled ? TEXT("enabled") : TEXT("disabled"), static_cast<double>(Config.ShotReactionRadius), Config.bMeleeJump ? TEXT("on") : TEXT("off"),
+        static_cast<double>(Config.EarlyGameBuildChance)));
+#else
+    (void)Arguments;
+#endif
+}
+
 void UFortCheatManager::TestBot(const FString& Arguments)
 {
 #if WITH_SERVER_CODE

@@ -584,6 +584,98 @@ namespace
         }
         Check(Patterns.size() >= 50, "build fight rotation varies patterns", __LINE__);
     }
+
+    void TestReactionsAndSummary()
+    {
+        using namespace CustomBots;
+        const FConfig Defaults;
+        Check(Near(Defaults.ShotReactionRadius, 2500.0f), "default shotReactionRadius 2500", __LINE__);
+        Check(Defaults.bMeleeJump, "default meleeJump on", __LINE__);
+        Check(Near(Defaults.EarlyGameBuildChance, 0.0f), "default earlyGameBuildChance 0", __LINE__);
+
+        // Gunfire heard and located inside the reaction radius (2500 uu = 25 m).
+        AFortPawn Shooter;
+        FCombatMemory Gunfire;
+        Check(!NoteGunfireNoise(Gunfire, FVector(), nullptr, FVector(1000.0f, 0.0f, 0.0f), 5.0f, 8000.0f, 2500.0f), "gunfire null shooter", __LINE__);
+        Check(NoteGunfireNoise(Gunfire, FVector(), &Shooter, FVector(1000.0f, 0.0f, 0.0f), 5.0f, 8000.0f, 2500.0f), "gunfire inside hearing", __LINE__);
+        Check(Near(Gunfire.LastGunfireAt, 5.0f) && Near(Gunfire.LastGunfireDistance, 1000.0f) && Gunfire.LastGunfireSource.Get() == &Shooter, "gunfire source stored", __LINE__);
+        Check(Near(Gunfire.LastHeardAt, 5.0f), "gunfire is also an audio noise", __LINE__);
+        Check(HasRecentGunfire(Gunfire, 6.0f, 5.0f, 2500.0f), "gunfire recent", __LINE__);
+        Check(!HasRecentGunfire(Gunfire, 11.0f, 5.0f, 2500.0f), "gunfire expired", __LINE__);
+        Check(ShouldReactToGunfire(Gunfire, 6.0f, 5.0f, 2500.0f, false), "gunfire reaction without target", __LINE__);
+        Check(!ShouldReactToGunfire(Gunfire, 6.0f, 5.0f, 2500.0f, true), "gunfire no reaction with active target", __LINE__);
+        Shooter.bDead = true;
+        Check(!HasRecentGunfire(Gunfire, 6.0f, 5.0f, 2500.0f), "dead gunfire source ignored", __LINE__);
+        Shooter.bDead = false;
+
+        FCombatMemory Edge;
+        Check(NoteGunfireNoise(Edge, FVector(), &Shooter, FVector(2500.0f, 0.0f, 0.0f), 5.0f, 8000.0f, 2500.0f), "gunfire at reaction limit", __LINE__);
+        Check(ShouldReactToGunfire(Edge, 5.0f, 5.0f, 2500.0f, false), "gunfire reaction at limit", __LINE__);
+        FCombatMemory TooFar;
+        Check(NoteGunfireNoise(TooFar, FVector(), &Shooter, FVector(2501.0f, 0.0f, 0.0f), 5.0f, 8000.0f, 2500.0f), "far gunfire still heard", __LINE__);
+        Check(TooFar.LastGunfireAt < 0.0f && TooFar.LastGunfireSource.Get() == nullptr, "far gunfire no reaction source", __LINE__);
+        Check(!HasRecentGunfire(TooFar, 6.0f, 5.0f, 2500.0f), "far gunfire not a reaction", __LINE__);
+        Check(!NoteGunfireNoise(TooFar, FVector(), &Shooter, FVector(8100.0f, 0.0f, 0.0f), 6.0f, 8000.0f, 2500.0f), "gunfire outside hearing", __LINE__);
+
+        // First-hit wall and replacement, only from the mid/late game.
+        Check(ShouldBuildDefensiveWall(50, true, true, 4, 4, 0.0f, 0.99f), "wall mid game", __LINE__);
+        Check(!ShouldBuildDefensiveWall(50, true, true, 3, 4, 0.0f, 0.0f), "wall never before start phase", __LINE__);
+        Check(!ShouldBuildDefensiveWall(50, true, true, 0, 4, 0.0f, 0.0f), "wall never at match start", __LINE__);
+        Check(!ShouldBuildDefensiveWall(0, true, true, 4, 4, 0.0f, 0.99f), "wall needs materials", __LINE__);
+        Check(!ShouldBuildDefensiveWall(50, false, true, 4, 4, 0.0f, 0.99f), "wall config off", __LINE__);
+        Check(!ShouldBuildDefensiveWall(50, true, false, 4, 4, 0.0f, 0.99f), "wall needs box edit", __LINE__);
+        Check(!ShouldReplaceDefensiveWall(false, false, 10.0f, 0.0f, 50, true, true, 4, 4, 0.0f, 0.99f), "replace needs an old wall", __LINE__);
+        Check(!ShouldReplaceDefensiveWall(true, true, 10.0f, 0.0f, 50, true, true, 4, 4, 0.0f, 0.99f), "replace waits for the break", __LINE__);
+        Check(!ShouldReplaceDefensiveWall(true, false, 10.0f, 11.0f, 50, true, true, 4, 4, 0.0f, 0.99f), "replace cooldown", __LINE__);
+        Check(ShouldReplaceDefensiveWall(true, false, 12.0f, 11.0f, 50, true, true, 4, 4, 0.0f, 0.99f), "replace broken wall", __LINE__);
+        Check(!ShouldReplaceDefensiveWall(true, false, 12.0f, 11.0f, 50, true, true, 0, 4, 0.0f, 0.99f), "replace never early", __LINE__);
+        Check(!ShouldReplaceDefensiveWall(true, false, 12.0f, 11.0f, 0, true, true, 4, 4, 0.0f, 0.99f), "replace needs materials", __LINE__);
+        Check(!ShouldReplaceDefensiveWall(true, false, 12.0f, 11.0f, 50, true, false, 4, 4, 0.0f, 0.99f), "replace needs box edit", __LINE__);
+
+        // Close-quarters jump.
+        Check(ShouldMeleeJump(200.0f, true, 5.0f, 4.0f, true), "melee jump in range", __LINE__);
+        Check(ShouldMeleeJump(350.0f, true, 5.0f, 5.0f, true), "melee jump at limit", __LINE__);
+        Check(!ShouldMeleeJump(351.0f, true, 5.0f, 0.0f, true), "melee jump too far", __LINE__);
+        Check(!ShouldMeleeJump(200.0f, false, 5.0f, 0.0f, true), "melee jump needs sight", __LINE__);
+        Check(!ShouldMeleeJump(200.0f, true, 5.0f, 6.0f, true), "melee jump cooldown", __LINE__);
+        Check(!ShouldMeleeJump(200.0f, true, 5.0f, 0.0f, false), "melee jump config off", __LINE__);
+        Check(!ShouldMeleeJump(-1.0f, true, 5.0f, 0.0f, true), "melee jump negative distance", __LINE__);
+
+        // Shield heal after every second kill.
+        Check(ShouldShieldAfterKill(2, true, 0.0f, 100.0f), "shield after second kill", __LINE__);
+        Check(!ShouldShieldAfterKill(1, true, 0.0f, 100.0f), "no shield after first kill", __LINE__);
+        Check(!ShouldShieldAfterKill(3, true, 0.0f, 100.0f), "no shield after third kill", __LINE__);
+        Check(ShouldShieldAfterKill(4, true, 0.0f, 100.0f), "shield after fourth kill", __LINE__);
+        Check(!ShouldShieldAfterKill(2, false, 0.0f, 100.0f), "shield needs a shield item", __LINE__);
+        Check(!ShouldShieldAfterKill(2, true, 100.0f, 100.0f), "shield full", __LINE__);
+        Check(ChooseShieldAfterKill(0.0f, 1, 1) == EHealItem::SmallShield, "small shield first", __LINE__);
+        Check(ChooseShieldAfterKill(0.0f, 0, 1) == EHealItem::ShieldPotion, "shield potion without small", __LINE__);
+        Check(ChooseShieldAfterKill(55.0f, 1, 1) == EHealItem::ShieldPotion, "potion above small shield cap", __LINE__);
+        Check(ChooseShieldAfterKill(100.0f, 1, 1) == EHealItem::None, "no shield item at full shield", __LINE__);
+        Check(ChooseShieldAfterKill(55.0f, 1, 0) == EHealItem::None, "no small shield above its cap", __LINE__);
+
+        // Match summary.
+        FMatchSummary Summary;
+        Check(Summary.BotsCreated == 0 && Summary.BrainUpdates == 0 && Summary.Deferred == 0, "summary starts empty", __LINE__);
+        Check(MatchSummaryAverageMs(Summary) == 0.0, "summary average without updates", __LINE__);
+        Check(FormatMatchStates(Summary).ToStdString() == std::wstring(L"none"), "summary states empty", __LINE__);
+        Summary.BotsCreated = 3;
+        RecordMatchState(Summary, EBrainState::None);
+        RecordMatchState(Summary, static_cast<EBrainState>(200));
+        Check(FormatMatchStates(Summary).ToStdString() == std::wstring(L"none"), "summary ignores None and invalid states", __LINE__);
+        RecordMatchState(Summary, EBrainState::Loot);
+        RecordMatchState(Summary, EBrainState::Hunt);
+        RecordMatchState(Summary, EBrainState::Hunt);
+        Check(Summary.StateEntries[static_cast<int32_t>(EBrainState::Loot)] == 1 && Summary.StateEntries[static_cast<int32_t>(EBrainState::Hunt)] == 2,
+            "summary counts state entries", __LINE__);
+        Check(FormatMatchStates(Summary).ToStdString() == std::wstring(L"LOOT 1, HUNT 2"), "summary formats reached states", __LINE__);
+        Summary.BrainUpdates = 4;
+        Summary.TotalMs = 10.0;
+        Summary.MaxMs = 4.2;
+        Summary.Deferred = 2;
+        Check(Near(static_cast<float>(MatchSummaryAverageMs(Summary)), 2.5f, 0.0001f), "summary average brain time", __LINE__);
+        Check(Summary.BotsCreated == 3 && Summary.Deferred == 2 && Near(static_cast<float>(Summary.MaxMs), 4.2f), "summary fields kept", __LINE__);
+    }
 }
 
 int main()
@@ -594,6 +686,7 @@ int main()
     TestSurvival();
     TestTeam();
     TestBuildFight();
+    TestReactionsAndSummary();
     if (Failures == 0)
     {
         std::printf("CustomBots tests OK\n");

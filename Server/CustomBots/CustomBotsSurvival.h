@@ -45,6 +45,13 @@ namespace CustomBots
         Ceiling
     };
 
+    // After some eliminations (every second kill), a bot that has shield items and shield under MaxShield takes a
+    // shield item once it is out of combat.
+    bool ShouldShieldAfterKill(int32_t Kills, bool bHasShieldItem, float Shield, float MaxShield);
+
+    // The shield item to use after a kill: a small shield under 50 shield when carried, else a shield potion under 100.
+    EHealItem ChooseShieldAfterKill(float Shield, int32_t SmallShields, int32_t ShieldPotions);
+
     // Healing under cover, in strict order: Medkit (health below the medkit
     // threshold), Bandage (health below the bandage threshold), Small Shield then
     // Shield Potion (shield below the shield threshold), then the Chug Jug when

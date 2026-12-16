@@ -1,5 +1,66 @@
 # Changelog — Evx (EvolutionX)
 
+## [v1.8.0] — 16 décembre 2026
+
+### CustomBots — Réaction aux joueurs, aux tirs et au bruit
+
+- **Tirs des joueurs et des bots dès le tir** : des natifs ajoutés par
+  `UClass::AddNativeFunction` sur `AFortPawn` (`OnWeaponEquippedDelegate`) et
+  `AFortWeapon` (`OnLocalAmmoChanged`) écoutent les délégués déjà diffusés par
+  le jeu, sans hook moteur ni `ProcessEvent`. Les pawns et armes des joueurs,
+  bots natifs et sbires sont suivis ; les bots Core restent couverts par
+  `OnBotFired`. Un balayage de secours compare `AmmoCount` dans
+  `OnManagerTick` si un délégué manque sur un build. Les constructions des
+  bots signalent aussi leur bruit (`OnNoise`, 10 m) depuis `BuildPiece`.
+- **Bruits de pas et bruits tiers** : `OnManagerTick` lit par réflexion la file
+  `UAISense_Hearing::NoiseEvents` (même chaîne que le diagnostic
+  `DescribeHearingSenses` de `FortCheatManager`), avec un hash de file pour ne
+  pas rejouer un événement non vidé et un rayon borné à `hearingRadius`.
+- **Réaction aux tirs à moins de 2500 uu** : `combat.shotReactionRadius`
+  (2500 uu = 25 m par défaut) ; `NoteGunfireNoise` mémorise la source et la
+  distance, `HasRecentGunfire` / `ShouldReactToGunfire` décident de la
+  réaction. Un bot sans cible active va vers la source et l'engage
+  (`SetCustomBotsDirective` + `UpdateCurrentTarget`) ; un log court et throttlé
+  donne la source (joueur ou bot), la distance et l'état visé (`no active
+  target -> hunt` ou `target X (active, kept)`).
+- **Combat crédible** : les tirs ratés restent possibles (aucune visée
+  parfaite ajoutée), le déplacement et le strafe existants sont conservés, le
+  bot saute au corps-à-corps (`combat.meleeJump`, `ShouldMeleeJump`, ≤ 350 uu,
+  `CustomBotsMeleeJump`, cooldown ~1,1 s) et prend un soin de bouclier après
+  chaque deuxième élimination (`ShouldShieldAfterKill`,
+  `ChooseShieldAfterKill`, priorité dans `Heal`, petit bouclier puis potion).
+- **Mur défensif au premier tir** : `CustomBotsTurboBuild` passe avant
+  `DefensiveBuilding`/`Bunker` dans le contrôleur et pose un mur dès le
+  premier tir reçu quand l'édition des murs (`boxEditEnabled` et build
+  compatible), les matériaux et le rythme de partie le permettent
+  (`ShouldBuildDefensiveWall`) ; le mur construit est suivi
+  (`CustomDefensiveWall`) et remplacé quand il casse
+  (`ShouldReplaceDefensiveWall`, `CustomBotsDefensiveWallTick`).
+  `combat.earlyGameBuildChance` passe à `0.0` par défaut : aucun build au
+  début de partie, seulement au milieu et à la fin
+  (`buildFightStartPhase`, défaut 4).
+- **Bilan de match et rechargement à chaud** : `FMatchSummary` compte les bots
+  créés, les entrées dans chaque état (`FormatMatchStates`), les mises à jour
+  du cerveau, le temps moyen/max et les reports ; `OnMatchEnded` écrit une
+  ligne `CustomBots: match summary: ...`. `CustomBots::ReloadConfig()` relit
+  `bots_config.json` sans recompiler et garde l'ancienne configuration si le
+  fichier manque ou est invalide ; commande `cheat reloadbotsconfig` (alias
+  `reloadbots`) dans `UFortCheatManager::ReloadBotsConfig`, `CoreCommands` et
+  `ListCoreCheats`.
+- **Tests et documentation** : tests portables ajoutés pour la réaction aux
+  tirs, le mur défensif et son remplacement, le saut au corps-à-corps, le soin
+  de bouclier après les kills, le bilan de match et les défauts de config ;
+  validation du JSON exemple étendue. Docs 01, 03, 05, 06, plan d'intégration,
+  README FR/EN et `bots_config.example.json` mis à jour. CI et release v1.8.0
+  publiées par le workflow.
+- **Non vérifié en jeu** : la réception réelle des délégués
+  `OnWeaponEquippedDelegate` / `OnLocalAmmoChanged` et de la file
+  `NoiseEvents` sur les builds cibles, la pose et le remplacement réel du mur,
+  le saut au corps-à-corps, le soin après kill et le rechargement à chaud
+  demandent un boot Windows/Fortnite.
+
+Evx ❤️
+
 ## [v1.7.0] — 16 décembre 2026
 
 ### CustomBots — Édition des murs active et build fights complets

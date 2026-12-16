@@ -2387,7 +2387,7 @@ FCoreAthenaBotController::FCoreAthenaBotController(FCoreAthenaBotManager* InMana
 }
 
 void FCoreAthenaBotController::SetCustomBotsDirective(uint8_t InBrainState, const FVector& InFocusLocation, bool bInHasFocus, bool bInTurboBuild,
-    bool bInEndgameTarp)
+    bool bInEndgameTarp, AFortPawn* InHeardTarget)
 {
 #if WITH_SERVER_CODE
     if (!CustomBots::IsEnabled())
@@ -2397,6 +2397,7 @@ void FCoreAthenaBotController::SetCustomBotsDirective(uint8_t InBrainState, cons
         bCustomHasFocus = false;
         bCustomTurboBuild = false;
         bCustomEndgameTarp = false;
+        CustomHeardTarget = nullptr;
         CustomBotsResetVehicle();
         return;
     }
@@ -2405,6 +2406,7 @@ void FCoreAthenaBotController::SetCustomBotsDirective(uint8_t InBrainState, cons
     bCustomHasFocus = bInHasFocus;
     bCustomTurboBuild = bInTurboBuild;
     bCustomEndgameTarp = bInEndgameTarp;
+    CustomHeardTarget = InHeardTarget;
 #endif
 }
 
@@ -2416,6 +2418,15 @@ void FCoreAthenaBotController::ResetForNewMatch()
     ImpactCueTags.Empty();
     WeaponFireWorks.Empty();
     ShotStats = FBotShotStats();
+    CustomHeardTarget = nullptr;
+    CustomDefensiveWall = nullptr;
+    CustomDefensiveThreat = nullptr;
+    bCustomDefensiveWallWanted = false;
+    bCustomDefensiveWallBuilt = false;
+    bCustomDefensiveWallQueue = false;
+    NextCustomDefensiveRebuildAt = 0.0f;
+    NextCustomMeleeJumpAt = 0.0f;
+    bCustomShieldAfterKill = false;
 }
 
 AAIController* FCoreAthenaBotController::GetController() const
@@ -3763,6 +3774,7 @@ void FCoreAthenaBotController::AddKill()
     if (CustomBots::IsEnabled())
     {
         bDanceOnKill = State == ECoreAthenaBotState::Landed;
+        bCustomShieldAfterKill = true;
     }
     else
 #endif
@@ -3833,6 +3845,15 @@ void FCoreAthenaBotController::Tick(float Now, float DeltaSeconds)
         bCustomTurboBuild = false;
         bCustomEndgameTarp = false;
         CustomBotsResetVehicle();
+        CustomHeardTarget = nullptr;
+        CustomDefensiveWall = nullptr;
+        CustomDefensiveThreat = nullptr;
+        bCustomDefensiveWallWanted = false;
+        bCustomDefensiveWallBuilt = false;
+        bCustomDefensiveWallQueue = false;
+        NextCustomDefensiveRebuildAt = 0.0f;
+        NextCustomMeleeJumpAt = 0.0f;
+        bCustomShieldAfterKill = false;
         CustomEditedWall = nullptr;
         CustomEditedWallSolidClass = nullptr;
         CustomEditedWallTeam = 0;
@@ -3884,6 +3905,9 @@ void FCoreAthenaBotController::Tick(float Now, float DeltaSeconds)
     // CustomBots Lot B: crouch/uncrouch jiggle during the close-range combo, standing up as soon as it ends
     // (combat.comboCrouch; no-op when Crouch/UnCrouch are not reflected by the build).
     CustomBotsComboStance(Now);
+    // CustomBots: jump in melee range, and keep the first-hit defensive wall replaced once it breaks.
+    CustomBotsMeleeJump(Now);
+    CustomBotsDefensiveWallTick(Now);
     FollowSpecialEventInvincibility(Pawn);
     // Put in a skydive by the game from the ground: a rift's (GA_Rift_Athena_Skydive, PlayerAbilityClasses). 21.40's
     // UFortAthenaAIBotEvaluator_FreeFalling steers whenever the pawn skydives or glides, so the bot falls as it does
@@ -3927,16 +3951,17 @@ void FCoreAthenaBotController::Tick(float Now, float DeltaSeconds)
                 // an enemy it hadn't seen, sometimes a box (Bunker's unknown threat).
                 AFortPawn* AttackerPawn = reinterpret_cast<AFortPawn*>(Attacker->GetCurrentPawn());
                 CustomBots::OnBotDamaged(reinterpret_cast<const AFortPawn*>(Pawn), AttackerPawn, LastHealthShield - HealthShield);
-                if (!bCustomDriving && !bOutside && !Pawn->bIsDBNO && !DefensiveBuilding(Now, AttackerPawn) && AttackerPawn && AttackerPawn != CurrentTarget.Get() && AttackerPawn != LastSeenTarget.Get())
-                {
-                    Bunker(Now, AttackerPawn, true);
-                }
-                // CustomBots Lot B: deterministic turbo-build on the hit itself (no 0.20 s wait for the next brain
-                // tick); the function enforces config, materials, walking state and its own cooldown.
+                // CustomBots first-hit wall before the base defensive build and bunker: the wall goes up on the shot
+                // itself (when box edit, materials and the mid/late game pacing allow it).
+                bool bCustomWallQueued = false;
                 if (!bCustomDriving && !bOutside && !Pawn->bIsDBNO && AttackerPawn && CustomBots::IsEnabled()
                     && (bCustomTurboBuild || CustomBots::GetConfig().bTurboBuildDefensive))
                 {
-                    CustomBotsTurboBuild(Now, AttackerPawn);
+                    bCustomWallQueued = CustomBotsTurboBuild(Now, AttackerPawn);
+                }
+                if (!bCustomDriving && !bOutside && !Pawn->bIsDBNO && !bCustomWallQueued && !DefensiveBuilding(Now, AttackerPawn) && AttackerPawn && AttackerPawn != CurrentTarget.Get() && AttackerPawn != LastSeenTarget.Get())
+                {
+                    Bunker(Now, AttackerPawn, true);
                 }
             }
         }
@@ -4878,6 +4903,23 @@ void FCoreAthenaBotController::UpdateCurrentTarget(float Now)
         if (Now - LastTargetSensedTime < TargetLoseSightTime)
         {
             LastSeenTargetLocation = LocationOf(Previous);
+        }
+    }
+
+    // CustomBots gunfire reaction: a shot heard inside shotReactionRadius with no active target sends the bot to
+    // its source (the runtime only offers the shooter while the bot holds no target and the shot is recent).
+    if (!NewTarget && CustomBots::IsEnabled() && !bWarmup)
+    {
+        AFortPawn* const Heard = CustomHeardTarget.Get();
+        if (Heard && Heard != reinterpret_cast<AFortPawn*>(Pawn) && !Heard->bIsDying && !Heard->IsPendingKill() && !Heard->IsDead()
+            && Manager->TeamOfPawn(Heard) != Team)
+        {
+            const FVector HeardLocation = LocationOf(Heard);
+            if ((HeardLocation - Location).Size() <= CustomBots::GetConfig().ShotReactionRadius)
+            {
+                NewTarget = Heard;
+                bInSight = HasClearShot(Pawn, Eye, FVector(HeardLocation.X, HeardLocation.Y, HeardLocation.Z + 40.0f), Heard);
+            }
         }
     }
 
@@ -10186,8 +10228,9 @@ bool FCoreAthenaBotController::Bunker(float Now, AFortPawn* Threat, bool bUnknow
 bool FCoreAthenaBotController::CustomBotsTurboBuild(float Now, AFortPawn* Threat)
 {
 #if WITH_SERVER_CODE
-    // CustomBots Lot B: a wall (and a ramp up to it behind) on every hit while the brain's damage window lasts,
-    // without the native DefensiveBuildingOdds roll, through the same building queue and grid as the base bot.
+    // CustomBots: a wall goes up on the first hit (when box edit, materials and the mid/late game pacing allow it)
+    // and is replaced once it breaks (ShouldBuildDefensiveWall / ShouldReplaceDefensiveWall), through the same
+    // building queue and grid as the base bot.
     AFortPlayerPawnAthena* Pawn = GetPawn();
     if (!Pawn || !Threat || BuildQueue.Descriptors.Num() > 0 || State != ECoreAthenaBotState::Landed || !Pawn->bCanBeDamaged || Pawn->bIsDBNO
         || Natives::ABuildingActor_InitializeBuildingActorIndex < 0 || Natives::ABuildingActor_PostInitializeSpawnedBuildingActorIndex < 0)
@@ -10203,7 +10246,22 @@ bool FCoreAthenaBotController::CustomBotsTurboBuild(float Now, AFortPawn* Threat
     {
         return false;
     }
-    if (!CustomBotsBuildAllowed(Manager, false))
+    ABuildingSMActor* const ExistingWall = CustomDefensiveWall.Get();
+    const bool bWallAlive = ExistingWall && !ExistingWall->bDestroyed && !ExistingWall->IsPendingKill();
+    if (bCustomDefensiveWallWanted && bWallAlive)
+    {
+        // The first-hit wall is still standing: no second wall until it breaks.
+        return true;
+    }
+    const bool bEdit = Config.bBoxEditEnabled && CustomWallEditAvailable(Manager);
+    AFortGameModeAthena* const GameMode = Manager ? Manager->GetGameMode() : nullptr;
+    const int32_t StormPhase = GameMode ? static_cast<int32_t>(GameMode->SafeZonePhase) : 0;
+    const bool bAllowed = bCustomDefensiveWallWanted
+        ? CustomBots::ShouldReplaceDefensiveWall(true, false, Now, NextCustomDefensiveRebuildAt, GetMaterialCount(), Config.bTurboBuildDefensive, bEdit,
+            StormPhase, Config.BuildFightStartPhase, Config.EarlyGameBuildChance, FMath::FRand())
+        : CustomBots::ShouldBuildDefensiveWall(GetMaterialCount(), Config.bTurboBuildDefensive, bEdit, StormPhase, Config.BuildFightStartPhase,
+            Config.EarlyGameBuildChance, FMath::FRand());
+    if (!bAllowed)
     {
         return false;
     }
@@ -10235,11 +10293,16 @@ bool FCoreAthenaBotController::CustomBotsTurboBuild(float Now, AFortPawn* Threat
     {
         Descriptors.Add({ { 0, 0, 0 }, ECoreOrientedConstructionBuildingType::RampForward });
     }
-    if (!StartBuildingQueue(Now, Shooter, Descriptors, 0.0f, Cooldown, 0.0f, Cooldown, 0.0f, bRamp ? L"a turbo-build wall and ramp" : L"a turbo-build wall"))
+    if (!StartBuildingQueue(Now, Shooter, Descriptors, 0.0f, Cooldown, 0.0f, Cooldown, 0.0f, bRamp ? L"a defensive wall and ramp" : L"a defensive wall"))
     {
         return false;
     }
     LastCustomTurboBuildAt = Now;
+    bCustomDefensiveWallWanted = true;
+    bCustomDefensiveWallBuilt = false;
+    bCustomDefensiveWallQueue = true;
+    CustomDefensiveThreat = Threat;
+    NextCustomDefensiveRebuildAt = Now + Cooldown;
     bool bQueuedRamp = false;
     for (const FCoreAthenaBotBuildDescriptor& Descriptor : BuildQueue.Descriptors)
     {
@@ -10256,12 +10319,86 @@ bool FCoreAthenaBotController::CustomBotsTurboBuild(float Now, AFortPawn* Threat
     static int32_t LoggedTurbo = 0;
     if (LoggedTurbo++ < 12)
     {
-        UE_LOG(LogAthenaBots, Log, TEXT("Battle Royale bots: %s turbo-builds %s towards %s %.0f m away (%d ramp floor(s) in this burst)"), *BotName,
+        UE_LOG(LogAthenaBots, Log, TEXT("Battle Royale bots: %s builds %s towards %s %.0f m away (%d ramp floor(s) in this burst)"), *BotName,
             bQueuedRamp ? L"a wall and a ramp" : L"a wall", *NameOf(reinterpret_cast<UObject*>(Threat)), Distance / 100.0f, CustomRampFloors);
     }
     return true;
 #else
     return false;
+#endif
+}
+
+void FCoreAthenaBotController::CustomBotsDefensiveWallTick(float Now)
+{
+#if WITH_SERVER_CODE
+    if (!CustomBots::IsEnabled() || !bCustomDefensiveWallWanted)
+    {
+        return;
+    }
+    if (ABuildingSMActor* const Existing = CustomDefensiveWall.Get())
+    {
+        if (!Existing->bDestroyed && !Existing->IsPendingKill())
+        {
+            return;
+        }
+        CustomDefensiveWall = nullptr;
+        bCustomDefensiveWallBuilt = false;
+    }
+    if (BuildQueue.Descriptors.Num() > 0 || bCustomDefensiveWallQueue)
+    {
+        return;
+    }
+    AFortPawn* const Threat = CustomDefensiveThreat.Get();
+    if (!Threat || Threat->bIsDying || Threat->IsDead() || Threat->IsPendingKill())
+    {
+        // The attacker is gone and the wall is down: the defensive wall is over.
+        bCustomDefensiveWallWanted = false;
+        bCustomDefensiveWallBuilt = false;
+        bCustomDefensiveWallQueue = false;
+        CustomDefensiveThreat = nullptr;
+        return;
+    }
+    CustomBotsTurboBuild(Now, Threat);
+#else
+    (void)Now;
+#endif
+}
+
+void FCoreAthenaBotController::CustomBotsMeleeJump(float Now)
+{
+#if WITH_SERVER_CODE
+    AFortPlayerPawnAthena* Pawn = GetPawn();
+    const CustomBots::FConfig& Config = CustomBots::GetConfig();
+    if (!CustomBots::IsEnabled() || !Pawn || !Config.bMeleeJump || State != ECoreAthenaBotState::Landed || Pawn->bIsDBNO || Pawn->bIsDying
+        || Pawn->bIsSkydiving || Pawn->bIsParachuteOpen || bCustomDriving || HealingItem || HarvestTarget.Get() || IsReviving() || IsDanceStunned())
+    {
+        return;
+    }
+    AFortPawn* const Target = CurrentTarget.Get();
+    if (!Target || Target->bIsDying || Target->IsDead() || Target->IsPendingKill())
+    {
+        return;
+    }
+    ACharacter* const Character = static_cast<ACharacter*>(reinterpret_cast<APawn*>(Pawn));
+    UCharacterMovementComponent* const Movement = Character ? Character->CharacterMovement : nullptr;
+    if (!Character || !Movement || Movement->MovementMode != MoveWalking)
+    {
+        return;
+    }
+    const float Distance = (LocationOf(Target) - LocationOf(Pawn)).Size();
+    if (!CustomBots::ShouldMeleeJump(Distance, bHasVisualLineOfSightOnTarget, Now, NextCustomMeleeJumpAt, Config.bMeleeJump))
+    {
+        return;
+    }
+    Character->Jump();
+    NextCustomMeleeJumpAt = Now + 1.1f;
+    static int32_t LoggedMeleeJump = 0;
+    if (LoggedMeleeJump++ < 20)
+    {
+        UE_LOG(LogAthenaBots, Log, TEXT("Battle Royale bots: %s jumps at %s in melee range (%.0f uu)"), *BotName, *NameOf(reinterpret_cast<UObject*>(Target)), Distance);
+    }
+#else
+    (void)Now;
 #endif
 }
 
@@ -11731,6 +11868,7 @@ void FCoreAthenaBotController::ClearBuildingQueue()
     BuildQueue = FCoreAthenaBotBuildingQueue();
     NextBuildPiece = 0;
     DelayBeforeNextBuildPiece = 0.0f;
+    bCustomDefensiveWallQueue = false;
 }
 
 bool FCoreAthenaBotController::TickBuildingQueue(float Now)
@@ -12072,6 +12210,18 @@ bool FCoreAthenaBotController::BuildPiece(const FCoreAthenaBotBuildDescriptor& D
     Materials[Kind] -= BuildingPieceCostOf(Kind);
     SyncSpectatorInventory();
     ++PiecesBuilt;
+    // CustomBots defensive wall: remember the wall placed for the first-hit queue, and report every bot build as a
+    // construction noise (1000 uu, as a player's piece in FortPlayerControllerBuilding.cpp).
+    if (bCustomDefensiveWallQueue && Descriptor.BuildingType == ECoreOrientedConstructionBuildingType::WallForward)
+    {
+        CustomDefensiveWall = Building;
+        bCustomDefensiveWallBuilt = true;
+        bCustomDefensiveWallQueue = false;
+    }
+    if (CustomBots::IsEnabled())
+    {
+        CustomBots::OnNoise(reinterpret_cast<const AFortPawn*>(Pawn), LocationOf(Building), 1000.0f);
+    }
     static int32_t Logged = 0;
     if (Logged++ < 24)
     {
@@ -13683,8 +13833,25 @@ bool FCoreAthenaBotController::Heal(float Now)
         }
         if (bClassified)
         {
-            const CustomBots::EHealItem Wanted = CustomBots::ChooseHealItem(Health, Shield, Bandages, Medkits, SmallShields, ShieldPotions, ChugJugs,
+            CustomBots::EHealItem Wanted = CustomBots::ChooseHealItem(Health, Shield, Bandages, Medkits, SmallShields, ShieldPotions, ChugJugs,
                 Config.HealBandageThreshold, Config.HealMedkitThreshold, Config.ShieldPotionThreshold);
+            // CustomBots: after every second kill, take a shield item once out of combat (a health item still comes first).
+            if (bCustomShieldAfterKill)
+            {
+                const bool bHasShieldItem = SmallShields > 0 || ShieldPotions > 0;
+                if (!CustomBots::ShouldShieldAfterKill(Kills, bHasShieldItem, Shield, MaxShield))
+                {
+                    bCustomShieldAfterKill = false;
+                }
+                else
+                {
+                    const CustomBots::EHealItem AfterKill = CustomBots::ChooseShieldAfterKill(Shield, SmallShields, ShieldPotions);
+                    if (AfterKill != CustomBots::EHealItem::None && Wanted != CustomBots::EHealItem::Medkit && Wanted != CustomBots::EHealItem::Bandage)
+                    {
+                        Wanted = AfterKill;
+                    }
+                }
+            }
             const int32_t WantedKind = static_cast<int32_t>(Wanted);
             if (WantedKind > 0 && WantedKind < 6 && Kinds[WantedKind])
             {
@@ -13710,6 +13877,14 @@ bool FCoreAthenaBotController::Heal(float Now)
     CancelReload();
     HealingItem = Best;
     HealUntil = Now + GetConsumableInfo(Best)->UseTime;
+    if (CustomBots::IsEnabled() && bCustomShieldAfterKill)
+    {
+        const int32_t HealKind = CustomHealKindOf(Best);
+        if (HealKind == 3 || HealKind == 4)
+        {
+            bCustomShieldAfterKill = false;
+        }
+    }
     // The item in the bot's hands while it uses it, as players see a player's.
     if (UFortWeaponItemDefinition* ItemWeapon = Cast<UFortWeaponItemDefinition>(Best))
     {

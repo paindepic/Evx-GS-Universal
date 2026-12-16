@@ -20,6 +20,10 @@ namespace CustomBots
     void OnBotDamaged(const AFortPawn* Victim, const AFortPawn* Attacker, float Damage);
     // A bot's shot (FCoreAthenaBotController::FireShot): heard by the enemy bots inside hearingRadius.
     void OnBotFired(const AFortPawn* Shooter);
+    // A pawn equipped or swapped a weapon (AFortPawn::OnWeaponEquippedDelegate, through a native on the class).
+    void OnPawnWeaponChanged(const AFortPawn* Pawn);
+    // A weapon's local ammo dropped (AFortWeapon::OnLocalAmmoChanged, through a native on the class): a shot.
+    void OnWeaponAmmoChanged(const AFortWeapon* Weapon);
     // Noise from an existing trigger (player building or repair): heard by the enemy bots inside NoiseRadius.
     void OnNoise(const AFortPawn* Source, const FVector& NoiseLocation, float NoiseRadius);
     void OnMatchEnded();

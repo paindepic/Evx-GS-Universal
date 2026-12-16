@@ -38,5 +38,11 @@ for section in ("bots", "brain", "difficulty", "navigation", "combat", "survival
         raise SystemExit(f"bots_config.example.json: missing section {section}")
 if config["combat"].get("boxEditEnabled") is not True:
     raise SystemExit("bots_config.example.json: boxEditEnabled must be true (enabled by default; false disables wall edit)")
+if config["combat"].get("shotReactionRadius") != 2500.0:
+    raise SystemExit("bots_config.example.json: shotReactionRadius must be 2500.0")
+if config["combat"].get("meleeJump") is not True:
+    raise SystemExit("bots_config.example.json: meleeJump must be true")
+if config["combat"].get("earlyGameBuildChance") != 0.0:
+    raise SystemExit("bots_config.example.json: earlyGameBuildChance must be 0.0 (no build at the start of the match)")
 print("bots_config.example.json OK")
 PY
