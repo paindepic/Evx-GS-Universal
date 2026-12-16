@@ -562,6 +562,9 @@ public:
 
     // A healing or shield item's values, or null for anything else (cached per item).
     static const FCoreAthenaBotConsumable* GetConsumableInfo(UFortItemDefinition* Definition);
+    // CustomBots: whether the item is a carried utility gadget (Rift-To-Go, Boogie Bomb, Grappler, Launch Pad, Shield
+    // Bubble) or a trap. The bots carry them, drop them on death and mirror them in their spectator inventory.
+    static bool IsCustomBotsCarriedItem(const UFortItemDefinition* Definition);
     // Loads what the bots use later (the emotes, their animations and the emote ability) up front, so no bot's first
     // use of one loads it in the middle of a match.
     static void PreloadAssets();
@@ -854,6 +857,9 @@ private:
     // CustomBots box edit (combat.boxEditEnabled, off by default): edits the bot's own solid wall between it and a known
     // enemy into a window, and puts it back to solid once the fight is over (resetEdits). Called from Tick.
     void CustomBotsWallEditTick(float Now, bool bHeadingForSafeZone);
+    // CustomBots utilities (survival.utilitiesEnabled): carries out ChooseUtility's pick (Rift-To-Go on a rotation,
+    // Boogie Bomb on a nearby player, Launch Pad on an escape, Grappler on a nearby enemy) and uses up the item.
+    bool CustomBotsUtilityTick(float Now, bool bHeadingForSafeZone);
     // Starts a build: the origin cell is the bot's, forward the grid axis nearest the way to Towards. Pieces the bot can't
     // afford or whose place isn't clear are left out; false when none is left.
     bool StartBuildingQueue(float Now, const FVector& Towards, const TArray<FCoreAthenaBotBuildDescriptor>& Descriptors, float InitialDelay, float SameDelay, float SameDeviation,
@@ -993,6 +999,9 @@ private:
     TMap<UFortItemDefinition*, int32_t> Ammo;
     // Healing and shield items carried, and the one in use.
     TMap<UFortItemDefinition*, int32_t> Consumables;
+    // CustomBots: carried utility gadgets and traps (beyond the heals and materials above).
+    TMap<UFortItemDefinition*, int32_t> Utilities;
+    TMap<UFortItemDefinition*, int32_t> Traps;
     UFortItemDefinition* HealingItem = nullptr;
     float HealUntil = 0.0f;
     float NextHealCheck = 0.0f;
@@ -1033,6 +1042,8 @@ private:
     };
     TArray<FCoreAthenaBotSpectatorItem> SpectatorItems;
     TMap<UFortItemDefinition*, FGuid> SpectatorConsumableGuids;
+    TMap<UFortItemDefinition*, FGuid> SpectatorUtilityGuids;
+    TMap<UFortItemDefinition*, FGuid> SpectatorTrapGuids;
     FGuid SpectatorMaterialGuids[3];
     FGuid SpectatorPickaxeGuid;
     // The bot's inventory, looked for once (none where the build has none).
@@ -1064,8 +1075,11 @@ private:
     // CustomBots box edit: the window wall the bot edited, the solid class to put back (resetEdits), and the timers.
     TWeakObjectPtr<AActor> CustomEditedWall;
     UClass* CustomEditedWallSolidClass = nullptr;
+    uint8_t CustomEditedWallTeam = 0;
     float CustomEditedWallAt = 0.0f;
     float NextCustomWallEditAt = 0.0f;
+    // CustomBots utilities: cooldown between two uses.
+    float NextCustomUtilityAt = 0.0f;
     // CustomBots Lot A/D: sprint-jump cadence, and Lot B close-range combo state (pump shot then SMG, crouch jiggle).
     float NextCustomSprintJumpTime = 0.0f;
     bool bCustomComboUsingSmg = false;

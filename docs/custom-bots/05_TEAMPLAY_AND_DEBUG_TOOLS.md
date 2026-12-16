@@ -85,7 +85,10 @@ Comportement :
     en main (`AFortAthenaAIBotController::SwapGrantedItems`) ;
   - 300 munitions de réserve par arme, 3 Medkits et 6 Bandages sont ajoutés
     à son `AFortInventory` (`CreateTemporaryItemInstanceBP` +
-    `AddWorldItem`), puis `UpdateSlotItems` replace les soins ;
+    `AddWorldItem`), ainsi que les gadgets utilitaires (Boogie-Woogie, Faille
+    à emporter, Grappin, Tremplin, Bulle protectrice) et un piège quand le
+    build les a (`TestBotCarriedItems`), puis `UpdateSlotItems` replace les
+    soins ;
   - 500 bois, 500 pierre et 500 métal sont ajoutés de la même façon via les
     définitions de ressources de `UFortGameData` ;
   - si le contrôleur du bot n'expose pas d'inventaire
@@ -105,11 +108,12 @@ Comportement :
 - Équipement via `GiveGrantedItem` : fusil d'assaut (`Assault_Auto`, repli
   `Assault`), pompe (`Shotgun_Standard`, repli `Shotgun`), 300 munitions de
   réserve par arme (`GetWeaponInfo().AmmoDefinition`), 3 Medkits et 6
-  Bandages. Matériaux : 500 bois, 500 pierre, 500 métal
+  Bandages, les gadgets utilitaires et un piège trouvés par
+  `TestBotCarriedItems`. Matériaux : 500 bois, 500 pierre, 500 métal
   (`SetMaterials(500, 500, 500)`).
-- Réponse : `testbot: Bot_N spawned in front of you (2 weapons, heals, 500
-  materials)` ; en cas d'échec, message explicite (plafond de spawn, pas de
-  place, etc.).
+- Réponse : `testbot: Bot_N spawned in front of you (2 weapons, heals, utility
+  items, 500 materials)` ; en cas d'échec, message explicite (plafond de
+  spawn, pas de place, etc.).
 - Le bot de test utilise le contrôleur Core existant pour se déplacer et
   combattre immédiatement.
 

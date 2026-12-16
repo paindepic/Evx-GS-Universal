@@ -6,7 +6,12 @@ Référence technique : `docs/custom-bots/01_BRAIN_AND_STATES.md` à
 
 ## 0. Statut d'intégration (mis à jour)
 
-- **Branché dans le contrôleur** : directive runtime (`SetCustomBotsDirective`),
+- **Branché dans le contrôleur (v1.1.0)** : directive runtime (`SetCustomBotsDirective`),
+  inventaire `Utilities`/`Traps` et exécuteurs `CustomBotsUtilityTick`
+  (`ChooseUtility` : Rift-To-Go, Boogie-Woogie, Tremplin, Grappin ; Bulle
+  protectrice et pose de pièges encore hors périmètre), édition des murs
+  propres/ennemis avec recherche de triangle (`boxEditEnemyWalls`,
+  `boxEditTriangle`, toujours sous `boxEditEnabled` opt-in),
   rotation tempête (snapshot : `ShouldRotateToStorm` + `safeZoneEdgeBuffer`),
   regroupement (`StayWithTeam`), focus Hunt, priorité de
   choix d'objectif, soins (`ChooseHealItem`), retraite critique
@@ -268,9 +273,9 @@ avancer en parallèle s'ils ne touchent pas les mêmes fichiers du contrôleur.
 
 ## 7. Definition of done
 
-- [ ] Compilation `Evx.sln` Release x64 propre (3 DLL Evx + copies, 0 erreur).
+- [ ] Compilation `Evx.sln` Release x64 propre (`Core.dll`, `CoreClient.dll`, `CoreRedirect.dll`, 0 erreur).
 - [ ] Boots headless 10.40 + Chapitre 2 + régressions ciblées : `Server ready`, `CustomBots: match init`, aucune nouvelle erreur.
-- [ ] Les lots A à D exécutent leurs décisions en jeu ; chaque test d'acceptation observé (lots A, B (hors édition mur ennemi/triangle), C (hors utilitaires/pièges, sans inventaire gadget ni `AFortDecoTool` ; véhicules Quadcrasher/Driftboard/Baller/Motorboat branchés en statique) et D (dont `testbot` Chapitre 2) branchés en statique ; édition fenêtre du mur du bot branchée mais désactivée par défaut (`boxEditEnabled`), utilitaires/pièges, édition ennemie, conduite et loadout Chapitre 2 non vérifiés restent à valider ; aucun boot effectué).
+- [ ] Les lots A à D exécutent leurs décisions en jeu ; chaque test d'acceptation observé (lots A à D branchés en statique, dont véhicules Quadcrasher/Driftboard/Baller/Motorboat, `testbot` Chapitre 2, utilitaires Rift/Boogie/Tremplin/Grappin et édition murs propres/ennemis/triangle ; Bulle protectrice et pose de pièges restent des limites ; édition des murs désactivée par défaut (`boxEditEnabled`) ; aucun boot effectué).
 - [ ] `testbot` conforme (loadout complet ou limite Ch2 documentée).
 - [ ] `bots_config.json` pilote nombre, difficulté, debug ; bornes respectées.
 - [ ] 99 bots : budget cerveau < 15 ms/frame, ≤ 4 spawns/tick.

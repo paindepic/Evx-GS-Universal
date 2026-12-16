@@ -1,5 +1,9 @@
 # Plan — Rebrand ultime Core / CoreV2 → Evx
 
+> Mise à jour v1.1.0 (16 décembre 2026) : la marque Evx et la solution `Evx.sln`
+> restent, mais les sorties `Evx*.dll` ont été supprimées ; seules
+> `Core.dll`, `CoreClient.dll` et `CoreRedirect.dll` sont produites et publiées.
+
 Objectif : passer de la marque « Core / Core V2 » à une marque unique Evx
 (nom long possible : EvolutionX), sans casse technique ni perte de crédit.
 

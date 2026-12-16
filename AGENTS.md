@@ -1,8 +1,8 @@
 # Evx (EvolutionX): instructions for coding agents
 
-Evx (formerly CoreV2) is a Fortnite gameserver (`Evx.dll`, with a compatibility copy `Core.dll`) that runs inside the
-game's own exe, plus a client DLL (`EvxClient.dll` / `CoreClient.dll` copy) and an HTTP redirect DLL
-(`EvxRedirect.dll` / `CoreRedirect.dll` copy). One DLL serves every supported build, from 1.1
+Evx (formerly CoreV2) is a Fortnite gameserver (`Core.dll`, built by the `Evx.sln` solution) that runs inside the
+game's own exe, plus a client DLL (`CoreClient.dll`) and an HTTP redirect DLL (`CoreRedirect.dll`). One DLL serves
+every supported build, from 1.1
 onwards. This file is for any coding agent working here (Freebuff, Codebuff, Claude Code or another). Read all of
 it before the first change. Open the linked `docs/agents/*.md` files when a task touches their topic.
 
@@ -117,9 +117,8 @@ These protect the owner's machine, builds and live setup. They apply to every ag
 - **Never** print, copy or commit pak AES keys.
 - Run any Python that reads downloaded or untrusted files with `python -I`.
 - Work in git worktrees under `D:\CoreWork`; build only there, never in the main checkout. The owner's launcher
-  loads the DLLs in the main checkout's `x64\Release` (`%USERPROFILE%\Documents\GitHub\CoreV2\x64\Release`, which
-  receives both `Evx*.dll` and the `Core*.dll` compatibility copies), so
-  **after every clean full build, copy `Evx.dll`, `EvxClient.dll`, `EvxRedirect.dll` and their `Core*.dll` copies there** (and their
+  loads the DLLs in the main checkout's `x64\Release` (`%USERPROFILE%\Documents\GitHub\CoreV2\x64\Release`), so
+  **after every clean full build, copy `Core.dll`, `CoreClient.dll` and `CoreRedirect.dll` there** (and their
   `.pdb` files when no `FortniteClient*` process is running), before you finish. Copy only after the build has all
   three outputs and 0 errors.
 - Rebase onto `origin/main` right before you push. Other agents push to this repo too.
@@ -184,9 +183,9 @@ adds its own folder and defines (`UE_SERVER=1;WITH_SERVER_CODE=1` for the server
 | `Engine/Plugins/Runtime/...` | GameplayAbilities, ReplicationGraph |
 | `FortniteGame/Source/FortniteGame/{Public,Private}/<Area>` | Fortnite's game classes: `Athena` (Battle Royale), `Athena/AI` (player bots), `Athena/Mutators`, `Building`, `Creative`, `Items`, `Missions`, `Player`, `Pawns`, `Abilities`, `AI`, `Quests`, `Minigame`, `Online` |
 | `FortniteGame/Plugins/...` | OnlineSubsystem, OnlineSubsystemMcp, McpProfileSys, SidecarSys, Vivox |
-| `Server/` | `Evx.dll` target (compatibility copy `Core.dll`): `Boot.cpp` (start-up, `InstallHooks`) |
-| `Client/` | `EvxClient.dll` target (compatibility copy `CoreClient.dll`). No changes without the owner's OK |
-| `Redirect/` | `EvxRedirect.dll` target (compatibility copy `CoreRedirect.dll`): HTTP redirect to Core-Backend, XMPP |
+| `Server/` | `Core.dll` target: `Boot.cpp` (start-up, `InstallHooks`) |
+| `Client/` | `CoreClient.dll` target. No changes without the owner's OK |
+| `Redirect/` | `CoreRedirect.dll` target: HTTP redirect to Core-Backend, XMPP |
 | `ThirdParty/` | MinHook (git submodule), Memcury |
 | `.github/workflows/build.yml` | CI: builds Release x64 for pull requests and pushes; a push to `main` also publishes a `build-N` release |
 | `tools/githooks/pre-commit` | the pre-commit guardrails (section 2) |

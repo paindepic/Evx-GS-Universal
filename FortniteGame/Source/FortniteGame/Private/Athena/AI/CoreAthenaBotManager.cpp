@@ -4382,7 +4382,9 @@ void FCoreAthenaBotManager::RefreshLoot(float Now)
         const bool bMaterial = !Weapon && FCoreAthenaBotController::MaterialKindOf(Definition) >= 0;
         const int32_t Stone = Ashton && !bWeapon && !bAmmo && !bConsumable && !bMaterial ? Ashton->FindStoneIndex(Cast<UFortWorldItemDefinition>(Definition)) : -1;
         const bool bObjective = Stone >= 0 && !Ashton->IsStoneCaptured(Stone);
-        if (bWeapon || bAmmo || bConsumable || bMaterial || bObjective)
+        // CustomBots: utility gadgets and traps on the floor (the bot decides in WantsPickup whether it wants them).
+        const bool bCarried = FCoreAthenaBotController::IsCustomBotsCarriedItem(Definition);
+        if (bWeapon || bAmmo || bConsumable || bMaterial || bObjective || bCarried)
         {
             Loot.Add({ TWeakObjectPtr<AFortPickup>(Pickup), LocationOf(Pickup), bWeapon, bConsumable, bObjective });
         }

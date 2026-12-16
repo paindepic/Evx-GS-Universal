@@ -151,24 +151,26 @@ rapproche de la dernière position vue, puis prend la boîte une fois à portée
 `BoxEditPoint` remplace le point de visée standard pendant la prise. Sans
 CustomBots, la règle de base est inchangée.
 
-Édition du mur du bot (`combat.boxEditEnabled`, **désactivée par défaut**) :
+Édition des murs (`combat.boxEditEnabled`, **désactivée par défaut**) :
 quand le cerveau est en `Hunt` avec un focus ennemi à moins de
-`boxEditMaxDistance` et que le mur plein du bot (même équipe, classe
-`PBWA_*_Solid_C`) bloque la ligne de vue, `CustomBotsWallEditTick` le remplace
-par le même matériau en fenêtre (`WindowC`, ou `WindowSide` si le build n'a
-pas `WindowC`) via `ABuildingSMActor::ReplaceBuildingActor` (type 1, niveau et
-miroir conservés), comme `ServerEditBuildingActor`. La classe fenêtre est
-cherchée dans `AFortGameStateZone::AllPlayerBuildableClasses` (la liste que
-vérifie `CanBePlacedByPlayer`) ; si elle manque, le slot natif manque ou
-l'appel rend nul, l'édition est laissée de côté et journalisée. Le bot n'a pas
-`AFortPlayerController` : le dernier argument (`Placer`) est **nul**, ce qui
-n'a pas pu être testé en boot ici — d'où le défaut `false` ; à activer dans
-`bots_config.json` après un boot de contrôle. Si `resetEdits` est vrai, le mur
-est remis plein dès que le cerveau ne `Hunt` plus (fenêtre -> `Solid`, même
-appel) ; `UAthenaNavSystem::AddDirtyArea` est appelé sur la pièce remplacée.
-L'édition du mur **ennemi** (impossible sans `AFortPlayerController` éditeur)
-et le triangle restent hors périmètre : la boîte ennemie est cassée par les
-tirs de base.
+`boxEditMaxDistance` et qu'un mur plein (classe `PBWA_*_Solid_C`, son propre
+mur ou celui de l'ennemi avec `combat.boxEditEnemyWalls`) bloque la ligne de
+vue, `CustomBotsWallEditTick` le remplace via
+`ABuildingSMActor::ReplaceBuildingActor` (type 1, niveau et miroir
+conservés), comme `ServerEditBuildingActor`. La classe d'édition est cherchée
+dans `AFortGameStateZone::AllPlayerBuildableClasses` (la liste que vérifie
+`CanBePlacedByPlayer`) : d'abord une classe **triangle** (`TriangleC` ou
+`Triangle` du même matériau/niveau, si `combat.boxEditTriangle` est vrai et
+qu'elle existe), sinon `WindowC`, sinon `WindowSide`. L'équipe et la classe
+solide d'origine sont mémorisées (`CustomEditedWallTeam`) : le mur ennemi
+reste à l'équipe ennemie après l'édition. Si la classe manque, le slot natif
+manque ou l'appel rend nul, l'édition est laissée de côté et journalisée. Le
+bot n'a pas `AFortPlayerController` : le dernier argument (`Placer`) est
+**nul**, ce qui n'a pas pu être testé en boot ici — d'où le défaut `false` ;
+à activer dans `bots_config.json` après un boot de contrôle. Si `resetEdits`
+est vrai, la pièce est remise dans sa classe solide et son équipe d'origine
+dès que le cerveau ne `Hunt` plus (même appel) ;
+`UAthenaNavSystem::AddDirtyArea` est appelé sur la pièce remplacée.
 
 ## 7. Combo pompe → PM au corps-à-corps (< 15 m)
 
@@ -214,8 +216,10 @@ infinie ni de bot perché hors de portée.
 | `combat.boxTakeEnabled` | true | active la prise de boîte |
 | `combat.resetEdits` | true | reset des éditions (mur du bot remis plein) |
 | `combat.boxTakeMaxDistance` | 600.0 | distance max de prise de boîte (uu) |
-| `combat.boxEditEnabled` | false | active l'édition du mur du bot en fenêtre (opt-in, à tester en boot) |
+| `combat.boxEditEnabled` | false | active l'édition des murs (opt-in, à tester en boot) |
 | `combat.boxEditMaxDistance` | 4000.0 | distance max de l'ennemi pour éditer le mur (uu) |
+| `combat.boxEditEnemyWalls` | true | édite aussi le mur plein de l'équipe ennemie (équipe conservée) |
+| `combat.boxEditTriangle` | true | essaie une classe triangle avant la fenêtre |
 
 ## 10. Vérification
 

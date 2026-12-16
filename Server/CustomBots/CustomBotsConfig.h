@@ -71,6 +71,10 @@ namespace CustomBots
         // build here), off until a boot run turns it on and confirms it.
         bool bBoxEditEnabled = false;
         float BoxEditMaxDistance = 4000.0f;
+        // Enemy walls too (needs boxEditEnabled): the wall between the bot and the enemy is edited, its team kept.
+        bool bBoxEditEnemyWalls = true;
+        // Edits a triangle when the build has a triangle class, else falls back to the window edit.
+        bool bBoxEditTriangle = true;
 
         // --- Survival, vehicles and items (04_SURVIVAL_VEHICLES_AND_ITEMS.md) ---
         float HealBandageThreshold = 50.0f;
@@ -83,6 +87,11 @@ namespace CustomBots
         bool bEndgameTarp = true;
         int32_t EndgameTarpMinPhase = 2;
         float SafeZoneEdgeBuffer = 500.0f;
+        // Utility items (Rift-To-Go, Boogie Bomb, Grappler, Launch Pad) and traps carried by the bots.
+        bool bUtilitiesEnabled = true;
+        float UtilityCooldown = 4.0f;
+        float UtilityEnemyRadius = 2500.0f;
+        float BoogieBombRadius = 900.0f;
 
         // --- Squad, emotes and debug (05_TEAMPLAY_AND_DEBUG_TOOLS.md) ---
         float ReviveSearchRadius = 5000.0f;

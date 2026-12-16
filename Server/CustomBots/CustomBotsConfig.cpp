@@ -480,6 +480,8 @@ namespace
             Config.BoxTakeMaxDistance = FMath::Max(ReadFloat(Combat, L"boxTakeMaxDistance", Config.BoxTakeMaxDistance), 0.0f);
             Config.bBoxEditEnabled = ReadBool(Combat, L"boxEditEnabled", Config.bBoxEditEnabled);
             Config.BoxEditMaxDistance = FMath::Max(ReadFloat(Combat, L"boxEditMaxDistance", Config.BoxEditMaxDistance), 0.0f);
+            Config.bBoxEditEnemyWalls = ReadBool(Combat, L"boxEditEnemyWalls", Config.bBoxEditEnemyWalls);
+            Config.bBoxEditTriangle = ReadBool(Combat, L"boxEditTriangle", Config.bBoxEditTriangle);
         }
         if (const FJsonValue* const Survival = Section(Root, L"survival"))
         {
@@ -491,6 +493,10 @@ namespace
             Config.bEndgameTarp = ReadBool(Survival, L"endgameTarp", Config.bEndgameTarp);
             Config.EndgameTarpMinPhase = FMath::Max(ReadInt(Survival, L"endgameTarpMinPhase", Config.EndgameTarpMinPhase), 0);
             Config.SafeZoneEdgeBuffer = FMath::Max(ReadFloat(Survival, L"safeZoneEdgeBuffer", Config.SafeZoneEdgeBuffer), 0.0f);
+            Config.bUtilitiesEnabled = ReadBool(Survival, L"utilitiesEnabled", Config.bUtilitiesEnabled);
+            Config.UtilityCooldown = FMath::Max(ReadFloat(Survival, L"utilityCooldown", Config.UtilityCooldown), 0.1f);
+            Config.UtilityEnemyRadius = FMath::Max(ReadFloat(Survival, L"utilityEnemyRadius", Config.UtilityEnemyRadius), 100.0f);
+            Config.BoogieBombRadius = FMath::Max(ReadFloat(Survival, L"boogieBombRadius", Config.BoogieBombRadius), 100.0f);
         }
         if (const FJsonValue* const Team = Section(Root, L"team"))
         {

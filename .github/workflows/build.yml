@@ -27,7 +27,7 @@ jobs:
 
       - uses: microsoft/setup-msbuild@v2
 
-      # cl.exe adds the CL environment variable to every compile: Evx.dll logs the release's build number and commit as
+      # cl.exe adds the CL environment variable to every compile: Core.dll logs the release's build number and commit as
       # it starts (Server/Boot.cpp), so a reporter's Server_log names the build it came from.
       - name: Build
         shell: pwsh
@@ -44,9 +44,8 @@ jobs:
         # same token publishes the runs before and after it (build-777, build-780), so the publish is retried; a release
         # an attempt half-made gets its files uploaded instead of being created again.
         run: |
-          # Evx*.dll are the release binaries; Core*.dll are the compatibility copies made by each project's
-          # PostBuildEvent so existing launchers keep working during the transition.
-          FILES="x64/Release/Evx.dll x64/Release/EvxClient.dll x64/Release/EvxRedirect.dll x64/Release/Core.dll x64/Release/CoreClient.dll x64/Release/CoreRedirect.dll"
+          # Core*.dll are the only binaries: the Evx*.dll outputs were removed, launchers keep their usual names.
+          FILES="x64/Release/Core.dll x64/Release/CoreClient.dll x64/Release/CoreRedirect.dll"
           if [[ "${GITHUB_REF_TYPE}" == "tag" ]]; then
             TAG="${GITHUB_REF_NAME}"
             TITLE="Evx ${TAG}"

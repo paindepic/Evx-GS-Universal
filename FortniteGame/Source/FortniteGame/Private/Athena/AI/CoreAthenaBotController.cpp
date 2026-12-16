@@ -1809,6 +1809,58 @@ static int32_t FindHeldCount(const TMap<UFortItemDefinition*, int32_t>& Counts, 
     return Count ? *Count : 0;
 }
 
+// CustomBots: what kind of carried utility or trap an item definition is, by its item type (traps) or asset name
+// (utility gadgets: Boogie Bomb, Rift-To-Go, Grappler, Launch Pad, Shield Bubble). Plain enum so the header's shared
+// helpers stay independent of Server/CustomBots.
+enum class ECustomBotsCarriedKind : uint8_t
+{
+    None = 0,
+    Trap,
+    RiftToGo,
+    ShieldBubble,
+    Grappler,
+    LaunchPad,
+    BoogieBomb,
+};
+
+static ECustomBotsCarriedKind CustomBotsCarriedKindOf(const UFortItemDefinition* Definition)
+{
+    if (!Definition)
+    {
+        return ECustomBotsCarriedKind::None;
+    }
+    const EFortItemType TrapType = EFortItemType::GetTrap();
+    const EFortItemType ItemType = static_cast<EFortItemType>(Definition->ItemType);
+    if (TrapType != Reflection::InvalidEnumValue && ItemType == TrapType)
+    {
+        return ECustomBotsCarriedKind::Trap;
+    }
+    const FString Name = Definition->GetName();
+    const FString Compact = Name.Replace(L"_", L"");
+    const auto Has = [&Compact](const wchar_t* Token) { return Compact.Contains(Token, ESearchCase::IgnoreCase); };
+    if (Has(L"boogie"))
+    {
+        return ECustomBotsCarriedKind::BoogieBomb;
+    }
+    if (Has(L"shield") && Has(L"bubble"))
+    {
+        return ECustomBotsCarriedKind::ShieldBubble;
+    }
+    if (Has(L"rift") && !Has(L"edge") && !Has(L"shard"))
+    {
+        return ECustomBotsCarriedKind::RiftToGo;
+    }
+    if (Has(L"grappler"))
+    {
+        return ECustomBotsCarriedKind::Grappler;
+    }
+    if (Has(L"launch") && Has(L"pad"))
+    {
+        return ECustomBotsCarriedKind::LaunchPad;
+    }
+    return ECustomBotsCarriedKind::None;
+}
+
 static void ReadWeaponStats(FCoreAthenaBotWeapon& Weapon)
 {
     float Value = 0.0f;
@@ -3183,7 +3235,7 @@ void FCoreAthenaBotController::SyncSpectatorInventory()
     // material's guid stays once made; the brain keys the healing items by definition, which is what their guids are
     // kept for here.
     TArray<FCoreAthenaBotSpectatorItem> Wanted;
-    Wanted.Reserve(WeaponList.Num() + Consumables.Num() + 4);
+    Wanted.Reserve(WeaponList.Num() + Consumables.Num() + Utilities.Num() + Traps.Num() + 4);
     if (UFortWeaponItemDefinition* const Pickaxe = GetPickaxeWeapon())
     {
         Wanted.Add({ static_cast<UFortItemDefinition*>(Pickaxe), PickaxeItemGuid(), 1, 0 });
@@ -3208,6 +3260,23 @@ void FCoreAthenaBotController::SyncSpectatorInventory()
             *Guid = FGuid::NewGuid();
         }
         Wanted.Add({ Consumable.Key, *Guid, Consumable.Value, 0 });
+    }
+    for (TMap<UFortItemDefinition*, int32_t>* Bag : { &Utilities, &Traps })
+    {
+        TMap<UFortItemDefinition*, FGuid>& Guids = Bag == &Utilities ? SpectatorUtilityGuids : SpectatorTrapGuids;
+        for (const TPair<UFortItemDefinition*, int32_t>& Carried : *Bag)
+        {
+            if (!Carried.Key || Carried.Value <= 0)
+            {
+                continue;
+            }
+            FGuid* const Guid = &Guids.FindOrAdd(Carried.Key);
+            if (!Guid->IsValid())
+            {
+                *Guid = FGuid::NewGuid();
+            }
+            Wanted.Add({ Carried.Key, *Guid, Carried.Value, 0 });
+        }
     }
     UFortGameData* const GameData = UFortAssetManager::Get().GetGameData();
     UFortItemDefinition* const ResourceItems[3] = { GameData ? static_cast<UFortItemDefinition*>(GameData->GetWoodItemDefinition()) : nullptr,
@@ -3332,6 +3401,8 @@ void FCoreAthenaBotController::ClearSpectatorInventory()
     }
     SpectatorItems.Empty();
     SpectatorConsumableGuids.Empty();
+    SpectatorUtilityGuids.Empty();
+    SpectatorTrapGuids.Empty();
     for (int32_t Kind = 0; Kind < 3; ++Kind)
     {
         SpectatorMaterialGuids[Kind] = FGuid();
@@ -3345,6 +3416,9 @@ void FCoreAthenaBotController::ClearInventory()
     WeaponList.Empty();
     Ammo.Empty();
     Consumables.Empty();
+    Utilities.Empty();
+    Traps.Empty();
+    NextCustomUtilityAt = 0.0f;
     Materials[0] = Materials[1] = Materials[2] = 0;
     HarvestTarget = nullptr;
     HealingItem = nullptr;
@@ -3738,6 +3812,8 @@ void FCoreAthenaBotController::Tick(float Now, float DeltaSeconds)
         CustomBotsResetVehicle();
         CustomEditedWall = nullptr;
         CustomEditedWallSolidClass = nullptr;
+        CustomEditedWallTeam = 0;
+        NextCustomUtilityAt = 0.0f;
         NextCustomRetreatBoxAt = 0.0f;
     }
     TakeTeamScore();
@@ -4003,6 +4079,13 @@ void FCoreAthenaBotController::Tick(float Now, float DeltaSeconds)
         StopFiring();
         SetTargeting(false);
         Intent = L"build";
+    }
+    // CustomBots utilities (survival.utilitiesEnabled): Rift-To-Go, Boogie Bomb, Grappler or Launch Pad by situation.
+    else if (CustomBots::IsEnabled() && CustomBotsUtilityTick(Now, bHeadingForSafeZone))
+    {
+        StopFiring();
+        SetTargeting(false);
+        Intent = L"utility";
     }
     // CustomBots Lot C: low health under threat: box up or break line of sight, then heal once safe.
     else if (!HealingItem && CustomBots::IsEnabled() && CustomBotsCriticalRetreat(Now))
@@ -4961,8 +5044,20 @@ const FCoreAthenaBotConsumable* FCoreAthenaBotController::GetConsumableInfo(UFor
     return Cache.Add(Definition, MoveTemp(Info)).Get();
 }
 
+bool FCoreAthenaBotController::IsCustomBotsCarriedItem(const UFortItemDefinition* Definition)
+{
+    return CustomBotsCarriedKindOf(Definition) != ECustomBotsCarriedKind::None;
+}
+
 bool FCoreAthenaBotController::WantsPickup(UFortItemDefinition* Definition, bool bWeapon, bool bConsumable)
 {
+    if (const ECustomBotsCarriedKind Carried = CustomBotsCarriedKindOf(Definition); Carried != ECustomBotsCarriedKind::None)
+    {
+        TMap<UFortItemDefinition*, int32_t>& Bag = Carried == ECustomBotsCarriedKind::Trap ? Traps : Utilities;
+        const int32_t* Held = Bag.Find(Definition);
+        const int32_t MaxStack = FMath::Max(Definition->GetMaxStackSize(), 1);
+        return Held ? *Held < MaxStack : Bag.Num() < 3;
+    }
     if (bWeapon)
     {
         return WeaponSlotFor(Cast<UFortWeaponItemDefinition>(Definition)) != -2;
@@ -7134,7 +7229,28 @@ bool FCoreAthenaBotController::GiveItem(UFortItemDefinition* Definition, int32_t
     {
         return false;
     }
-    if (const FCoreAthenaBotConsumable* Consumable = GetConsumableInfo(Definition))
+    if (const ECustomBotsCarriedKind Carried = CustomBotsCarriedKindOf(Definition); Carried != ECustomBotsCarriedKind::None)
+    {
+        TMap<UFortItemDefinition*, int32_t>& Bag = Carried == ECustomBotsCarriedKind::Trap ? Traps : Utilities;
+        const int32_t Before = FindHeldCount(Bag, Definition);
+        const int32_t MaxStack = FMath::Max(Definition->GetMaxStackSize(), 1);
+        const int32_t Taken = FMath::Min(Count, FMath::Max(MaxStack - Before, 0));
+        if (Taken > 0)
+        {
+            HeldCount(Bag, Definition) += Taken;
+        }
+        if (Taken < Count)
+        {
+            DropItem(Definition, Count - Taken, 0);
+        }
+        if (Taken <= 0)
+        {
+            return false;
+        }
+        UE_LOG(LogAthenaBots, Log, TEXT("Battle Royale bots: %s picks up %d %s (%d held, %s)"), *BotName, Taken, *NameOf(Definition), Before + Taken,
+            Carried == ECustomBotsCarriedKind::Trap ? L"trap" : L"utility");
+    }
+    else if (const FCoreAthenaBotConsumable* Consumable = GetConsumableInfo(Definition))
     {
         // A new kind with both kinds taken: the one that restores nothing now is dropped for it, as a player swaps it.
         if (UFortItemDefinition* Swapped = ConsumableToSwapFor(Definition))
@@ -7253,7 +7369,7 @@ bool FCoreAthenaBotController::RemoveGrantedItem(UFortItemDefinition* Definition
     }
     const FGuid EquippedGuid = !bPickaxeEquipped && WeaponList.IsValidIndex(EquippedIndex) ? WeaponList[EquippedIndex].ItemGuid : FGuid();
     const int32_t RemovedWeapons = WeaponList.RemoveAll([Definition](const FCoreAthenaBotWeapon& Weapon) { return Weapon.WeaponDefinition == Definition; });
-    int32_t Removed = RemovedWeapons + Ammo.Remove(Definition) + Consumables.Remove(Definition);
+    int32_t Removed = RemovedWeapons + Ammo.Remove(Definition) + Consumables.Remove(Definition) + Utilities.Remove(Definition) + Traps.Remove(Definition);
     if (const int32_t Kind = MaterialKindOf(Definition); Kind >= 0 && Materials[Kind] > 0)
     {
         Materials[Kind] = 0;
@@ -9345,52 +9461,55 @@ static UClass* PlayerBuildingClass(int32_t Piece, int32_t MaterialKind)
     return Classes[Piece][MaterialKind];
 }
 
-// CustomBots box edit: the edited window class of a bot's solid wall, from the game state's AllPlayerBuildableClasses
-// (what AFortPlayerController::ServerEditBuildingActor's CanBePlacedByPlayer check reads): the material's WindowC, or
-// WindowSide where the build has no WindowC. Null where the build has neither (the edit is left out).
-static UClass* CustomWindowClassForWall(const TArray<UClass*>& BuildableClasses, int32_t MaterialKind)
+// CustomBots box edit: the edited class of a solid wall, from the game state's AllPlayerBuildableClasses (what
+// AFortPlayerController::ServerEditBuildingActor's CanBePlacedByPlayer check reads): the wall's own level and material
+// for TriangleC / Triangle (boxEditTriangle, when the build has one), else WindowC, else WindowSide. Null where the
+// build has none (the edit is left out).
+static UClass* CustomEditClassForWall(const TArray<UClass*>& BuildableClasses, UClass* WallClass, int32_t MaterialKind, bool bTriangle)
 {
-    static UClass* Classes[3] = {};
-    static bool bLogged[3] = {};
-    if (MaterialKind < 0 || MaterialKind > 2 || BuildableClasses.Num() == 0)
+    if ((!WallClass && (MaterialKind < 0 || MaterialKind > 2)) || BuildableClasses.Num() == 0)
     {
         return nullptr;
     }
-    if (!Classes[MaterialKind])
+    FString SolidName = WallClass ? WallClass->GetName() : FString();
+    if (!SolidName.Contains(L"Solid"))
     {
-        UClass* const SolidClass = PlayerBuildingClass(0, MaterialKind);
-        const FString SolidName = SolidClass ? SolidClass->GetName() : FString();
-        const FString WindowName = SolidName.Replace(L"Solid", L"WindowC");
-        const FString SideName = SolidName.Replace(L"Solid", L"WindowSide");
-        UClass* Side = nullptr;
-        for (UClass* Class : BuildableClasses)
+        UClass* const LevelOne = MaterialKind >= 0 && MaterialKind <= 2 ? PlayerBuildingClass(0, MaterialKind) : nullptr;
+        SolidName = LevelOne ? LevelOne->GetName() : FString();
+    }
+    if (SolidName.IsEmpty())
+    {
+        return nullptr;
+    }
+    const FString WindowName = SolidName.Replace(L"Solid", L"WindowC");
+    const FString SideName = SolidName.Replace(L"Solid", L"WindowSide");
+    const FString TriangleName = SolidName.Replace(L"Solid", L"TriangleC");
+    const FString TrianglePlainName = SolidName.Replace(L"Solid", L"Triangle");
+    UClass* Window = nullptr;
+    UClass* Side = nullptr;
+    UClass* Triangle = nullptr;
+    for (UClass* Class : BuildableClasses)
+    {
+        if (!Class || !Class->IsChildOf(ABuildingSMActor::StaticClass()))
         {
-            if (!Class || !Class->IsChildOf(ABuildingSMActor::StaticClass()))
-            {
-                continue;
-            }
-            const FString Name = Class->GetName();
-            if (!SolidName.IsEmpty() && Name.Equals(WindowName, ESearchCase::CaseSensitive))
-            {
-                Classes[MaterialKind] = KeepLoaded(Class);
-                break;
-            }
-            if (!SolidName.IsEmpty() && Name.Equals(SideName, ESearchCase::CaseSensitive))
-            {
-                Side = Class;
-            }
+            continue;
         }
-        if (!Classes[MaterialKind] && Side)
+        const FString Name = Class->GetName();
+        if (Name.Equals(WindowName, ESearchCase::CaseSensitive))
         {
-            Classes[MaterialKind] = KeepLoaded(Side);
+            Window = Class;
         }
-        if (!Classes[MaterialKind] && !bLogged[MaterialKind])
+        else if (Name.Equals(SideName, ESearchCase::CaseSensitive))
         {
-            bLogged[MaterialKind] = true;
-            UE_LOG(LogAthenaBots, Warning, TEXT("Battle Royale bots: no edited window class for %s (the box edit is left out)"), *SolidName);
+            Side = Class;
+        }
+        else if (Name.Equals(TriangleName, ESearchCase::CaseSensitive) || Name.Equals(TrianglePlainName, ESearchCase::CaseSensitive))
+        {
+            Triangle = Class;
         }
     }
-    return Classes[MaterialKind];
+    UClass* const Chosen = bTriangle && Triangle ? Triangle : Window ? Window : Side ? Side : nullptr;
+    return Chosen ? KeepLoaded(Chosen) : nullptr;
 }
 
 static UBuildingStructuralSupportSystem* StructuralSupportSystemOf(UWorld* World)
@@ -10168,6 +10287,7 @@ void FCoreAthenaBotController::CustomBotsWallEditTick(float Now, bool bHeadingFo
     {
         CustomEditedWall = nullptr;
         CustomEditedWallSolidClass = nullptr;
+        CustomEditedWallTeam = 0;
         return;
     }
     ABuildingSMActor* Edited = CustomEditedWall.Get() ? Cast<ABuildingSMActor>(CustomEditedWall.Get()) : nullptr;
@@ -10175,9 +10295,10 @@ void FCoreAthenaBotController::CustomBotsWallEditTick(float Now, bool bHeadingFo
     {
         CustomEditedWall = nullptr;
         CustomEditedWallSolidClass = nullptr;
+        CustomEditedWallTeam = 0;
         Edited = nullptr;
     }
-    // The fight is over (the brain no longer hunts a known enemy): the window goes back to a solid wall (resetEdits).
+    // The fight is over (the brain no longer hunts a known enemy): the edited piece goes back to its solid wall (resetEdits).
     const bool bFightOver = CustomBrainState != static_cast<uint8_t>(CustomBots::EBrainState::Hunt) || !bCustomHasFocus;
     if (Edited && Config.bResetEdits && bFightOver && Now - CustomEditedWallAt > 1.5f && CustomEditedWallSolidClass && Natives::ABuildingSMActor_ReplaceBuildingActorIndex >= 0)
     {
@@ -10189,16 +10310,17 @@ void FCoreAthenaBotController::CustomBotsWallEditTick(float Now, bool bHeadingFo
             {
                 Restored->bPlayerPlaced = true;
             }
-            Restored->SetTeam(PlayerState->TeamIndex);
+            Restored->SetTeam(CustomEditedWallTeam);
             UAthenaNavSystem::AddDirtyArea(Restored);
             static int32_t LoggedRestores = 0;
             if (LoggedRestores++ < 12)
             {
-                UE_LOG(LogAthenaBots, Log, TEXT("Battle Royale bots: %s puts %s back to a solid wall (resetEdits)"), *BotName, *NameOf(reinterpret_cast<UObject*>(Restored)));
+                UE_LOG(LogAthenaBots, Log, TEXT("Battle Royale bots: %s puts %s back to its solid wall (resetEdits)"), *BotName, *NameOf(reinterpret_cast<UObject*>(Restored)));
             }
         }
         CustomEditedWall = nullptr;
         CustomEditedWallSolidClass = nullptr;
+        CustomEditedWallTeam = 0;
         NextCustomWallEditAt = Now + 2.0f;
         return;
     }
@@ -10215,7 +10337,8 @@ void FCoreAthenaBotController::CustomBotsWallEditTick(float Now, bool bHeadingFo
     {
         return;
     }
-    // The bot's own solid wall between it and the enemy (aimed at the chest, as IsTargetBoxedIn does).
+    // The solid wall between the bot and the enemy (the bot's own, or the enemy's with boxEditEnemyWalls), aimed at the
+    // chest as IsTargetBoxedIn does.
     const FVector Eye(Location.X, Location.Y, Location.Z + 60.0f);
     const FVector Aim(CustomFocusLocation.X, CustomFocusLocation.Y, CustomFocusLocation.Z + 40.0f);
     FVector Hit;
@@ -10226,18 +10349,30 @@ void FCoreAthenaBotController::CustomBotsWallEditTick(float Now, bool bHeadingFo
         return;
     }
     ABuildingSMActor* Wall = HitActor ? Cast<ABuildingSMActor>(HitActor) : nullptr;
-    if (!Wall || Wall->bDestroyed || Wall->IsPendingKill() || static_cast<uint8_t>(Wall->Team) != static_cast<uint8_t>(PlayerState->TeamIndex))
+    if (!Wall || Wall->bDestroyed || Wall->IsPendingKill() || !Wall->GetClass() || !Wall->GetClass()->GetName().Contains(L"Solid"))
     {
         return;
     }
-    int32_t MaterialKind = -1;
-    for (int32_t Kind = 0; Kind < 3; ++Kind)
+    const uint8_t BotTeam = static_cast<uint8_t>(PlayerState->TeamIndex);
+    const uint8_t WallTeam = static_cast<uint8_t>(Wall->Team);
+    const bool bEnemyWall = WallTeam != BotTeam;
+    if (bEnemyWall && !Config.bBoxEditEnemyWalls)
     {
-        UClass* const SolidClass = PlayerBuildingClass(0, Kind);
-        if (SolidClass && reinterpret_cast<UObject*>(Wall)->IsA(SolidClass))
+        return;
+    }
+    UClass* const WallClass = KeepLoaded(Wall->GetClass());
+    const FString WallName = WallClass->GetName();
+    int32_t MaterialKind = WallName.Contains(L"PBWA_W") ? 0 : WallName.Contains(L"PBWA_S") ? 1 : WallName.Contains(L"PBWA_M") ? 2 : -1;
+    if (MaterialKind < 0)
+    {
+        for (int32_t Kind = 0; Kind < 3; ++Kind)
         {
-            MaterialKind = Kind;
-            break;
+            UClass* const SolidClass = PlayerBuildingClass(0, Kind);
+            if (SolidClass && reinterpret_cast<UObject*>(Wall)->IsA(SolidClass))
+            {
+                MaterialKind = Kind;
+                break;
+            }
         }
     }
     if (MaterialKind < 0)
@@ -10250,9 +10385,14 @@ void FCoreAthenaBotController::CustomBotsWallEditTick(float Now, bool bHeadingFo
     {
         return;
     }
-    UClass* const WindowClass = CustomWindowClassForWall(GameState->AllPlayerBuildableClasses, MaterialKind);
-    if (!WindowClass)
+    UClass* const EditClass = CustomEditClassForWall(GameState->AllPlayerBuildableClasses, WallClass, MaterialKind, Config.bBoxEditTriangle);
+    if (!EditClass)
     {
+        static int32_t LoggedMissing = 0;
+        if (LoggedMissing++ < 6)
+        {
+            UE_LOG(LogAthenaBots, Warning, TEXT("Battle Royale bots: no edited class for %s in AllPlayerBuildableClasses (the box edit is left out)"), *WallName);
+        }
         NextCustomWallEditAt = Now + 5.0f;
         return;
     }
@@ -10260,32 +10400,200 @@ void FCoreAthenaBotController::CustomBotsWallEditTick(float Now, bool bHeadingFo
     // one's place, level, mirroring and team. The bot has no AFortPlayerController, so the placer is null (the game
     // initializes the new piece with the old one's OwnerPersistentID, -1 in Battle Royale).
     NextCustomWallEditAt = Now + 1.5f;
-    ABuildingSMActor* Window = CallVirtual<ABuildingSMActor*>(Wall, Natives::ABuildingSMActor_ReplaceBuildingActorIndex, static_cast<uint8_t>(1), WindowClass,
+    ABuildingSMActor* EditedPiece = CallVirtual<ABuildingSMActor*>(Wall, Natives::ABuildingSMActor_ReplaceBuildingActorIndex, static_cast<uint8_t>(1), EditClass,
         Wall->CurrentBuildingLevel, 0, static_cast<bool>(Wall->bMirrored), static_cast<AFortPlayerController*>(nullptr));
-    if (!Window)
+    if (!EditedPiece)
     {
         static int32_t LoggedFailed = 0;
         if (LoggedFailed++ < 6)
         {
-            UE_LOG(LogAthenaBots, Warning, TEXT("Battle Royale bots: %s could not edit its %s into a window (ReplaceBuildingActor returned none)"), *BotName, *NameOf(reinterpret_cast<UObject*>(Wall)));
+            UE_LOG(LogAthenaBots, Warning, TEXT("Battle Royale bots: %s could not edit %s into %s (ReplaceBuildingActor returned none)"), *BotName, *NameOf(reinterpret_cast<UObject*>(Wall)),
+                *EditClass->GetName());
         }
         return;
     }
     if (ABuildingActor::HasPlayerPlaced())
     {
-        Window->bPlayerPlaced = true;
+        EditedPiece->bPlayerPlaced = true;
     }
-    Window->SetTeam(PlayerState->TeamIndex);
-    UAthenaNavSystem::AddDirtyArea(Window);
-    CustomEditedWall = Window;
-    CustomEditedWallSolidClass = PlayerBuildingClass(0, MaterialKind);
+    EditedPiece->SetTeam(WallTeam);
+    UAthenaNavSystem::AddDirtyArea(EditedPiece);
+    CustomEditedWall = EditedPiece;
+    CustomEditedWallSolidClass = WallClass;
+    CustomEditedWallTeam = WallTeam;
     CustomEditedWallAt = Now;
     static int32_t LoggedEdits = 0;
     if (LoggedEdits++ < 24)
     {
-        UE_LOG(LogAthenaBots, Log, TEXT("Battle Royale bots: %s edits its %s into %s for a window on the enemy %.0f m away"), *BotName, *NameOf(reinterpret_cast<UObject*>(Wall)),
-            *NameOf(reinterpret_cast<UObject*>(Window)), (CustomFocusLocation - Location).Size() / 100.0f);
+        UE_LOG(LogAthenaBots, Log, TEXT("Battle Royale bots: %s edits %s %s into %s for a line on the enemy %.0f m away"), *BotName, bEnemyWall ? L"the enemy" : L"its",
+            *NameOf(reinterpret_cast<UObject*>(Wall)), *NameOf(reinterpret_cast<UObject*>(EditedPiece)), (CustomFocusLocation - Location).Size() / 100.0f);
     }
+#endif
+}
+
+#if WITH_SERVER_CODE
+static bool SendGameplayEvent(AActor* Actor, const wchar_t* Tag, UObject* Instigator);
+#endif
+
+bool FCoreAthenaBotController::CustomBotsUtilityTick(float Now, bool bHeadingForSafeZone)
+{
+#if WITH_SERVER_CODE
+    const CustomBots::FConfig& Config = CustomBots::GetConfig();
+    AFortPlayerPawnAthena* Pawn = GetPawn();
+    if (!CustomBots::IsEnabled() || !Config.bUtilitiesEnabled || !Pawn || Pawn->bIsDBNO || State != ECoreAthenaBotState::Landed || bCustomDriving || HealingItem
+        || BuildQueue.Descriptors.Num() > 0 || IsDanceStunned() || Now < NextCustomUtilityAt)
+    {
+        return false;
+    }
+    if (Utilities.Num() == 0)
+    {
+        return false;
+    }
+    const FVector Location = LocationOf(Pawn);
+    AFortPawn* Target = CurrentTarget.Get();
+    const bool bTargetAlive = Target && !Target->bIsDying && !Target->bIsDBNO && !Target->IsDead();
+    const float TargetDistance = bTargetAlive ? Dist2D(Location, LocationOf(Target)) : 100000000.0f;
+    const bool bEnemyNearby = bTargetAlive && TargetDistance <= Config.UtilityEnemyRadius;
+    const bool bEnemyIsPlayer = bEnemyNearby && !FCoreAthenaBotManager::IsBotPawn(reinterpret_cast<const UObject*>(Target));
+    const bool bNeedsEscape = Pawn->GetHealth() < Config.HealMedkitThreshold && (bEnemyNearby || IsUnderThreat(Now));
+    const bool bTeamFight = bEnemyNearby && IsInCombat(Now);
+    const auto FindUtility = [this](ECustomBotsCarriedKind Kind) -> UFortItemDefinition*
+    {
+        for (const TPair<UFortItemDefinition*, int32_t>& Held : Utilities)
+        {
+            if (Held.Value > 0 && CustomBotsCarriedKindOf(Held.Key) == Kind)
+            {
+                return Held.Key;
+            }
+        }
+        return nullptr;
+    };
+    UFortItemDefinition* const Rift = FindUtility(ECustomBotsCarriedKind::RiftToGo);
+    UFortItemDefinition* const Boogie = FindUtility(ECustomBotsCarriedKind::BoogieBomb);
+    UFortItemDefinition* const Grappler = FindUtility(ECustomBotsCarriedKind::Grappler);
+    UFortItemDefinition* const LaunchPad = FindUtility(ECustomBotsCarriedKind::LaunchPad);
+    // Shield Bubble is carried and mirrored, but has no executor yet (no native asset or actor path in the repository):
+    // leave it out of the choice so it never hides a usable item.
+    const CustomBots::EUtilityKind Chosen = CustomBots::ChooseUtility(bHeadingForSafeZone, bNeedsEscape, bEnemyNearby, bEnemyIsPlayer, bTeamFight, Rift != nullptr, false,
+        Grappler != nullptr, LaunchPad != nullptr, Boogie != nullptr);
+    UFortItemDefinition* Item = nullptr;
+    UAbilitySystemComponent* const AbilitySystem = static_cast<UAbilitySystemComponent*>(Pawn->AbilitySystemComponent);
+    bool bUsed = false;
+    switch (Chosen)
+    {
+    case CustomBots::EUtilityKind::RiftToGo:
+        if (Rift && AbilitySystem)
+        {
+            if (UClass* const RiftClass = PlayerAbilityClass(L"Rift_Athena_Skydive"))
+            {
+                GiveAbility(AbilitySystem, RiftClass);
+            }
+            if (SendGameplayEvent(reinterpret_cast<AActor*>(Pawn), L"Abilities.Generic.Rift.Trigger", reinterpret_cast<UObject*>(Pawn)))
+            {
+                Item = Rift;
+                bUsed = true;
+            }
+        }
+        break;
+    case CustomBots::EUtilityKind::BoogieBomb:
+        if (Boogie)
+        {
+            const FName DanceTag(L"Gameplay.Action.Player.DanceStunned", FNAME_Find);
+            if (!DanceTag.IsNone() && DanceStunAbilityClass() && Manager)
+            {
+                FGameplayTagContainer DanceTags;
+                DanceTags.GameplayTags.Add(FGameplayTag{ DanceTag });
+                bool bStunned = false;
+                const uint8_t BotTeam = Manager->TeamOfPawn(Pawn);
+                for (const TWeakObjectPtr<AFortPawn>& Weak : Manager->GetEnemyPawns())
+                {
+                    AFortPawn* Enemy = Weak.Get();
+                    if (!Enemy || Enemy == Pawn || Enemy->bIsDying || Enemy->bIsDBNO || Enemy->IsDead() || Enemy->GetHealth() <= 0.0f || Manager->TeamOfPawn(Enemy) == BotTeam
+                        || Dist2D(Location, LocationOf(Enemy)) > Config.BoogieBombRadius)
+                    {
+                        continue;
+                    }
+                    UAbilitySystemComponent* EnemySystem = static_cast<UAbilitySystemComponent*>(Enemy->AbilitySystemComponent);
+                    if (!EnemySystem)
+                    {
+                        continue;
+                    }
+                    GiveAbility(EnemySystem, DanceStunAbilityClass());
+                    bStunned |= EnemySystem->TryActivateAbilitiesByTag(DanceTags, true);
+                }
+                if (bStunned)
+                {
+                    Item = Boogie;
+                    bUsed = true;
+                }
+            }
+        }
+        break;
+    case CustomBots::EUtilityKind::Grappler:
+        if (Grappler && bTargetAlive)
+        {
+            UClass* const PawnClass = AFortPawn::StaticClass();
+            if (PawnClass && PawnClass->FindFunctionByName(FName(L"LaunchCharacterJump", FNAME_Find)))
+            {
+                FVector Direction = Direction2D(Location, LocationOf(Target));
+                Direction.Z = 0.0f;
+                if (Direction.SizeSquared() > 0.01f)
+                {
+                    Direction = Direction * (1.0f / Direction.Size());
+                    Pawn->LaunchCharacterJump(Direction * 2200.0f + FVector(0.0f, 0.0f, 350.0f), true, true, true, true);
+                    Item = Grappler;
+                    bUsed = true;
+                }
+            }
+        }
+        break;
+    case CustomBots::EUtilityKind::LaunchPad:
+        if (LaunchPad)
+        {
+            UClass* const PawnClass = AFortPawn::StaticClass();
+            if (PawnClass && PawnClass->FindFunctionByName(FName(L"LaunchCharacterJump", FNAME_Find)))
+            {
+                FVector Direction = bTargetAlive ? Direction2D(LocationOf(Target), Location) : RotateYaw(FVector(1.0f, 0.0f, 0.0f), FacingYaw);
+                Direction.Z = 0.0f;
+                const float Length = Direction.Size();
+                Direction = Length > 0.01f ? Direction * (1.0f / Length) : FVector(0.0f, 0.0f, 0.0f);
+                Pawn->LaunchCharacterJump(Direction * 700.0f + FVector(0.0f, 0.0f, 2300.0f), true, true, true, true);
+                Item = LaunchPad;
+                bUsed = true;
+            }
+        }
+        break;
+    case CustomBots::EUtilityKind::ShieldBubble:
+    default:
+        break;
+    }
+    if (Chosen != CustomBots::EUtilityKind::None)
+    {
+        // The attempt counts for the cooldown even when it could not run (no ability, no launch function), so the
+        // check is not redone every frame.
+        NextCustomUtilityAt = Now + Config.UtilityCooldown;
+    }
+    if (!bUsed || !Item)
+    {
+        return false;
+    }
+    if (int32_t* Count = Utilities.Find(Item))
+    {
+        if (--(*Count) <= 0)
+        {
+            Utilities.Remove(Item);
+        }
+    }
+    SyncSpectatorInventory();
+    static int32_t LoggedUses = 0;
+    if (LoggedUses++ < 24)
+    {
+        UE_LOG(LogAthenaBots, Log, TEXT("Battle Royale bots: %s uses %s (%s)"), *BotName, *NameOf(Item),
+            Chosen == CustomBots::EUtilityKind::RiftToGo ? L"rotation" : Chosen == CustomBots::EUtilityKind::BoogieBomb ? L"enemy stunned" : Chosen == CustomBots::EUtilityKind::Grappler ? L"grapple" : L"launch pad");
+    }
+    return true;
+#else
+    return false;
 #endif
 }
 
@@ -12309,7 +12617,7 @@ void FCoreAthenaBotController::DropInventory()
         AddDrop(Weapon.WeaponDefinition, 1, Weapon.LoadedAmmo);
         return true;
     });
-    for (TMap<UFortItemDefinition*, int32_t>* Stacks : { &Ammo, &Consumables })
+    for (TMap<UFortItemDefinition*, int32_t>* Stacks : { &Ammo, &Consumables, &Utilities, &Traps })
     {
         TArray<UFortItemDefinition*> Dropped;
         for (const TPair<UFortItemDefinition*, int32_t>& Stack : *Stacks)

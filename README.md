@@ -7,6 +7,6 @@
 
 Why fork ? Bc I want te create an custom player ias ✌️🫩
 
-The release binaries are `Evx.dll`, `EvxClient.dll` and `EvxRedirect.dll`. Compatibility copies named `Core.dll`, `CoreClient.dll` and `CoreRedirect.dll` are also produced by the build so existing launchers keep working during the transition.
+The release binaries are `Core.dll`, `CoreClient.dll` and `CoreRedirect.dll`. The Visual Studio solution keeps the Evx name (`Evx.sln`).
 
 **Credits:** Evx is based on [Core](https://github.com/PongooDev/Core) and [CoreV2](https://github.com/PongooDev/CoreV2) by PongooDev and contributors. All credit for the base project goes to them; the license and historical references are kept.

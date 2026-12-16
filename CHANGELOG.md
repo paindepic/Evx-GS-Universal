@@ -1,5 +1,55 @@
 # Changelog — Evx (EvolutionX)
 
+## [v1.1.0] — 16 décembre 2026
+
+### Binaires : sorties `Evx*.dll` supprimées
+
+- Les projets `Server`, `Client` et `Redirect` produisent uniquement
+  **`Core.dll`**, **`CoreClient.dll`** et **`CoreRedirect.dll`** (`TargetName`
+  changé, copies `PostBuildEvent` retirées). La solution garde le nom
+  `Evx.sln` et la marque Evx.
+- GitHub Actions ne publie plus que ces trois DLL ; les actifs `Evx*.dll`
+  sont supprimés des releases.
+
+### CustomBots — utilitaires, pièges et édition ennemie
+
+- **Inventaire utilitaires et pièges** : `FCoreAthenaBotController` porte
+  désormais `Utilities` (Faille à emporter, Boogie-Woogie, Grappin,
+  Tremplin, Bulle protectrice) et `Traps`. `WantsPickup`, `GiveItem`,
+  `RemoveGrantedItem`, `ClearInventory`, `DropInventory` et le miroir
+  spectateur (`SyncSpectatorInventory`, `ClearSpectatorInventory`) les
+  prennent en charge ; `FCoreAthenaBotManager` les ajoute au sol.
+- **Exécuteurs `ChooseUtility`** (`survival.utilitiesEnabled`) :
+  - **Faille à emporter** en rotation : `GA_Rift_Athena_Skydive` + événement
+    `Abilities.Generic.Rift.Trigger` ;
+  - **Boogie-Woogie** sur une cible joueur : `TryActivateAbilitiesByTag`
+    (`Gameplay.Action.Player.DanceStunned`) sur les ennemis dans
+    `survival.boogieBombRadius` ;
+  - **Tremplin** en fuite et **Grappin** sur ennemi proche :
+    `AFortPawn::LaunchCharacterJump` ;
+  - cooldown `survival.utilityCooldown`, rayon `survival.utilityEnemyRadius`.
+- **Édition des murs** (`combat.boxEditEnabled`, toujours opt-in) : le mur
+  ennemi est édité aussi (`combat.boxEditEnemyWalls`, true) ; sa classe et son
+  équipe d'origine sont conservées et restaurées par `resetEdits`. Recherche
+  dynamique d'une classe **triangle** (`combat.boxEditTriangle`, true) puis
+  repli fenêtre dans `AllPlayerBuildableClasses`.
+- **`testbot`** donne aussi les gadgets utilitaires et un piège au bot
+  backporté et au bot Phoebe natif (Chapitre 2).
+- Nouvelles clés `bots_config.json` et exemple mis à jour.
+
+### Limites
+
+- **Bulle protectrice** : portée et miroir spectateur seulement, pas
+  d'exécuteur (pas de chemin d'actif natif dans le dépôt).
+- **Pièges** : portés, ramassés, donnés par `testbot`, miroir et lâchés à la
+  mort ; la pose n'est pas exécutée (pas d'`AFortDecoTool` ni de classe
+  d'acteur piège connue).
+- Édition des murs, utilitaires et `testbot` vérifiés uniquement par
+  compilation CI et revue statique ; aucun boot en jeu ici. Activer
+  `boxEditEnabled` dans `bots_config.json` après un boot de contrôle.
+
+Evx ❤️
+
 ## [v1.0.0] — 16 décembre 2026
 
 ### CustomBots AI — BOT Brain

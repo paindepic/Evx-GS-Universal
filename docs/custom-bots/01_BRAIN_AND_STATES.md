@@ -1,18 +1,17 @@
 # 01 — Cerveau, états et cadence CPU (Evx / CustomBots)
 
-Ce document analyse d'abord comment `Server/` (`Evx.dll`, copie de compatibilité
-`Core.dll`) s'appuie sur le tick, les événements `ProcessEvent`, le cycle de
+Ce document analyse d'abord comment `Server/` (`Core.dll`, cible du projet
+`Server` de `Evx.sln`) s'appuie sur le tick, les événements `ProcessEvent`, le cycle de
 match et la réflexion UE4 d'Evx (base CoreV2).
 Il décrit ensuite le module isolé `Server/CustomBots/` : ses 4 ancrages, sa
 machine à 9 états, le mix de difficulté par partie et la structure complète de
 `bots_config.json`. Cible : Evx 10.40 → Chapitre 2 12.41, via la réflexion
 dynamique native (aucun offset spécifique à une seule version).
 
-Le module vit dans `Server/CustomBots/` et compile uniquement dans `Evx.dll`
+Le module vit dans `Server/CustomBots/` et compile uniquement dans `Core.dll`
 (projet `Server/Server.vcxproj`, `WITH_SERVER_CODE=1`). Il n'est pas compilé
-dans `EvxClient.dll` (`CoreClient.dll`) ni dans `EvxRedirect.dll`
-(`CoreRedirect.dll`) : chaque référence dans les fichiers partagés est entourée
-de `#if WITH_SERVER_CODE`.
+dans `CoreClient.dll` ni dans `CoreRedirect.dll` : chaque référence dans les
+fichiers partagés est entourée de `#if WITH_SERVER_CODE`.
 
 ## 0. Analyse brève : `Server/` et le cycle de vie Evx
 
@@ -416,7 +415,9 @@ Structure JSON complète (toutes les clés, valeur = défaut) :
     "resetEdits": true,
     "boxTakeMaxDistance": 600.0,
     "boxEditEnabled": false,
-    "boxEditMaxDistance": 4000.0
+    "boxEditMaxDistance": 4000.0,
+    "boxEditEnemyWalls": true,
+    "boxEditTriangle": true
   },
   "survival": {
     "healBandageThreshold": 50.0,
@@ -426,7 +427,11 @@ Structure JSON complète (toutes les clés, valeur = défaut) :
     "vehicleMinDistance": 20000.0,
     "endgameTarp": true,
     "endgameTarpMinPhase": 2,
-    "safeZoneEdgeBuffer": 500.0
+    "safeZoneEdgeBuffer": 500.0,
+    "utilitiesEnabled": true,
+    "utilityCooldown": 4.0,
+    "utilityEnemyRadius": 2500.0,
+    "boogieBombRadius": 900.0
   },
   "team": {
     "regroupRadius": 2500.0,
@@ -569,24 +574,29 @@ Intégration des exécuteurs (mise à jour) :
   `ChooseHealItem`, `CustomBotsTurboBuild`, `CustomBotsEndgameTarp`, le filtre
   de réanimation, la condition d'émote et les véhicules de rotation
   (`ChooseVehicleKind` : Quadcrasher, Driftboard, Baller, Motorboat ; doc 04).
-- l'édition d'un mur du bot en fenêtre (`combat.boxEditEnabled`) est branchée
-  dans le contrôleur mais **désactivée par défaut** tant qu'elle n'a pas été
-  testée en boot (appel natif `ReplaceBuildingActor` avec contrôleur nul) ;
-  `resetEdits` remet le mur plein quand le combat est fini (doc 03).
+- l'édition des murs (`combat.boxEditEnabled`) est branchée dans le contrôleur
+  mais **désactivée par défaut** tant qu'elle n'a pas été testée en boot
+  (appel natif `ReplaceBuildingActor` avec contrôleur nul) : mur propre ou
+  ennemi (`boxEditEnemyWalls`), triangle si la classe existe
+  (`boxEditTriangle`) sinon fenêtre ; `resetEdits` remet la classe solide et
+  l'équipe d'origine quand le combat est fini (doc 03) ;
+- les utilitaires et pièges sont portés et ramassés (`Utilities`, `Traps`),
+  et `CustomBotsUtilityTick` exécute `ChooseUtility` (Rift-To-Go, Boogie-Woogie,
+  Tremplin, Grappin ; doc 04).
 
 Limites connues et travail restant :
 
-- Utilitaires/pièges restent au niveau des helpers de décision : l'inventaire
-  de jeu du bot est virtuel (armes, munitions, soins, matériaux), sans set
-  d'aptitudes gadget ni `AFortDecoTool`/contrôleur joueur pour les exécuter
-  sans risque (voir doc 04, section 5, et doc 03). L'édition
-  fenêtre/triangle de la boîte ennemie reste un helper ; seule la fenêtre dans
-  le mur du bot est branchée (opt-in `boxEditEnabled`, défaut false). Les
-  véhicules sont branchés pour les Quadcrasher, Driftboard, Baller et
-  Motorboat (Chapitre 2, dormant en 10.40) mais non vérifiés en match.
+- La **Bulle protectrice** est portée mais pas exécutée (pas de chemin natif
+  connu) et la **pose de pièges** n'est pas branchée (pas d'`AFortDecoTool`
+  ni de classe d'acteur piège) ; les pièges sont portés, ramassés et lâchés à
+  la mort (doc 04, section 5). L'édition des murs (ennemi, triangle, fenêtre)
+  reste opt-in (`boxEditEnabled`, défaut false). Les véhicules sont branchés
+  pour les Quadcrasher, Driftboard, Baller et Motorboat (Chapitre 2, dormant
+  en 10.40) mais non vérifiés en match.
 - Sur les builds à bots natifs Epic (Chapitre 2), `testbot` donne le loadout
-  (AR, pompe, soins, 500 matériaux) à l'inventaire du bot Phoebe, mais cela
-  n'a été vérifié que statiquement (ni compilation ni boot 12.x ici).
+  (AR, pompe, soins, gadgets utilitaires, piège, 500 matériaux) à l'inventaire
+  du bot Phoebe, mais cela n'a été vérifié que statiquement (ni compilation ni
+  boot 12.x ici).
 - Le rendu du libellé passe par la plaque de nom du player state (pas de
   composant texte 3D séparé, absent du dépôt).
 - Aucune compilation MSVC ni test en jeu n'a pu être exécuté dans cet

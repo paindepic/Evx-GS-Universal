@@ -164,22 +164,30 @@ Notes :
   le bot quand il est en `Hunt`/`BoxTake` et possède un piège. Les fonctions
   de base `ABuildingTrap` et `AFortPlayerControllerAthena` gèrent la pose
   côté Core ; le module ne fait que la décision (aucun offset).
-- **Pourquoi ces décisions ne sont pas exécutées** : l'inventaire de jeu du
-  bot est virtuel dans `FCoreAthenaBotController` (`WeaponList`, `Ammo`,
-  `Consumables`, `Materials`) : `GiveItem` et `WantsPickup` n'acceptent que
-  les armes de combat, les munitions, les soins classés
-  (`GetConsumableInfo`, santé/bouclier) et les matériaux. Sur 8.20+, le
-  contrôleur sous-jacent peut avoir un `AFortInventory`, mais c'est un miroir
-  pour le HUD spectateur (`SyncSpectatorInventory`), pas une voie d'usage. Les
-  objets utilitaires n'ont pas de tags `Weapon.Ranged`/`Weapon.Melee`
-  (`IsFightingWeapon` les refuse, comme le Grappin) et les gadgets demandent
-  `ApplyGadgetData` + set d'aptitudes. La pose d'un piège passe par
-  `AFortDecoTool::ServerCreateBuildingAndSpawnDeco_Implementation` puis
-  `AFortPlayerController::CreateBuildingActor` : le bot est un `AAIController`
-  sans `AFortDecoTool`, sans piège suivi en inventaire, et un spawn direct de
-  `ABuildingTrap` contournerait l'équipe et l'initialisation du piège. Sans
-  boot pour valider ces chemins, `ChooseUtility` et la pose de pièges restent
-  des helpers de décision.
+**Branché** : les bots portent des gadgets utilitaires (`Utilities`) et des
+pièges (`Traps`) en plus des armes, munitions, soins et matériaux. Ils les
+ramassent au sol (`WantsPickup`, `FCoreAthenaBotManager` les ajoute à sa liste
+de loot), les reçoivent par `GiveGrantedItem`/`GiveItem` (dont `testbot`), les
+miroitent dans `SyncSpectatorInventory`, les oublient avec
+`RemoveGrantedItem`/`ClearInventory` et les lâchent à la mort avec
+`DropInventory`. `CustomBotsUtilityTick` exécute `ChooseUtility`
+(`survival.utilitiesEnabled`) :
+
+- **RiftToGo** en rotation : donne `GA_Rift_Athena_Skydive` si besoin puis
+  envoie `Abilities.Generic.Rift.Trigger` au pawn ;
+- **BoogieBomb** sur une cible joueur : `TryActivateAbilitiesByTag`
+  (`Gameplay.Action.Player.DanceStunned`) sur les ennemis dans
+  `survival.boogieBombRadius` (rayon 9 m) ;
+- **LaunchPad** en fuite et **Grappler** sur ennemi proche :
+  `AFortPawn::LaunchCharacterJump` (impulsion verticale + direction) ;
+- cooldown `survival.utilityCooldown` (4 s) et rayon
+  `survival.utilityEnemyRadius` (25 m).
+
+**Limites** : la **Bulle protectrice** est portée et reflétée, mais
+`ChooseUtility` la reçoit toujours indisponible faute d'acteur/actif natif
+connu dans le dépôt ; la **pose de pièges** reste non exécutée (pas de
+`AFortDecoTool` ni de classe d'acteur piège fiable). Les pièges sont portés,
+ramassés, miroités et lâchés à la mort.
 
 ## 6. Paramètres
 
@@ -193,6 +201,10 @@ Notes :
 | `survival.endgameTarp` | true | active l'Endgame Tarp |
 | `survival.endgameTarpMinPhase` | 2 | phase de tempête minimale pour le tunnel |
 | `survival.safeZoneEdgeBuffer` | 500.0 | marge intérieure au bord du cercle (uu) |
+| `survival.utilitiesEnabled` | true | active les exécuteurs d'utilitaires |
+| `survival.utilityCooldown` | 4.0 | délai minimal entre deux utilisations (s) |
+| `survival.utilityEnemyRadius` | 2500.0 | rayon de « ennemi proche » pour les utilitaires (uu) |
+| `survival.boogieBombRadius` | 900.0 | rayon d'étourdissement de la Boogie-Woogie (uu) |
 
 ## 7. Vérification
 
@@ -237,12 +249,13 @@ sortie par `ServerOnExitVehicle`, repli à pied si refus ou blocage).
 Déjà assuré par le contrôleur de base : annulation des soins en combat, boîte
 de soin.
 
-Encore au stade helpers, non branchés : `ChooseUtility` et la pose de pièges.
-Raisons : inventaire de jeu virtuel limité aux armes, munitions, soins et
-matériaux ; pas de set d'aptitudes gadget/`ApplyGadgetData` ni de
-`AFortDecoTool`/contrôleur joueur côté bot (détail section 5) ; les bots ne
-portent ni gadget, ni piège, ni outil de pose. Le type `Motorboat` de
-`ChooseVehicleKind` est branché sur le chemin générique (détecté par nom,
-actif seulement si un tel véhicule existe, donc dormant en 10.40). Le
-branchement des véhicules (Baller et Motorboat compris) n'a été vérifié que
-statiquement : aucune compilation MSVC ni boot en match n'a été réalisé ici.
+Branché depuis v1.1.0 : inventaire `Utilities`/`Traps`, exécuteurs
+`CustomBotsUtilityTick` (RiftToGo, BoogieBomb, LaunchPad, Grappler) et
+`ChooseUtility` (Bulle protectrice passée indisponible). Restent non
+exécutés : la pose de pièges (pas d'`AFortDecoTool`/classe d'acteur piège) et
+la Bulle protectrice (pas de chemin natif dans le dépôt). Le type `Motorboat`
+de `ChooseVehicleKind` est branché sur le chemin générique (détecté par nom,
+actif seulement si un tel véhicule existe, donc dormant en 10.40).
+L'ensemble (utilitaires, pièges, édition ennemie/triangle) n'a été vérifié ni
+en compilation MSVC locale ni en boot en match ici : seule la CI GitHub
+Actions compile.

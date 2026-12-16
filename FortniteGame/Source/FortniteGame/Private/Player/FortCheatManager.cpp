@@ -2858,6 +2858,30 @@ void UFortCheatManager::TeleportTo(const FString& Arguments)
 // own controller and doesn't use it).
 static TWeakObjectPtr<APawn> GLastSpawnedPhoebeBot;
 
+// The utility gadgets and one trap testbot gives a bot besides its guns and heals. Each is looked up by the same
+// parameters the testbot loadout uses; a build without one skips it.
+static TArray<UFortWorldItemDefinition*> TestBotCarriedItems()
+{
+    TArray<UFortWorldItemDefinition*> Items;
+    for (const wchar_t* Query : { L"BoogieBomb", L"RiftToGo", L"Grappler", L"LaunchPad", L"ShieldBubble" })
+    {
+        if (UFortWorldItemDefinition* Item = FindItem(AnyItemTypes(), Query, true))
+        {
+            Items.AddUnique(Item);
+        }
+    }
+    UFortWorldItemDefinition* Trap = FindItem({ L"Trap" }, L"Floor_Spikes", true);
+    if (!Trap)
+    {
+        Trap = FindItem({ L"Trap" }, L"Spikes", true);
+    }
+    if (Trap)
+    {
+        Items.AddUnique(Trap);
+    }
+    return Items;
+}
+
 // testbot on the builds with Epic's own player bots (11.00+): the Phoebe bot the mutator spawned keeps its native
 // inventory, and gets the backport test bot's loadout in it. Its guns go through the bot controller's announced swap
 // (AFortAthenaAIBotController::SwapGrantedItems: the new ones loaded, in slots, the rifle in hand); the heals, the
@@ -2948,6 +2972,10 @@ static int32_t GivePhoebeTestBotLoadout(APawn* BotPawn)
     if (UFortWorldItemDefinition* const Bandage = FindItem(AnyItemTypes(), L"Bandage", true))
     {
         Added += AddItem(Bandage, 6, false) ? 1 : 0;
+    }
+    for (UFortWorldItemDefinition* const Carried : TestBotCarriedItems())
+    {
+        Added += AddItem(Carried, 1, false) ? 1 : 0;
     }
     if (UFortGameData* const GameData = UFortAssetManager::Get().GetGameData())
     {
@@ -3158,7 +3186,7 @@ void UFortCheatManager::TestBot(const FString& Arguments)
         }
         UE_LOG(LogFortCheats, Log, TEXT("TestBot: %s (Phoebe) spawned in front of %s (%d items, 500 materials)"), *GetNameSafe(NativeBot),
             *GetNameSafe(PlayerController), Given);
-        Reply(FString::Printf(TEXT("testbot: %s (Phoebe) spawned in front of you (2 weapons, heals, 500 materials)"), *GetNameSafe(NativeBot)));
+        Reply(FString::Printf(TEXT("testbot: %s (Phoebe) spawned in front of you (2 weapons, heals, utility items, 500 materials)"), *GetNameSafe(NativeBot)));
         return;
     }
     const FVector Spot = InFrontOf(Pawn, 250.0f);
@@ -3204,10 +3232,14 @@ void UFortCheatManager::TestBot(const FString& Arguments)
     {
         Bot->GiveGrantedItem(Bandage, 6);
     }
+    for (UFortWorldItemDefinition* const Carried : TestBotCarriedItems())
+    {
+        Bot->GiveGrantedItem(Carried, 1);
+    }
     Bot->SetMaterials(500, 500, 500);
     UE_LOG(LogFortCheats, Log, TEXT("TestBot: %s spawned in front of %s (%d weapons, 500 materials)"), *Bot->GetBotName(),
         *GetNameSafe(PlayerController), WeaponsGiven);
-    Reply(FString::Printf(TEXT("testbot: %s spawned in front of you (%d weapon%s, heals, 500 materials)"), *Bot->GetBotName(),
+    Reply(FString::Printf(TEXT("testbot: %s spawned in front of you (%d weapon%s, heals, utility items, 500 materials)"), *Bot->GetBotName(),
         WeaponsGiven, WeaponsGiven == 1 ? TEXT("") : TEXT("s")));
 #else
     (void)Arguments;
