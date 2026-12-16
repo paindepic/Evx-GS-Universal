@@ -108,11 +108,13 @@ bHasMobileBubble, bHasMotorboat, MinDistance)` :
   rejoindre le cercle et que le bord du prochain cercle est à plus de
   `vehicleMinDistance`) cherche toutes les 2 s les `AFortAthenaVehicle` à
   moins de 3000 uu et retient les Quadcrasher (nom de classe contenant
-  `Quad`), les Driftboard / Hoverboard (`Jackal`, `Driftboard`) et les Baller
-  (`MobileBubble` : `Octopus`, `Baller`). Il les passe à `ChooseVehicleKind` ;
-  le type `Motorboat` n'est pas passé (véhicule Chapitre 2, où les bots natifs
-  d'Epic tournent). Les Baller utilisent le même chemin générique
-  `AFortAthenaVehicle` (siège, état physique, sortie) que les Quadcrasher.
+  `Quad`), les Driftboard / Hoverboard (`Jackal`, `Driftboard`), les Baller
+  (`MobileBubble` : `Octopus`, `Baller`) et les Motorboat (`Motorboat`,
+  `Boat`). Il les passe à `ChooseVehicleKind` ; un Motorboat à moins de 3000 uu
+  tient lieu de signal « sur l'eau » (le bot n'a pas d'état d'eau réfléchi).
+  Le Bateau est un véhicule Chapitre 2 : aucun n'existe en 10.40, la branche
+  reste donc inactive sur le build cible. Tous utilisent le même chemin
+  générique `AFortAthenaVehicle` (siège, état physique, sortie).
 - Le bot marche jusqu'au véhicule choisi (`MoveTowards`), puis entre par
   `AFortAthenaVehicle::ForceSeatSinglePawn(Pawn, -1)` s'il est à moins de
   2,5 m ; un siège refusé ou un trajet de plus de 20 s le renvoie au chemin
@@ -156,6 +158,22 @@ Notes :
   le bot quand il est en `Hunt`/`BoxTake` et possède un piège. Les fonctions
   de base `ABuildingTrap` et `AFortPlayerControllerAthena` gèrent la pose
   côté Core ; le module ne fait que la décision (aucun offset).
+- **Pourquoi ces décisions ne sont pas exécutées** : l'inventaire de jeu du
+  bot est virtuel dans `FCoreAthenaBotController` (`WeaponList`, `Ammo`,
+  `Consumables`, `Materials`) : `GiveItem` et `WantsPickup` n'acceptent que
+  les armes de combat, les munitions, les soins classés
+  (`GetConsumableInfo`, santé/bouclier) et les matériaux. Sur 8.20+, le
+  contrôleur sous-jacent peut avoir un `AFortInventory`, mais c'est un miroir
+  pour le HUD spectateur (`SyncSpectatorInventory`), pas une voie d'usage. Les
+  objets utilitaires n'ont pas de tags `Weapon.Ranged`/`Weapon.Melee`
+  (`IsFightingWeapon` les refuse, comme le Grappin) et les gadgets demandent
+  `ApplyGadgetData` + set d'aptitudes. La pose d'un piège passe par
+  `AFortDecoTool::ServerCreateBuildingAndSpawnDeco_Implementation` puis
+  `AFortPlayerController::CreateBuildingActor` : le bot est un `AAIController`
+  sans `AFortDecoTool`, sans piège suivi en inventaire, et un spawn direct de
+  `ABuildingTrap` contournerait l'équipe et l'initialisation du piège. Sans
+  boot pour valider ces chemins, `ChooseUtility` et la pose de pièges restent
+  des helpers de décision.
 
 ## 6. Paramètres
 
@@ -201,15 +219,19 @@ tampon, urgence quand le rétrécissement est à 15 s ou moins),
 `CustomBotsEndgameTarp` (trois murs + toit via `StartBuildingQueue`,
 cooldown), dégâts de tempête de secours, et véhicules (`ChooseVehicleKind`,
 `vehicleMinDistance`) via `CustomBotsUseVehicle` / `CustomBotsVehicleTick`
-(conduite des Quadcrasher, Driftboard et Baller par l'état physique
-conducteur de `AFortAthenaVehicle`, sortie par `ServerOnExitVehicle`, repli à
-pied si refus ou blocage).
+(conduite des Quadcrasher, Driftboard, Baller et Motorboat Chapitre 2 —
+dormant en 10.40 — par l'état physique conducteur de `AFortAthenaVehicle`,
+sortie par `ServerOnExitVehicle`, repli à pied si refus ou blocage).
 
 Déjà assuré par le contrôleur de base : annulation des soins en combat, boîte
 de soin.
 
-Encore au stade helpers, non branchés : `ChooseUtility` et la pose de pièges
-(les bots ne portent ni gadget, ni piège, ni outil de pose). Le type
-`Motorboat` de `ChooseVehicleKind` reste un helper. Le branchement des
-véhicules (dont le Baller, non conduits jusqu'ici) n'a été vérifié que
+Encore au stade helpers, non branchés : `ChooseUtility` et la pose de pièges.
+Raisons : inventaire de jeu virtuel limité aux armes, munitions, soins et
+matériaux ; pas de set d'aptitudes gadget/`ApplyGadgetData` ni de
+`AFortDecoTool`/contrôleur joueur côté bot (détail section 5) ; les bots ne
+portent ni gadget, ni piège, ni outil de pose. Le type `Motorboat` de
+`ChooseVehicleKind` est branché sur le chemin générique (détecté par nom,
+actif seulement si un tel véhicule existe, donc dormant en 10.40). Le
+branchement des véhicules (Baller et Motorboat compris) n'a été vérifié que
 statiquement : aucune compilation MSVC ni boot en match n'a été réalisé ici.

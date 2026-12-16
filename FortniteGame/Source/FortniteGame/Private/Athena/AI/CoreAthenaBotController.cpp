@@ -10104,8 +10104,9 @@ static bool LeaveVehicle(AFortPlayerPawn* Pawn)
 }
 
 // The ChooseVehicleKind kinds the layer drives: a Quadcrasher (its blueprint's name carries "Quad"), the Driftboard,
-// Chapter 1's Hoverboard (JackalVehicle_Athena_C, FortGameModeAthena's map rows), and the Baller, Chapter 1's
-// MobileBubble (OctopusVehicle_C, AFortOctopusVehicle). The Motorboat is left alone.
+// Chapter 1's Hoverboard (JackalVehicle_Athena_C, FortGameModeAthena's map rows), the Baller, Chapter 1's
+// MobileBubble (OctopusVehicle_C, AFortOctopusVehicle), and the Chapter 2 Motorboat (a class name carrying "Motorboat"
+// or "Boat").
 static CustomBots::EVehicleKind VehicleKindOf(const AActor* Actor)
 {
     const FString ClassName = Actor && Actor->GetClass() ? Actor->GetClass()->GetName() : FString();
@@ -10121,6 +10122,10 @@ static CustomBots::EVehicleKind VehicleKindOf(const AActor* Actor)
     {
         return CustomBots::EVehicleKind::MobileBubble;
     }
+    if (ClassName.Contains(L"Motorboat") || ClassName.Contains(L"Boat"))
+    {
+        return CustomBots::EVehicleKind::Motorboat;
+    }
     return CustomBots::EVehicleKind::None;
 }
 #endif
@@ -10129,9 +10134,9 @@ bool FCoreAthenaBotController::CustomBotsUseVehicle(float Now)
 {
 #if WITH_SERVER_CODE
     // CustomBots Lot C: a long storm rotation (the next circle's edge farther than vehicleMinDistance, 200 m by default).
-    // A Quadcrasher, Driftboard or Baller within 3000 uu is picked by ChooseVehicleKind; the bot walks to it and ForceSeatSinglePawn
-    // seats it (-1: the vehicle's own seat choice), as AFortAthenaMutator_DeployToVehicle seats a player. False leaves the
-    // turn to the base Storm path on foot.
+    // A Quadcrasher, Driftboard, Baller or Motorboat within 3000 uu is picked by ChooseVehicleKind; the bot walks to it and
+    // ForceSeatSinglePawn seats it (-1: the vehicle's own seat choice), as AFortAthenaMutator_DeployToVehicle seats a player.
+    // False leaves the turn to the base Storm path on foot.
     if (!CustomBots::IsEnabled() || bCustomDriving)
     {
         return false;
@@ -10167,9 +10172,11 @@ bool FCoreAthenaBotController::CustomBotsUseVehicle(float Now)
             AFortAthenaVehicle* Quad = nullptr;
             AFortAthenaVehicle* Hover = nullptr;
             AFortAthenaVehicle* Bubble = nullptr;
+            AFortAthenaVehicle* Boat = nullptr;
             float QuadDistance = 0.0f;
             float HoverDistance = 0.0f;
             float BubbleDistance = 0.0f;
+            float BoatDistance = 0.0f;
             for (AActor* Actor : UGameplayStatics::GetAllActorsOfClass(Pawn, VehicleClass))
             {
                 AFortAthenaVehicle* Vehicle = Cast<AFortAthenaVehicle>(Actor);
@@ -10198,11 +10205,18 @@ bool FCoreAthenaBotController::CustomBotsUseVehicle(float Now)
                     Bubble = Vehicle;
                     BubbleDistance = Distance;
                 }
+                else if (Kind == CustomBots::EVehicleKind::Motorboat && (!Boat || Distance < BoatDistance))
+                {
+                    Boat = Vehicle;
+                    BoatDistance = Distance;
+                }
             }
-            // ChooseVehicleKind: the rotation's vehicle priority among those near the bot; the Motorboat stays out of its
-            // flags (it is a Chapter 2 vehicle, where Epic's own bots run).
-            const CustomBots::EVehicleKind Chosen = CustomBots::ChooseVehicleKind(DistanceToSafeZone, false, Quad != nullptr, Hover != nullptr, Bubble != nullptr, false, Config.VehicleMinDistance);
-            Target = Chosen == CustomBots::EVehicleKind::Quadcrasher ? Quad : Chosen == CustomBots::EVehicleKind::Hoverboard ? Hover : Chosen == CustomBots::EVehicleKind::MobileBubble ? Bubble : nullptr;
+            // ChooseVehicleKind: the rotation's vehicle priority among those near the bot. A Motorboat within 3000 uu is
+            // the on-water signal (the bot has no reflected water flag); no Motorboat exists on 10.40, so the branch
+            // stays dormant there.
+            const bool bOnWater = Boat != nullptr;
+            const CustomBots::EVehicleKind Chosen = CustomBots::ChooseVehicleKind(DistanceToSafeZone, bOnWater, Quad != nullptr, Hover != nullptr, Bubble != nullptr, Boat != nullptr, Config.VehicleMinDistance);
+            Target = Chosen == CustomBots::EVehicleKind::Quadcrasher ? Quad : Chosen == CustomBots::EVehicleKind::Hoverboard ? Hover : Chosen == CustomBots::EVehicleKind::MobileBubble ? Bubble : Chosen == CustomBots::EVehicleKind::Motorboat ? Boat : nullptr;
             if (Target)
             {
                 CustomVehicleTarget = Target;
@@ -10210,7 +10224,7 @@ bool FCoreAthenaBotController::CustomBotsUseVehicle(float Now)
                 static int32_t LoggedPicks = 0;
                 if (LoggedPicks++ < 24)
                 {
-                    const wchar_t* const KindName = Chosen == CustomBots::EVehicleKind::Quadcrasher ? L"Quadcrasher" : Chosen == CustomBots::EVehicleKind::Hoverboard ? L"Driftboard" : L"Baller";
+                    const wchar_t* const KindName = Chosen == CustomBots::EVehicleKind::Quadcrasher ? L"Quadcrasher" : Chosen == CustomBots::EVehicleKind::Hoverboard ? L"Driftboard" : Chosen == CustomBots::EVehicleKind::MobileBubble ? L"Baller" : L"Motorboat";
                     UE_LOG(LogAthenaBots, Log, TEXT("Battle Royale bots: %s heads for a %s at %.0f m (%.0f m past the next circle's edge)"), *BotName, KindName,
                         Dist2D(Location, LocationOf(Target)) / 100.0f, DistanceToSafeZone / 100.0f);
                 }

@@ -55,7 +55,9 @@ namespace CustomBots
     // Vehicle for a long rotation (> VehicleMinDistance, 200 m by default).
     EVehicleKind ChooseVehicleKind(float DistanceToSafeZone, bool bOnWater, bool bHasQuadcrasher, bool bHasHoverboard, bool bHasMobileBubble, bool bHasMotorboat, float MinDistance);
 
-    // Tactical utility item by situation, highest value first.
+    // Tactical utility item by situation, highest value first. Decision helper only: the brain's bot inventory carries
+    // weapons, ammo, healing consumables and materials (the optional AFortInventory is a spectator HUD mirror); utility
+    // gadgets need a gadget ability set and traps need AFortDecoTool with a player controller (doc 04, section 5).
     EUtilityKind ChooseUtility(bool bNeedsRotation, bool bNeedsEscape, bool bEnemyNearby, bool bEnemyIsPlayer, bool bTeamFight,
         bool bHasRift, bool bHasShieldBubble, bool bHasGrappler, bool bHasLaunchPad, bool bHasBoogieBomb);
 }

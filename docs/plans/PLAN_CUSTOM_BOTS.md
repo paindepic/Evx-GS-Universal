@@ -14,7 +14,8 @@ Référence technique : `docs/custom-bots/01_BRAIN_AND_STATES.md` à
   Tarp (`CustomBotsEndgameTarp`), filtre de réanimation (rayon configuré),
   condition d'émote (`CanEmoteAfterElimination`) et véhicules
   (`ChooseVehicleKind`/`vehicleMinDistance` : `CustomBotsUseVehicle` et
-  `CustomBotsVehicleTick`, Quadcrasher, Driftboard et Baller).
+  `CustomBotsVehicleTick`, Quadcrasher, Driftboard, Baller et Motorboat
+  Chapitre 2, dormant en 10.40).
 - **Bruit et mémoire audio** : `CustomBots::OnBotFired` (appelé par `FireShot`
   à chaque tir d'un bot) et `OnBotDamaged` notent le bruit pour les bots
   ennemis dans `hearingRadius` (`NoteAudioNoise`) ; le snapshot vise
@@ -51,10 +52,10 @@ Référence technique : `docs/custom-bots/01_BRAIN_AND_STATES.md` à
   arme, 3 Medkits, 6 Bandages et 500 bois/pierre/métal dans l'`AFortInventory`
   du bot Phoebe ; message explicite sans inventaire. Vérifié statiquement
   seulement.
-- **Encore au stade décision/helpers, non branché** : utilitaires et pièges
-  (les bots ne portent pas de gadget) ; édition du mur ennemi et triangle (pas
-  d'outil d'édition côté `AAIController`) ; type `Motorboat` de
-  `ChooseVehicleKind`.
+- **Encore au stade décision/helpers, non branché** : `ChooseUtility` et pose
+  de pièges (inventaire de jeu virtuel, pas de set d'aptitudes gadget ni de
+  `AFortDecoTool`/contrôleur joueur ; doc 04 section 5) ; édition du mur
+  ennemi et triangle (pas d'outil d'édition côté `AAIController`).
 - **Non vérifié ici** : compilation MSVC `Release | x64` et boots headless
   (environnement Linux sans MSVC/jeu). Voir `CHANGELOG.md`.
 
@@ -266,7 +267,7 @@ avancer en parallèle s'ils ne touchent pas les mêmes fichiers du contrôleur.
 
 - [ ] Compilation `Evx.sln` Release x64 propre (3 DLL Evx + copies, 0 erreur).
 - [ ] Boots headless 10.40 + Chapitre 2 + régressions ciblées : `Server ready`, `CustomBots: match init`, aucune nouvelle erreur.
-- [ ] Les lots A à D exécutent leurs décisions en jeu ; chaque test d'acceptation observé (lots A, B (hors édition mur ennemi/triangle), C (hors utilitaires/pièges ; véhicules Quadcrasher/Driftboard/Baller branchés en statique) et D (dont `testbot` Chapitre 2) branchés en statique ; édition fenêtre du mur du bot branchée mais désactivée par défaut (`boxEditEnabled`), utilitaires/pièges, édition ennemie, conduite et loadout Chapitre 2 non vérifiés restent à valider ; aucun boot effectué).
+- [ ] Les lots A à D exécutent leurs décisions en jeu ; chaque test d'acceptation observé (lots A, B (hors édition mur ennemi/triangle), C (hors utilitaires/pièges, sans inventaire gadget ni `AFortDecoTool` ; véhicules Quadcrasher/Driftboard/Baller/Motorboat branchés en statique) et D (dont `testbot` Chapitre 2) branchés en statique ; édition fenêtre du mur du bot branchée mais désactivée par défaut (`boxEditEnabled`), utilitaires/pièges, édition ennemie, conduite et loadout Chapitre 2 non vérifiés restent à valider ; aucun boot effectué).
 - [ ] `testbot` conforme (loadout complet ou limite Ch2 documentée).
 - [ ] `bots_config.json` pilote nombre, difficulté, debug ; bornes respectées.
 - [ ] 99 bots : budget cerveau < 15 ms/frame, ≤ 4 spawns/tick.

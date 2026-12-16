@@ -111,16 +111,13 @@ ShouldTurboBuild = bConfigEnabled && Materials > 0
                    && Now >= NextTurboBuildAt
 ```
 
-Exécution visée (descriptif / branchement à faire) :
-
-1. dès le premier dégât : mur immédiat face à l'attaquant, puis mur de côté et
-   plafond si la cible est au-dessus (spam à la cadence réelle des pièces,
-   pas d'attente aléatoire de `DefensiveBuildingDelayBetweenBuilds` qui va
-   jusqu'à 25 s) ;
-2. cooldown entre rafales : `turboBuildCooldown = 0.35 s` ;
-3. un seul mur par pièce manquante, on ne remplace pas une pièce encore
-   valide ;
-4. ressources décomptées par le contrôleur de base (`BuildPiece`).
+Branchement dans le contrôleur : `CustomBotsTurboBuild(Now, AttackerPawn)`
+part du contrôle de dégâts, sans attendre le tick cérébral de 0,20 s (avec
+`bCustomTurboBuild` ou `turboBuildDefensive`). Il pose un mur face à
+l'attaquant puis une rampe derrière via `StartBuildingQueue`, plafonne les
+paliers avec `CanAddRampFloor` (`maxRampFloors`, 3) et respecte
+`turboBuildCooldown` (0,35 s). Les ressources sont décomptées par le
+contrôleur de base (`BuildPiece`).
 
 Le contrôleur de base contient déjà `DefensiveBuilding` (mur ou mur + rampe)
 et `Bunker` (boîte 1x1 + plafond + rampe intérieure). Le module fournit le

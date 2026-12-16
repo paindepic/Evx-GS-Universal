@@ -68,8 +68,9 @@
   du runtime (`CustomFocusLocation`) au lieu de la position du bot.
 - **Véhicules (Lot C)** : pour une rotation de Tempête dont le bord du
   prochain cercle est à plus de `survival.vehicleMinDistance` (200 m), le
-  contrôleur cherche un Quadcrasher, un Driftboard ou un Baller
-  (`MobileBubble`, classes `Octopus`/`Baller`) à moins de 30 m
+  contrôleur cherche un Quadcrasher, un Driftboard, un Baller
+  (`MobileBubble`, classes `Octopus`/`Baller`) ou un Motorboat
+  (`Motorboat`/`Boat`, Chapitre 2, dormant en 10.40) à moins de 30 m
   (`ChooseVehicleKind`), marche jusqu'à lui, monte par
   `ForceSeatSinglePawn`, le conduit vers le cercle en lui appliquant l'état
   physique d'un conducteur (`ServerUpdatePhysicsParams_Implementation`) et
@@ -100,15 +101,17 @@
   `CustomBots::OnNoise(Pawn, position, BuildingNoiseRange)` quand CustomBots
   est actif ; les bots ennemis du joueur dans 10 m retiennent le bruit. Le
   piqué de `FreeFalling` passe par `CustomBots::DiveSteering`.
-- **Limites restantes** : utilitaires et pièges restent au niveau des helpers
-  de décision (les bots ne portent pas de gadget) ; le type `Motorboat` de
-  `ChooseVehicleKind` n'est pas conduit ; l'édition du mur ennemi et le
-triangle restent des helpers, et l'édition fenêtre du mur du bot est
-  désactivée par défaut (`boxEditEnabled: false`, appel natif avec `Placer`
-  nul non testé en boot). La conduite des véhicules (Baller compris), le
-  loadout `testbot` Chapitre 2 et le bruit des tirs et des constructions n'ont
-  été vérifiés que statiquement : rien de tout cela n'a été compilé ni booté
-  ici.
+- **Limites restantes** : `ChooseUtility` et la pose de pièges restent au
+  niveau des helpers de décision — l'inventaire de jeu des bots est virtuel
+  (armes, munitions, soins, matériaux ; l'`AFortInventory` optionnel sur 8.20+
+  n'est qu'un miroir HUD spectateur), sans set d'aptitudes gadget ni
+  `AFortDecoTool`/contrôleur joueur (doc 04, section 5). L'édition du mur
+  ennemi et le triangle restent des helpers, et l'édition fenêtre du mur du
+  bot est désactivée par défaut
+  (`boxEditEnabled: false`, appel natif avec `Placer` nul non testé en boot).
+  La conduite des véhicules (Baller et Motorboat compris), le loadout
+  `testbot` Chapitre 2 et le bruit des tirs et des constructions n'ont été
+  vérifiés que statiquement : rien de tout cela n'a été compilé ni booté ici.
 
 ### Rebrand Evx (vagues 1 et 2)
 
@@ -202,8 +205,8 @@ triangle restent des helpers, et l'édition fenêtre du mur du bot est
 - **Endgame Tarp** : abri/tunnel bas dans les cercles finaux
   (`endgameTarp`, phase ≥ 2, PV < 60 ou sous tir).
 - **Véhicules** pour les rotations de plus de **200 m** : Quadcrasher,
-  Driftboard et Baller (Bulle Mobile) conduits vers le cercle
-  (`ChooseVehicleKind`) ; le Bateau Chapitre 2 reste un helper de décision.
+  Driftboard, Baller (Bulle Mobile) et Motorboat (Chapitre 2, dormant en
+  10.40) conduits vers le cercle (`ChooseVehicleKind`).
 - **Utilitaires** par priorité : Faille à emporter, Bulle protectrice,
   Boogie-Woogie (joueurs uniquement), Tremplin, Grappin (`ChooseUtility`),
   plus la décision de piège en `Hunt`/`BoxTake`.
