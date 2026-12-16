@@ -2418,15 +2418,6 @@ void FCoreAthenaBotController::ResetForNewMatch()
     ImpactCueTags.Empty();
     WeaponFireWorks.Empty();
     ShotStats = FBotShotStats();
-    CustomHeardTarget = nullptr;
-    CustomDefensiveWall = nullptr;
-    CustomDefensiveThreat = nullptr;
-    bCustomDefensiveWallWanted = false;
-    bCustomDefensiveWallBuilt = false;
-    bCustomDefensiveWallQueue = false;
-    NextCustomDefensiveRebuildAt = 0.0f;
-    NextCustomMeleeJumpAt = 0.0f;
-    bCustomShieldAfterKill = false;
 }
 
 AAIController* FCoreAthenaBotController::GetController() const
