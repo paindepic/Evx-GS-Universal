@@ -6,7 +6,9 @@
 #include "Athena/AI/AthenaNavSystem.h"
 #include "Building/BuildingSMActor.h"
 #include "Building/BuildingStructuralSupportSystem.h"
+#if WITH_SERVER_CODE
 #include "CustomBots/CustomBotsRuntime.h"
+#endif
 #include "Engine/World.h"
 #include "Finder.h"
 #include "FortAssetManager.h"
