@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="assets/banner.svg" alt="EvolutionX (Evx) — mod de Core V2 pour Fortnite" width="100%" />
+  <img src="https://raw.githubusercontent.com/Evolution-X/.github/refs/heads/main/profile/Banner.svg" alt="EvolutionX (Evx) — mod de Core V2 pour Fortnite" width="100%" />
 </p>
 
 <p align="center">
