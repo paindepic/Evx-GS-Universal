@@ -4210,6 +4210,51 @@ void FCoreAthenaBotManager::CheckWinConditionLastManStanding(APawn* FinisherPawn
 #endif
 }
 
+// A MANG boss or henchman (12.00+): a live AI pawn whose class turns off the kill feed and elimination points
+// (bShouldPawnDeathDisplayOnKillFeed / bShouldPawnAwardPoints false), or whose pawn/class name says MANG, Hench or
+// Boss. Player-controlled pawns are excluded; the caller excludes Core's own bots.
+static bool IsBossOrHenchmanPawn(const AFortPawn* Pawn)
+{
+    if (!Pawn || Pawn->bIsDying || Pawn->IsPendingKill() || Pawn->GetHealth() <= 0.0f)
+    {
+        return false;
+    }
+    AFortPawn* MutablePawn = const_cast<AFortPawn*>(Pawn);
+    if (Cast<AFortPlayerControllerAthena>(reinterpret_cast<UObject*>(static_cast<AController*>(MutablePawn->Controller))))
+    {
+        return false;
+    }
+    const FString PawnName = MutablePawn->GetName();
+    const UClass* Class = MutablePawn->GetClass();
+    const FString ClassName = Class ? Class->GetName() : FString();
+    const auto LooksLikeGuard = [&PawnName, &ClassName](const wchar_t* Part)
+    {
+        return PawnName.Contains(Part, ESearchCase::IgnoreCase) || ClassName.Contains(Part, ESearchCase::IgnoreCase);
+    };
+    if (LooksLikeGuard(L"MANG") || LooksLikeGuard(L"Hench") || LooksLikeGuard(L"Boss"))
+    {
+        return true;
+    }
+    const AFortPlayerPawnAthena* AthenaPawn = Cast<AFortPlayerPawnAthena>(reinterpret_cast<UObject*>(MutablePawn));
+    if (!AthenaPawn)
+    {
+        return false;
+    }
+    bool bHasFlags = false;
+    bool bHidden = false;
+    if (AFortPlayerPawnAthena::HasShouldPawnDeathDisplayOnKillFeed())
+    {
+        bHasFlags = true;
+        bHidden = bHidden || !AthenaPawn->bShouldPawnDeathDisplayOnKillFeed;
+    }
+    if (AFortPlayerPawnAthena::HasShouldPawnAwardPoints())
+    {
+        bHasFlags = true;
+        bHidden = bHidden || !AthenaPawn->bShouldPawnAwardPoints;
+    }
+    return bHasFlags && bHidden;
+}
+
 void FCoreAthenaBotManager::RefreshEnemies(float Now)
 {
     EnemyPawns.Empty();
@@ -4255,6 +4300,36 @@ void FCoreAthenaBotManager::RefreshEnemies(float Now)
                     MonsterPawns.Emplace(Monster);
                 }
             }
+        }
+        // 12.00's MANG bosses and henchmen spawn as player bot pawns (AFortPlayerPawnAthena under an AI bot controller),
+        // not as AFortAIPawn, so they are gathered separately (Core's bots excluded).
+        bool bBossListChanged = false;
+        for (const TWeakObjectPtr<AFortPawn>& Old : BossPawns)
+        {
+            AFortPawn* OldPawn = Old.Get();
+            if (!OldPawn || OldPawn->bIsDying || OldPawn->IsPendingKill() || OldPawn->GetHealth() <= 0.0f)
+            {
+                bBossListChanged = true;
+            }
+        }
+        const int32_t PreviousBossCount = BossPawns.Num();
+        BossPawns.Empty();
+        UClass* AthenaPawnClass = AFortPlayerPawnAthena::StaticClass();
+        if (AthenaPawnClass)
+        {
+            for (AActor* Actor : UGameplayStatics::GetAllActorsOfClass(Athena, AthenaPawnClass))
+            {
+                AFortPawn* Guard = Actor ? Cast<AFortPawn>(reinterpret_cast<UObject*>(Actor)) : nullptr;
+                if (Guard && !FindBot(reinterpret_cast<UObject*>(Guard)) && IsBossOrHenchmanPawn(Guard))
+                {
+                    BossPawns.Emplace(Guard);
+                }
+            }
+        }
+        if (bBossListChanged || BossPawns.Num() != PreviousBossCount)
+        {
+            // A boss or henchman appeared or went down: rebuild the loot list next tick so a dropped weapon is seen at once.
+            NextLootRefresh = 0.0f;
         }
     }
     // DBNO timing (CoreV2 #233): note when each downed pawn (player or bot) was knocked and forget it once it is revived,

@@ -6,6 +6,20 @@ Référence technique : `docs/custom-bots/01_BRAIN_AND_STATES.md` à
 
 ## 0. Statut d'intégration (mis à jour)
 
+- **Boss/sbires MANG et rythme de build (v1.4.0)** : `FCoreAthenaBotManager`
+  expose `BossPawns` (`GetBossPawns()`) pour les sbires et boss MANG 12.00
+  (pawns player-bot AI, drapeaux kill feed/points ou nom `MANG`/`Hench`/`Boss`).
+  `UpdateCurrentTarget` et le snapshot runtime les ciblent sans filtre
+  d'équipe ; `Tick` lance `Investigate(Now, true)` pour les bots sans arme
+  légendaire/mythique (`bossHuntingEnabled`, `bossHuntRange`, `bossMaxHunters`).
+  `IsBetterWeapon` et `WeaponSlotFor` priorisent les armes légendaires et
+  mythiques (remplacement de l'arme la plus faible), et `HasLiveMemory`
+  oublie les cibles mortes pour ramasser leur butin. Rythme de build :
+  `buildFightStartPhase` (défaut 4) coupe les build fights avant la fin de
+  partie ; `earlyGameBuildChance` (0,05) gate `DefensiveBuilding`, `Bunker`,
+  `CustomBotsTurboBuild` et la boîte de retraite critique au début
+  (`ShouldAllowBuild`, `ShouldStartBuildFight`). Vérifié localement (g++ sur
+  `CustomBotsCombat.cpp`, JSON valide) ; compilation CI et boot restent à faire.
 - **Bulle protectrice et pose de pièges (v1.3.0)** : `UseShieldBubble` lit
   `UFortGadgetItemDefinition::AbilitySet`, donne ses aptitudes au pawn et
   active l'aptitude `Bubble`/`Shield` (sinon la première), avec repli de

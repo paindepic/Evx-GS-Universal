@@ -62,6 +62,13 @@ namespace CustomBots
     // Infinite stairs ban: the number of ramp floors may never pass MaxFloors (2 to 3).
     bool CanAddRampFloor(const FCombatMemory& Memory, int32_t MaxFloors);
 
+    // Build pacing: before BuildFightStartPhase only Roll < EarlyGameBuildChance allows a build
+    // (0 = no early build, 0.05 = almost none); from BuildFightStartPhase on, builds are open.
+    bool ShouldAllowBuild(int32_t StormPhase, int32_t BuildFightStartPhase, float EarlyGameBuildChance, float Roll);
+
+    // Offensive build fights (1000 patterns) start at BuildFightStartPhase and later.
+    bool ShouldStartBuildFight(int32_t StormPhase, int32_t BuildFightStartPhase);
+
     // Close-range (under ShotgunRange) weapon rule: shotgun first, switch to the SMG
     // after the pump shot; returns true when the SMG should be in hand.
     bool ShouldSwapToSmg(const FCombatMemory& Memory, float Distance, float ShotgunRange, bool bHasShotgun, bool bHasSmg, float Now);

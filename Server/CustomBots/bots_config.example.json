@@ -53,7 +53,12 @@
     "buildFightAggression": 8,
     "buildFightTriggerDistance": 4500.0,
     "buildFightMinMaterials": 30,
-    "buildFightTurtleHealth": 35.0
+    "buildFightTurtleHealth": 35.0,
+    "buildFightStartPhase": 4,
+    "earlyGameBuildChance": 0.05,
+    "bossHuntingEnabled": true,
+    "bossHuntRange": 35000.0,
+    "bossMaxHunters": 4
   },
   "survival": {
     "healBandageThreshold": 50.0,

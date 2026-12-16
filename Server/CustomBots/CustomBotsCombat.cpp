@@ -65,7 +65,8 @@ namespace CustomBots
 
     bool HasLiveMemory(const FCombatMemory& Memory, float Now, float MemorySeconds)
     {
-        return Memory.Target.Get() != nullptr && Now - Memory.LastSeenAt <= MemorySeconds;
+        const AFortPawn* Target = Memory.Target.Get();
+        return Target && !Target->bIsDying && !Target->IsDead() && Now - Memory.LastSeenAt <= MemorySeconds;
     }
 
     void NoteDamaged(FCombatMemory& Memory, const AFortPawn* Attacker, float Now)
@@ -97,6 +98,20 @@ namespace CustomBots
     bool CanAddRampFloor(const FCombatMemory& Memory, int32_t MaxFloors)
     {
         return Memory.RampFloors < FMath::Clamp(MaxFloors, 1, 3);
+    }
+
+    bool ShouldAllowBuild(int32_t StormPhase, int32_t BuildFightStartPhase, float EarlyGameBuildChance, float Roll)
+    {
+        if (StormPhase >= BuildFightStartPhase)
+        {
+            return true;
+        }
+        return Roll < FMath::Clamp(EarlyGameBuildChance, 0.0f, 1.0f);
+    }
+
+    bool ShouldStartBuildFight(int32_t StormPhase, int32_t BuildFightStartPhase)
+    {
+        return StormPhase >= BuildFightStartPhase;
     }
 
     bool ShouldSwapToSmg(const FCombatMemory& Memory, float Distance, float ShotgunRange, bool bHasShotgun, bool bHasSmg, float Now)

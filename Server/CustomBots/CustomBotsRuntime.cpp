@@ -107,13 +107,14 @@ namespace
 
     // The label above the bot's head: brain state, or the two live overlays
     // TURBO-BUILD (hit while holding materials) and HEAL (low health, no enemy in sight).
-    const wchar_t* DebugStateLabel(const CustomBots::FBotSnapshot& Snapshot, const CustomBots::FCombatMemory& Combat, const CustomBots::FConfig& Config, float Now, CustomBots::EBrainState State)
+    const wchar_t* DebugStateLabel(const CustomBots::FBotSnapshot& Snapshot, const CustomBots::FCombatMemory& Combat, const CustomBots::FConfig& Config, float Now, int32_t StormPhase, CustomBots::EBrainState State)
     {
         if (Snapshot.bDead || Snapshot.bWarmup)
         {
             return L"NONE";
         }
-        if (Config.bTurboBuildDefensive && Snapshot.Materials > 0 && Combat.LastDamagedAt >= 0.0f && Now - Combat.LastDamagedAt <= Config.TurboBuildWindow)
+        if (Config.bTurboBuildDefensive && StormPhase >= Config.BuildFightStartPhase && Snapshot.Materials > 0 && Combat.LastDamagedAt >= 0.0f
+            && Now - Combat.LastDamagedAt <= Config.TurboBuildWindow)
         {
             return L"TURBO-BUILD";
         }
@@ -216,6 +217,36 @@ namespace
             if (!Snapshot.bEnemyVisible && Snapshot.EnemyLocation.SizeSquared() <= 0.0f)
             {
                 Snapshot.EnemyLocation = EnemyLocation;
+                Snapshot.EnemyDistance = Distance;
+            }
+        }
+        // MANG bosses and henchmen are fought too, whatever their team.
+        for (const TWeakObjectPtr<AFortPawn>& Weak : Manager.GetBossPawns())
+        {
+            AFortPawn* const Guard = Weak.Get();
+            if (!Guard || Guard == reinterpret_cast<AFortPawn*>(Pawn) || Guard->bIsDying || Guard->IsPendingKill() || Guard->GetHealth() <= 0.0f)
+            {
+                continue;
+            }
+            const FVector GuardLocation = LocationOf(Guard);
+            const float Distance = Dist3D(Location, GuardLocation);
+            if (Distance > Config.VisionRange || (BestEnemyDistance >= 0.0f && Distance >= BestEnemyDistance))
+            {
+                continue;
+            }
+            const bool bInCone = CustomBots::IsInVisionCone(Location, ViewerYaw, GuardLocation, Config.VisionConeDegrees);
+            const bool bSeen = bInCone && CustomBots::HasStrictLineOfSight(Pawn, Eye, GuardLocation + FVector(0.0f, 0.0f, 50.0f), Guard);
+            if (bSeen)
+            {
+                CustomBots::NoteTargetSeen(Runtime.Combat, Guard, GuardLocation, Now);
+                Snapshot.bEnemyVisible = true;
+                Snapshot.EnemyLocation = GuardLocation;
+                Snapshot.EnemyDistance = Distance;
+                BestEnemyDistance = Distance;
+            }
+            if (!Snapshot.bEnemyVisible && Snapshot.EnemyLocation.SizeSquared() <= 0.0f)
+            {
+                Snapshot.EnemyLocation = GuardLocation;
                 Snapshot.EnemyDistance = Distance;
             }
         }
@@ -343,7 +374,9 @@ namespace
 
         const CustomBots::EBrainState Previous = Runtime.Brain.State;
         const CustomBots::EBrainState Next = CustomBots::ChooseState(Snapshot, Runtime.Brain);
-        const wchar_t* const DisplayName = DebugStateLabel(Snapshot, Runtime.Combat, Config, Now, Next);
+        AFortGameModeAthena* const GameMode = Manager.GetGameMode();
+        const int32_t StormPhase = GameMode ? static_cast<int32_t>(GameMode->SafeZonePhase) : 0;
+        const wchar_t* const DisplayName = DebugStateLabel(Snapshot, Runtime.Combat, Config, Now, StormPhase, Next);
         if (Next != Previous)
         {
             Runtime.Brain.State = Next;
@@ -414,10 +447,8 @@ namespace
         default:
             break;
         }
-        AFortGameModeAthena* const GameMode = Manager.GetGameMode();
         const bool bBeingShot = Runtime.Combat.LastDamagedAt >= 0.0f && Now - Runtime.Combat.LastDamagedAt <= Config.TurboBuildWindow;
         const bool bNeedsRotation = Snapshot.bInStorm || Snapshot.bOutsideNextZone || Snapshot.bStormUrgent;
-        const int32_t StormPhase = GameMode ? static_cast<int32_t>(GameMode->SafeZonePhase) : 0;
         const bool bTurboBuild = CustomBots::ShouldTurboBuild(Runtime.Combat, Now, Config.TurboBuildWindow, Config.TurboBuildCooldown,
             Snapshot.Materials, Config.bTurboBuildDefensive);
         const bool bEndgameTarp = CustomBots::ShouldBuildEndgameTarp(StormPhase, Snapshot.Health, bBeingShot, bNeedsRotation,

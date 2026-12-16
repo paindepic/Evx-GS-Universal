@@ -1129,9 +1129,10 @@ static const wchar_t* RarityName(uint8_t Rarity)
 // rarer one unless it is clearly weaker, else one of the same rarity with a tenth more damage a second.
 static bool IsBetterWeapon(const FCoreAthenaBotWeapon& Found, const FCoreAthenaBotWeapon& Held)
 {
+    // Legendary and mythic guns (boss drops) win on rarity alone, even when their stats row is missing.
     if (Found.Rarity != Held.Rarity)
     {
-        return Found.Rarity > Held.Rarity && DamagePerSecond(Found) > DamagePerSecond(Held) * 0.85f;
+        return Found.Rarity > Held.Rarity && (Found.Rarity >= 4 || DamagePerSecond(Found) > DamagePerSecond(Held) * 0.85f);
     }
     return DamagePerSecond(Found) > DamagePerSecond(Held) * 1.1f;
 }
@@ -4201,6 +4202,13 @@ void FCoreAthenaBotController::Tick(float Now, float DeltaSeconds)
         {
             Intent = L"search";
         }
+        // CustomBots: a bot without a legendary/mythic gun goes after a MANG boss or henchman (keeps looting around it
+        // first), fights it, then picks up the dropped weapon.
+        else if (CustomBots::IsEnabled() && bArmed && !HasLegendaryOrBetterWeapon() && CustomBots::GetConfig().bBossHuntingEnabled && Investigate(Now, true))
+        {
+            Intent = L"boss hunt";
+            SetGoal(ECoreAthenaBotGoal::Hunt, Now);
+        }
         // A bot that just lost sight of the enemy it was fighting goes where it last saw it for a moment, instead of
         // turning away to its loot and back when it shows again.
         else if (bArmed && LastSeenTarget.Get() && !LastSeenTarget.Get()->bIsDying && Now - LastTargetInSightTime < 3.0f && Dist2D(LastKnownPosition, LastSeenTargetLocation) > 300.0f)
@@ -4715,6 +4723,43 @@ void FCoreAthenaBotController::UpdateCurrentTarget(float Now)
         Sorted *= Other == Previous ? 0.7f : 1.0f;
         Candidates.Add({ Other, Sorted, bDowned });
     }
+    // MANG bosses and henchmen (12.00+): AI guards the bot fights even when their team isn't an ordinary enemy's. A
+    // bot without a legendary/mythic gun takes them slightly first.
+    if (State != ECoreAthenaBotState::Warmup)
+    {
+        for (const TWeakObjectPtr<AFortPawn>& Weak : Manager->GetBossPawns())
+        {
+            AFortPawn* Guard = Weak.Get();
+            if (!Guard || Guard == reinterpret_cast<AFortPawn*>(Pawn) || Guard->bIsDying || Guard->IsPendingKill() || Guard->IsDead())
+            {
+                continue;
+            }
+            const float Distance = (LocationOf(Guard) - Location).Size();
+            if (Distance > (Guard == Previous ? LoseSightRadius : SightRadius))
+            {
+                continue;
+            }
+            if (bHasFacingYaw && Guard != Previous && Distance > SightAutoSuccessRange)
+            {
+                const FVector ToGuard = Direction2D(Location, LocationOf(Guard));
+                float OffAxis = FMath::Atan2(ToGuard.Y, ToGuard.X) * (180.0f / 3.1415926535897932f) - FacingYaw;
+                OffAxis = FMath::Abs(FMath::Fmod(OffAxis + 540.0f, 360.0f) - 180.0f);
+                if (ToGuard.SizeSquared() > 0.01f && OffAxis > PeripheralVisionHalfAngle)
+                {
+                    continue;
+                }
+            }
+            const bool bDowned = Guard->bIsDBNO;
+            bHasStandingCandidate = bHasStandingCandidate || !bDowned;
+            float Sorted = Distance + (bDowned ? 2000.0f : 0.0f);
+            if (!HasLegendaryOrBetterWeapon())
+            {
+                Sorted *= 0.85f;
+            }
+            Sorted *= Guard == Previous ? 0.7f : 1.0f;
+            Candidates.Add({ Guard, Sorted, bDowned });
+        }
+    }
     // A Cube Monster (an AI pawn the game's attitude says is hostile to this bot: team Monster against the HumanPvP teams)
     // that comes close, or that is the one hitting it, is fought like an enemy (CoreV2 #446: the bots let the fiends and
     // brutes beat them). Only in a match that has such pawns (FCoreAthenaBotManager::GetMonsterPawns); a player or a
@@ -4763,6 +4808,17 @@ void FCoreAthenaBotController::UpdateCurrentTarget(float Now)
             && (Now - LastHurtTime < 10.0f || !Manager->FindBot(reinterpret_cast<UObject*>(Other))))
         {
             AttackerPawn = Other;
+        }
+    }
+    if (!bWarmup && Attacker)
+    {
+        for (const TWeakObjectPtr<AFortPawn>& Weak : Manager->GetBossPawns())
+        {
+            AFortPawn* Guard = Weak.Get();
+            if (Guard && reinterpret_cast<UObject*>(static_cast<APlayerState*>(Guard->PlayerState)) == reinterpret_cast<UObject*>(Attacker))
+            {
+                AttackerPawn = Guard;
+            }
         }
     }
 
@@ -4895,6 +4951,11 @@ bool FCoreAthenaBotController::HasUsableWeapon() const
     return Algo::AnyOf(WeaponList, [this](const FCoreAthenaBotWeapon& Weapon) { return HasAmmoFor(Weapon); });
 }
 
+bool FCoreAthenaBotController::HasLegendaryOrBetterWeapon() const
+{
+    return Algo::AnyOf(WeaponList, [](const FCoreAthenaBotWeapon& Weapon) { return Weapon.Rarity >= 4; });
+}
+
 int32_t FCoreAthenaBotController::BestWeaponIndex() const
 {
     // With no threat, Epic's EquipBestWeapon chooses for the bot's DefaultWeaponSelectionDistance (11.31 0x7FF6B9D5FA90).
@@ -4978,6 +5039,36 @@ int32_t FCoreAthenaBotController::WeaponSlotFor(UFortWeaponItemDefinition* Defin
     if (WeaponList.Num() < MaxWeapons)
     {
         return -1;
+    }
+    // A legendary or mythic boss weapon replaces the weakest gun held, whatever its kind.
+    if (Found.Rarity >= 4)
+    {
+        int32_t Weakest = -1;
+        for (int32_t Index = 0; Index < WeaponList.Num(); ++Index)
+        {
+            if (Weakest < 0)
+            {
+                Weakest = Index;
+                continue;
+            }
+            const FCoreAthenaBotWeapon& Candidate = WeaponList[Index];
+            const FCoreAthenaBotWeapon& Current = WeaponList[Weakest];
+            if (Candidate.Rarity != Current.Rarity ? Candidate.Rarity < Current.Rarity
+                : TypePriority(Candidate.Type) != TypePriority(Current.Type) ? TypePriority(Candidate.Type) < TypePriority(Current.Type)
+                : DamagePerSecond(Candidate) < DamagePerSecond(Current))
+            {
+                Weakest = Index;
+            }
+        }
+        if (Weakest >= 0)
+        {
+            const FCoreAthenaBotWeapon& Held = WeaponList[Weakest];
+            if (Found.Rarity > Held.Rarity || (Found.Rarity == Held.Rarity && (DamagePerSecond(Found) > DamagePerSecond(Held) * 1.1f || TypePriority(Found.Type) > TypePriority(Held.Type))))
+            {
+                return Weakest;
+            }
+        }
+        return -2;
     }
     int32_t Worst = -2;
     float WorstPriority = TypePriority(Found.Type);
@@ -7827,34 +7918,73 @@ const wchar_t* FCoreAthenaBotController::ChooseGoal(float Now)
     return GoalName(ECoreAthenaBotGoal::Wander);
 }
 
-bool FCoreAthenaBotController::Investigate(float Now)
+bool FCoreAthenaBotController::Investigate(float Now, bool bBossOnly)
 {
 #if WITH_SERVER_CODE
     // 21.40's UFortAthenaAIBotEvaluator_Investigate (GetLastKnownPosition, SetDestination): an armed bot (two guns with
     // ammo) heads for a player within 100 m inside the safe zone, at most three bots for one player; other bots are left
     // to meet it by chance (WillEngageBot). Once the player is in sight, RangeAttack fights them.
+    // CustomBots: a bot without a legendary/mythic gun also goes after a MANG boss or henchman within
+    // combat.bossHuntRange (at most bossMaxHunters bots per guard); bBossOnly only looks for those.
     AFortPlayerPawnAthena* Pawn = GetPawn();
     const int32_t Armed = static_cast<int32_t>(Algo::CountIf(WeaponList, [this](const FCoreAthenaBotWeapon& Weapon) { return HasAmmoFor(Weapon); }));
     // A bot on a player's team stays with its players: it fights what comes to them rather than going hunting.
     if (!Pawn || Armed < 2 || Manager->PlayerTeammatesOf(this).Num() > 0)
     {
-        HuntTarget = nullptr;
+        if (!bBossOnly)
+        {
+            HuntTarget = nullptr;
+        }
         return false;
     }
+    const CustomBots::FConfig& Config = CustomBots::GetConfig();
     const FVector Location = LocationOf(Pawn);
     FVector Center;
     float Radius = 0.0f;
     const bool bHasZone = Manager->GetSafeZone(Center, Radius);
+    const auto InSafeZone = [&](const AFortPawn* Other)
+    {
+        return !bHasZone || Dist2D(LocationOf(Other), Center) < Radius;
+    };
     const auto Huntable = [&](AFortPawn* Other, float Range)
     {
         return Other && !Other->bIsDying && !Other->IsPendingKill() && Manager->TeamOfPawn(Other) != Team && Dist2D(LocationOf(Other), Location) < Range
-            && (!bHasZone || Dist2D(LocationOf(Other), Center) < Radius);
+            && InSafeZone(Other);
+    };
+    const auto HuntableBoss = [&](AFortPawn* Other, float Range)
+    {
+        return Other && !Other->bIsDying && !Other->IsPendingKill() && !Other->IsDead() && Dist2D(LocationOf(Other), Location) < Range && InSafeZone(Other);
+    };
+    const auto IsBossTarget = [this](const AFortPawn* Other)
+    {
+        for (const TWeakObjectPtr<AFortPawn>& Weak : Manager->GetBossPawns())
+        {
+            if (Weak.Get() == Other)
+            {
+                return true;
+            }
+        }
+        return false;
     };
     AFortPawn* Target = HuntTarget.Get();
-    if (Target && !Huntable(Target, HuntRange * 1.5f))
+    if (Target)
     {
-        Target = nullptr;
-        HuntTarget = nullptr;
+        if (IsBossTarget(Target))
+        {
+            if (!HuntableBoss(Target, Config.BossHuntRange * 1.5f))
+            {
+                Target = nullptr;
+                HuntTarget = nullptr;
+            }
+        }
+        else if (bBossOnly || !Huntable(Target, HuntRange * 1.5f))
+        {
+            Target = nullptr;
+            if (!bBossOnly)
+            {
+                HuntTarget = nullptr;
+            }
+        }
     }
     if (!Target)
     {
@@ -7863,16 +7993,38 @@ bool FCoreAthenaBotController::Investigate(float Now)
             return false;
         }
         NextHuntSearch = Now + 3.0f;
-        float Best = HuntRange;
-        for (const TWeakObjectPtr<AFortPawn>& Weak : Manager->GetEnemyPawns())
+        bool bBossTarget = false;
+        if (Config.bBossHuntingEnabled && (bBossOnly || !HasLegendaryOrBetterWeapon()))
         {
-            AFortPawn* Other = Weak.Get();
-            if (!Huntable(Other, Best) || Manager->FindBot(reinterpret_cast<UObject*>(Other)) || Manager->CountHuntersOf(Other, this) >= MaxHuntersPerPlayer)
+            float BestBoss = Config.BossHuntRange;
+            for (const TWeakObjectPtr<AFortPawn>& Weak : Manager->GetBossPawns())
             {
-                continue;
+                AFortPawn* Guard = Weak.Get();
+                if (!HuntableBoss(Guard, BestBoss) || Manager->CountHuntersOf(Guard, this) >= Config.BossMaxHunters)
+                {
+                    continue;
+                }
+                BestBoss = Dist2D(LocationOf(Guard), Location);
+                Target = Guard;
             }
-            Best = Dist2D(LocationOf(Other), Location);
-            Target = Other;
+            if (Target)
+            {
+                bBossTarget = true;
+            }
+        }
+        if (!Target && !bBossOnly)
+        {
+            float Best = HuntRange;
+            for (const TWeakObjectPtr<AFortPawn>& Weak : Manager->GetEnemyPawns())
+            {
+                AFortPawn* Other = Weak.Get();
+                if (!Huntable(Other, Best) || Manager->FindBot(reinterpret_cast<UObject*>(Other)) || Manager->CountHuntersOf(Other, this) >= MaxHuntersPerPlayer)
+                {
+                    continue;
+                }
+                Best = Dist2D(LocationOf(Other), Location);
+                Target = Other;
+            }
         }
         if (!Target)
         {
@@ -7880,11 +8032,19 @@ bool FCoreAthenaBotController::Investigate(float Now)
         }
         HuntTarget = Target;
         ++Hunts;
-        UE_LOG(LogAthenaBots, Log, TEXT("Battle Royale bots: %s goes after %s %.0f m away"), *BotName, *NameOf(Target), Best / 100.0f);
+        if (bBossTarget)
+        {
+            UE_LOG(LogAthenaBots, Log, TEXT("Battle Royale bots: %s goes after a MANG guard %s %.0f m away"), *BotName, *NameOf(Target), Dist2D(LocationOf(Target), Location) / 100.0f);
+        }
+        else
+        {
+            UE_LOG(LogAthenaBots, Log, TEXT("Battle Royale bots: %s goes after %s %.0f m away"), *BotName, *NameOf(Target), Dist2D(LocationOf(Target), Location) / 100.0f);
+        }
     }
     MoveTowards(LocationOf(Target), Now, 300.0f);
     return true;
 #else
+    (void)bBossOnly;
     return false;
 #endif
 }
@@ -9838,6 +9998,22 @@ bool FCoreAthenaBotController::BreakUpThroughCeiling(float Now, const FVector& L
 #endif
 }
 
+#if WITH_SERVER_CODE
+// CustomBots build pacing: build fights start at combat.buildFightStartPhase (SafeZonePhase); before it, a
+// defensive build only passes with earlyGameBuildChance (0 = none, 0.05 = almost none).
+static bool CustomBotsBuildAllowed(const FCoreAthenaBotManager* InManager, bool bBuildFight)
+{
+    const CustomBots::FConfig& Config = CustomBots::GetConfig();
+    AFortGameModeAthena* GameMode = InManager ? InManager->GetGameMode() : nullptr;
+    const int32_t StormPhase = GameMode ? static_cast<int32_t>(GameMode->SafeZonePhase) : 0;
+    if (bBuildFight)
+    {
+        return CustomBots::ShouldStartBuildFight(StormPhase, Config.BuildFightStartPhase);
+    }
+    return CustomBots::ShouldAllowBuild(StormPhase, Config.BuildFightStartPhase, Config.EarlyGameBuildChance, FMath::FRand());
+}
+#endif
+
 bool FCoreAthenaBotController::DefensiveBuilding(float Now, AFortPawn* Attacker)
 {
 #if WITH_SERVER_CODE
@@ -9849,6 +10025,10 @@ bool FCoreAthenaBotController::DefensiveBuilding(float Now, AFortPawn* Attacker)
     AFortPlayerPawnAthena* Pawn = GetPawn();
     if (!Pawn || !Attacker || Now < NextDefensiveBuildTime || BuildQueue.Descriptors.Num() > 0 || State != ECoreAthenaBotState::Landed || !Pawn->bCanBeDamaged || Pawn->bIsDBNO
         || Natives::ABuildingActor_InitializeBuildingActorIndex < 0 || Natives::ABuildingActor_PostInitializeSpawnedBuildingActorIndex < 0)
+    {
+        return false;
+    }
+    if (CustomBots::IsEnabled() && !CustomBotsBuildAllowed(Manager, false))
     {
         return false;
     }
@@ -9906,6 +10086,10 @@ bool FCoreAthenaBotController::Bunker(float Now, AFortPawn* Threat, bool bUnknow
     AFortPlayerPawnAthena* Pawn = GetPawn();
     if (!Pawn || Now < NextBunkerTime || BuildQueue.Descriptors.Num() > 0 || State != ECoreAthenaBotState::Landed || !Pawn->bCanBeDamaged || Pawn->bIsDBNO
         || Natives::ABuildingActor_InitializeBuildingActorIndex < 0 || Natives::ABuildingActor_PostInitializeSpawnedBuildingActorIndex < 0)
+    {
+        return false;
+    }
+    if (CustomBots::IsEnabled() && !CustomBotsBuildAllowed(Manager, false))
     {
         return false;
     }
@@ -9990,6 +10174,10 @@ bool FCoreAthenaBotController::CustomBotsTurboBuild(float Now, AFortPawn* Threat
     }
     const CustomBots::FConfig& Config = CustomBots::GetConfig();
     if (!Config.bTurboBuildDefensive || GetMaterialCount() <= 0)
+    {
+        return false;
+    }
+    if (!CustomBotsBuildAllowed(Manager, false))
     {
         return false;
     }
@@ -10084,6 +10272,11 @@ bool FCoreAthenaBotController::CustomBotsBuildFightTick(float Now, bool bHeading
 #if WITH_SERVER_CODE
     const CustomBots::FConfig& Config = CustomBots::GetConfig();
     if (!Config.bBuildFightEnabled)
+    {
+        CustomBotsResetBuildFight();
+        return false;
+    }
+    if (!CustomBotsBuildAllowed(Manager, true))
     {
         CustomBotsResetBuildFight();
         return false;
@@ -10414,7 +10607,12 @@ bool FCoreAthenaBotController::CustomBotsCriticalRetreat(float Now)
         return false;
     }
     const FVector ThreatLocation = LocationOf(Threat);
-    // Box up first when materials allow it: four walls and a roof through the base queue, no random roll.
+    // Box up first when materials allow it: four walls and a roof through the base queue, no random roll. Early game
+    // (before buildFightStartPhase) it is almost never allowed (earlyGameBuildChance); the bot runs away instead.
+    if (Now >= NextCustomRetreatBoxAt && CustomBots::IsEnabled() && !CustomBotsBuildAllowed(Manager, false))
+    {
+        NextCustomRetreatBoxAt = Now + 1.5f;
+    }
     if (Now >= NextCustomRetreatBoxAt && GetMaterialCount() > 0 && Natives::ABuildingActor_InitializeBuildingActorIndex >= 0
         && Natives::ABuildingActor_PostInitializeSpawnedBuildingActorIndex >= 0)
     {

@@ -487,6 +487,11 @@ namespace
             Config.BuildFightTriggerDistance = FMath::Clamp(ReadFloat(Combat, L"buildFightTriggerDistance", Config.BuildFightTriggerDistance), 500.0f, 10000.0f);
             Config.BuildFightMinMaterials = FMath::Clamp(ReadInt(Combat, L"buildFightMinMaterials", Config.BuildFightMinMaterials), 10, 300);
             Config.BuildFightTurtleHealth = FMath::Clamp(ReadFloat(Combat, L"buildFightTurtleHealth", Config.BuildFightTurtleHealth), 1.0f, 100.0f);
+            Config.BuildFightStartPhase = FMath::Clamp(ReadInt(Combat, L"buildFightStartPhase", Config.BuildFightStartPhase), 0, 32);
+            Config.EarlyGameBuildChance = FMath::Clamp(ReadFloat(Combat, L"earlyGameBuildChance", Config.EarlyGameBuildChance), 0.0f, 1.0f);
+            Config.bBossHuntingEnabled = ReadBool(Combat, L"bossHuntingEnabled", Config.bBossHuntingEnabled);
+            Config.BossHuntRange = FMath::Clamp(ReadFloat(Combat, L"bossHuntRange", Config.BossHuntRange), 2000.0f, 100000.0f);
+            Config.BossMaxHunters = FMath::Clamp(ReadInt(Combat, L"bossMaxHunters", Config.BossMaxHunters), 1, 12);
         }
         if (const FJsonValue* const Survival = Section(Root, L"survival"))
         {

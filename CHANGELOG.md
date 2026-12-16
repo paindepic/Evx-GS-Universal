@@ -1,5 +1,60 @@
 # Changelog — Evx (EvolutionX)
 
+## [v1.4.0] — 16 décembre 2026
+
+### CustomBots — Boss et sbires MANG, armes légendaires et rythme de build
+
+- **Détection des boss et sbires (MANG, 12.00+)** : `FCoreAthenaBotManager`
+  remplit `BossPawns` (`GetBossPawns()`) toutes les 0,5 s avec les
+  `AFortPlayerPawnAthena` vivants, hors joueurs et hors bots Core, dont la
+  classe coupe le kill feed ou les points
+  (`bShouldPawnDeathDisplayOnKillFeed` / `bShouldPawnAwardPoints` faux) ou dont
+  le nom contient `MANG`, `Hench` ou `Boss`. Ces gardes sont des player bots
+  (`AFortAthenaAIBotController`), pas des `AFortAIPawn` : ils n'étaient ni dans
+  `EnemyPawns` ni dans `MonsterPawns`.
+- **Ciblage et riposte** : `UpdateCurrentTarget` ajoute les gardes comme
+  candidats sans filtre d'équipe, avec une priorité légère (`×0,85`) quand le
+  bot n'a pas encore de légendaire ou de mythique ; un garde qui touche le bot
+  est aussi trouvé comme attaquant. Le snapshot `CustomBotsRuntime` les voit
+  aussi (état `Hunt`).
+- **Chasse proactive** : dans `Tick`, un bot armé (deux armes avec munitions),
+  sans coéquipier joueur et sans arme légendaire/mythique, appelle
+  `Investigate(Now, true)` : il vise le garde le plus proche dans
+  `combat.bossHuntRange` (350 m par défaut), dans la zone sûre, avec au plus
+  `combat.bossMaxHunters` (4) bots par garde. Il continue de ramasser le loot
+  proche en route ; une fois le garde mort, `HasLiveMemory` invalide la cible
+  morte et le bot ramasse l'arme tombée. La disparition d'un garde dans
+  `BossPawns` remet `NextLootRefresh` à zéro pour reconstruire la liste de
+  loot au tick suivant (au lieu d'attendre 3 s).
+- **Armes de boss** : `IsBetterWeapon` accepte un légendaire ou un mythique sur
+  la seule rareté (même sans ligne de stats lisible) ; dans `WeaponSlotFor`,
+  une arme légendaire/mythique remplace l'arme la plus faible de
+  l'inventaire plein, quel que soit son type. `HasLegendaryOrBetterWeapon`
+  vérifie la présence d'une arme de rareté ≥ 4.
+- **Rythme de build** : `combat.buildFightStartPhase` (défaut 4, cinquième
+  cercle et après ; 0 = dès le début) bloque les build fights avant la fin de
+  partie (`CustomBotsBuildFightTick` se réinitialise et retourne `false`).
+  Avant cette phase, les constructions défensives (`DefensiveBuilding`,
+  `Bunker`, `CustomBotsTurboBuild`, boîte de `CustomBotsCriticalRetreat`) ne
+  passent que si `combat.earlyGameBuildChance` (défaut 0,05, soit presque
+  aucune) les autorise. L'Endgame Tarp garde son propre seuil
+  `survival.endgameTarpMinPhase`.
+- **Helpers purs** : `ShouldAllowBuild` et `ShouldStartBuildFight` dans
+  `CustomBotsCombat.h/.cpp`.
+- **Config** : nouvelles clés `combat.buildFightStartPhase`,
+  `earlyGameBuildChance`, `bossHuntingEnabled`, `bossHuntRange`,
+  `bossMaxHunters` ; `bots_config.example.json` et documentation mis à jour.
+- **Vérification locale** : `CustomBotsCombat.cpp` compilé avec g++
+  (`ShouldAllowBuild`, `ShouldStartBuildFight`, `HasLiveMemory` sur cible
+  vivante/morte → OK) ; `bots_config.example.json` validé (JSON valide).
+  Compilation MSVC via CI et boot en jeu restent à faire.
+- **Limites** : la détection MANG dépend des drapeaux ou des noms de classes
+  du build ; la chute des armes repose sur le `DropItemsOnDeath` natif déjà
+  redirigé par Evx. La chasse réelle, le ramassage des armes mythiques et le
+  déclenchement des build fights en fin de partie restent à confirmer en boot.
+
+Evx ❤️
+
 ## [v1.3.0] — 16 décembre 2026
 
 ### CustomBots — Bulle protectrice et pose de pièges

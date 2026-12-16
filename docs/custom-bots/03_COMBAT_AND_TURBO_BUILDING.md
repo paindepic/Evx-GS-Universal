@@ -61,9 +61,11 @@ Fonctions :
 
 - `NoteTargetSeen(Memory, Target, Location, Now)` : remplit `Target`,
   `LastKnownLocation`, `LastSeenAt`.
-- `HasLiveMemory(Memory, Now, MemorySeconds)` : `Target` valide et
-  `Now - LastSeenAt <= targetMemorySeconds` (défaut 5 s). La cible est
-  poursuivie à sa dernière position pendant 5 s même sans ligne de vue.
+- `HasLiveMemory(Memory, Now, MemorySeconds)` : `Target` vivante (ni
+  `bIsDying` ni `IsDead()`) et `Now - LastSeenAt <= targetMemorySeconds`
+  (défaut 5 s). La cible est poursuivie à sa dernière position pendant 5 s
+  même sans ligne de vue ; une cible morte libère la mémoire, et le bot
+  ramasse ensuite l'arme tombée.
 - `NoteDamaged(Memory, Attacker, Now)` : mémorise l'heure et l'attaquant.
 - Appelées depuis `CustomBots::OnBotDamaged` (ancrage 3) et `RunBotThink`.
 
@@ -122,6 +124,15 @@ contrôleur de base (`BuildPiece`).
 Le contrôleur de base contient déjà `DefensiveBuilding` (mur ou mur + rampe)
 et `Bunker` (boîte 1x1 + plafond + rampe intérieure). Le module fournit le
 test de déclenchement et le cooldown ; il ne remplace pas ces fonctions.
+
+**Rythme de début de partie (v1.4.0)** : tant que `SafeZonePhase <
+combat.buildFightStartPhase` (défaut 4), ces trois constructions
+(`DefensiveBuilding`, `Bunker`, `CustomBotsTurboBuild`) et la boîte de
+`CustomBotsCriticalRetreat` ne passent que si
+`ShouldAllowBuild(phase, startPhase, earlyGameBuildChance, tirage)` est vrai.
+Avec `earlyGameBuildChance = 0.05` (défaut), les bots construisent presque
+jamais au début ; à partir de `buildFightStartPhase`, le tirage n'est plus
+utilisé et les constructions sont ouvertes.
 
 ## 6. Prise de boîte, édition et remise à zéro
 
@@ -220,6 +231,11 @@ infinie ni de bot perché hors de portée.
 | `combat.boxEditMaxDistance` | 4000.0 | distance max de l'ennemi pour éditer le mur (uu) |
 | `combat.boxEditEnemyWalls` | true | édite aussi le mur plein de l'équipe ennemie (équipe conservée) |
 | `combat.boxEditTriangle` | true | essaie une classe triangle avant la fenêtre |
+| `combat.buildFightStartPhase` | 4 | phase de tempête (`SafeZonePhase`) où commencent les build fights (0 = dès le début) |
+| `combat.earlyGameBuildChance` | 0.05 | probabilité (0-1) de construction défensive avant `buildFightStartPhase` |
+| `combat.bossHuntingEnabled` | true | active la chasse aux boss et sbires MANG (12.00+) |
+| `combat.bossHuntRange` | 35000.0 | portée de chasse d'un garde (uu, 350 m ; bornée 2000-100000) |
+| `combat.bossMaxHunters` | 4 | nombre max de bots qui poursuivent le même garde (1-12) |
 
 ## 10. Vérification
 
@@ -301,4 +317,43 @@ honorée par `RangeAttack`, qui continue de tirer et pousse le bot vers
 l'ennemi. Les murs avant sont ignorés tant que `boxEditEnabled` est faux.
 Paramètres : `buildFightEnabled`, `buildFightAggression`,
 `buildFightTriggerDistance`, `buildFightMinMaterials`,
-`buildFightTurtleHealth` (section `combat`).
+`buildFightTurtleHealth`, `buildFightStartPhase`, `earlyGameBuildChance`
+(section `combat`).
+
+## 12. Chasse aux boss et sbires MANG (v1.4.0)
+
+En 12.00, les sbires et boss MANG sont des player bots (`AFortPlayerPawnAthena`
+sous `AFortAthenaAIBotController`), pas des `AFortAIPawn` : ils n'apparaissaient
+ni dans `GetEnemyPawns()` ni dans `GetMonsterPawns()`. Le manager les collecte
+dans `FCoreAthenaBotManager::BossPawns` (`GetBossPawns()`) toutes les 0,5 s :
+pawns vivants, hors joueurs (`AFortPlayerControllerAthena`) et hors bots Core,
+dont `bShouldPawnDeathDisplayOnKillFeed` ou `bShouldPawnAwardPoints` est faux,
+ou dont le nom de pawn/classe contient `MANG`, `Hench` ou `Boss`.
+
+- **Combat** : `UpdateCurrentTarget` ajoute ces gardes aux candidats sans
+  filtre d'équipe ; un garde qui blesse le bot est aussi retrouvé comme
+  attaquant. Un bot sans arme légendaire/mythique (`HasLegendaryOrBetterWeapon`,
+  rareté ≥ 4) les trie 15 % plus près. Le snapshot du runtime les inclut aussi
+  dans la vision (`Hunt`).
+- **Chasse proactive** : dans `Tick`, un bot avec au moins deux armes à
+  munitions, sans coéquipier joueur et sans arme légendaire/mythique appelle
+  `Investigate(Now, true)`. Il retient le garde le plus proche dans
+  `bossHuntRange`, dans la zone sûre, avec au plus `bossMaxHunters` bots par
+  garde (`CountHuntersOf`). `bossHuntingEnabled: false` coupe cette chasse
+  (le garde reste attaqué s'il est vu ou s'il tire).
+- **Armes de boss** : `RefreshLoot` capture déjà les pickups d'armes avec
+  munitions ; `IsBetterWeapon` accepte un légendaire/mythique sur la seule
+  rareté, et `WeaponSlotFor` remplace l'arme la plus faible de l'inventaire
+  plein par une arme de rareté ≥ 4, même d'un autre type. `HasLiveMemory`
+  invalide une cible morte : le bot cesse de la poursuivre et `Loot` ramasse
+  l'arme tombée.
+- **Chute des armes** : elle reste assurée par le `DropItemsOnDeath` natif
+  d'`AFortAthenaAIBotController`, déjà redirigé par Evx pour les pawns de bots
+  natifs (12.00). Quand un garde meurt (liste `BossPawns` modifiée),
+  `NextLootRefresh` est remis à zéro : la liste de loot est reconstruite au
+  tick suivant au lieu d'attendre 3 s, et le bot voit vite l'arme tombée.
+
+Vérification locale : `CustomBotsCombat.cpp` compilé avec g++ (`ShouldAllowBuild`,
+`ShouldStartBuildFight`, `HasLiveMemory` vivante/morte) ; JSON de config valide.
+La détection réelle des gardes, leur mort et le ramassage des armes sont à
+confirmer en boot 12.00.

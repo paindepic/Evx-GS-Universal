@@ -656,8 +656,9 @@ private:
     bool PursueGoal(ECoreAthenaBotGoal InGoal, float Now);
     void SetGoal(ECoreAthenaBotGoal NewGoal, float Now);
     // 21.40's UFortAthenaAIBotEvaluator_Investigate: an armed bot with nothing left to loot heads for a player near it
-    // (a few bots at most go for the same one), and for an enemy it just lost sight of.
-    bool Investigate(float Now);
+    // (a few bots at most go for the same one), and for an enemy it just lost sight of. bBossOnly: only a MANG boss or
+    // henchman, for a bot without a legendary/mythic gun (combat.bossHuntingEnabled, bossHuntRange, bossMaxHunters).
+    bool Investigate(float Now, bool bBossOnly = false);
     // 21.40's UFortAthenaAIBotEvaluator_SelectNextPOI (FindNextBestPOI, SetNextDestination, ClearNextDestination): the
     // spot looted out, the next one nearby inside the safe zone (FCoreAthenaBotManager::FindNextBestPOI).
     bool SelectNextPOI(float Now);
@@ -719,6 +720,8 @@ private:
     void TakeStormDamage(float Now);
 
     bool HasUsableWeapon() const;
+    // Whether the bot holds a legendary or mythic gun (rarity 4+), boss drops included.
+    bool HasLegendaryOrBetterWeapon() const;
     bool HasAmmoFor(const FCoreAthenaBotWeapon& Weapon) const;
     // Ammo to reload the weapon from: its reserve, or none needed (bInfiniteAmmo).
     bool HasReserveFor(const FCoreAthenaBotWeapon& Weapon) const;

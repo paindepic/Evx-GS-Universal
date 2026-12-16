@@ -27,8 +27,8 @@
 | Système | Détails |
 | --- | --- |
 | 🧠 **Cerveau CustomBots** | 9 états (`None`, `Storm`, `Regroup`, `Hunt`, `Search`, `Loot`, `Harvest`, `TravelToPOI`, `Wander`), décision toutes les 0,20 s, budget de 15 ms par frame, jusqu'à 99 bots et 3 niveaux de difficulté (40 % moyens, 40 % bons, 20 % élites). |
-| 🏗️ **Build fight** | **1000 patterns uniques par bot** (10 archétypes × 100 variantes) et 4 styles : `rusher`, `high-ground`, `turtle`, `editor`. Le bot analyse PV, bouclier, distance, hauteur, cible visible, dégâts récents, arme et matériaux, puis choisit sa construction, sa prise de hauteur, sa boîte ou son rush. |
-| ⚔️ **Combat & survie** | Turbo-build défensif, prise de boîte, édition de fenêtre (option `boxEditEnabled`), combo pompe → PM, soins à couvert, retraite critique sous 35 PV et Endgame Tarp. |
+| 🏗️ **Build fight** | **1000 patterns uniques par bot** (10 archétypes × 100 variantes) et 4 styles : `rusher`, `high-ground`, `turtle`, `editor`. Le bot analyse PV, bouclier, distance, hauteur, cible visible, dégâts récents, arme et matériaux, puis choisit sa construction, sa prise de hauteur, sa boîte ou son rush. **Début de partie calme** (`earlyGameBuildChance` 0,05) et **vrais build fights en fin de partie** à partir de `buildFightStartPhase` (défaut 4). |
+| ⚔️ **Combat & survie** | **Chasse aux boss et sbires MANG** (12.00+) pour récupérer leurs armes légendaires/mythiques, priorité aux armes de boss dans l'inventaire, turbo-build défensif, prise de boîte, édition de fenêtre (option `boxEditEnabled`), combo pompe → PM, soins à couvert, retraite critique sous 35 PV et Endgame Tarp. |
 | 🚌 **Navigation & équipe** | Saut de bus optimal, piqué et voile, véhicules, rotation tempête, réanimation à 50 m, regroupement à 25 m et émotes après élimination. |
 | 🧰 **Outils** | Fichier `bots_config.json`, commande `testbot`, utilitaires (faille à emporter, Boogie-Woogie, grappin, tremplin) et gestion des pièges. Compatible avec les builds Fortnite x64 pris en charge par Core V2 (1.1+). |
 
@@ -54,6 +54,11 @@ Placez `bots_config.json` à côté de `Core.dll` (ou indiquez son chemin avec l
     "buildFightTriggerDistance": 4500.0,
     "buildFightMinMaterials": 30,
     "buildFightTurtleHealth": 35.0,
+    "buildFightStartPhase": 4,
+    "earlyGameBuildChance": 0.05,
+    "bossHuntingEnabled": true,
+    "bossHuntRange": 35000.0,
+    "bossMaxHunters": 4,
     "boxEditEnabled": false
   }
 }
@@ -95,8 +100,8 @@ Sortie : `x64\Release\Core.dll`, `CoreClient.dll` et `CoreRedirect.dll`.
 | System | Details |
 | --- | --- |
 | 🧠 **CustomBots brain** | 9 states (`None`, `Storm`, `Regroup`, `Hunt`, `Search`, `Loot`, `Harvest`, `TravelToPOI`, `Wander`), decisions every 0.20 s, 15 ms per-frame budget, up to 99 bots and 3 difficulty tiers (40% medium, 40% good, 20% elite). |
-| 🏗️ **Build fight** | **1000 unique patterns per bot** (10 archetypes × 100 variants) and 4 styles: `rusher`, `high-ground`, `turtle`, `editor`. The bot reads health, shield, distance, height, target visibility, recent damage, weapon and materials, then picks its build, high ground, box play or rush. |
-| ⚔️ **Combat & survival** | Defensive turbo-build, enemy box taking, window editing (opt-in `boxEditEnabled`), pump → SMG combo, covered healing, critical retreat below 35 HP and endgame tarp. |
+| 🏗️ **Build fight** | **1000 unique patterns per bot** (10 archetypes × 100 variants) and 4 styles: `rusher`, `high-ground`, `turtle`, `editor`. The bot reads health, shield, distance, height, target visibility, recent damage, weapon and materials, then picks its build, high ground, box play or rush. **Quiet early game** (`earlyGameBuildChance` 0.05) and **real build fights late game** from `buildFightStartPhase` (default 4). |
+| ⚔️ **Combat & survival** | **MANG boss and henchman hunting** (12.00+) for their legendary/mythic weapons, boss weapon priority in the inventory, defensive turbo-build, enemy box taking, window editing (opt-in `boxEditEnabled`), pump → SMG combo, covered healing, critical retreat below 35 HP and endgame tarp. |
 | 🚌 **Navigation & team** | Optimal bus jump, dive and glide, vehicles, storm rotation, revive at 50 m, regroup at 25 m and safe emotes after eliminations. |
 | 🧰 **Tools** | `bots_config.json`, `testbot` command, utility items (Rift-to-Go, Boogie Bomb, Grappler, Launch Pad) and trap handling. Supports the Fortnite x64 builds handled by Core V2 (1.1+). |
 
@@ -122,6 +127,11 @@ Place `bots_config.json` next to `Core.dll` (or point to it with the `BOTS_CONFI
     "buildFightTriggerDistance": 4500.0,
     "buildFightMinMaterials": 30,
     "buildFightTurtleHealth": 35.0,
+    "buildFightStartPhase": 4,
+    "earlyGameBuildChance": 0.05,
+    "bossHuntingEnabled": true,
+    "bossHuntRange": 35000.0,
+    "bossMaxHunters": 4,
     "boxEditEnabled": false
   }
 }

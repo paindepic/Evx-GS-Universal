@@ -83,6 +83,15 @@ namespace CustomBots
         float BuildFightTriggerDistance = 4500.0f;
         int32_t BuildFightMinMaterials = 30;
         float BuildFightTurtleHealth = 35.0f;
+        // Build pacing: the storm phase (AFortGameModeAthena::SafeZonePhase) from which build fights start.
+        // 0 = from the start, 4 = late game (5th circle and later).
+        int32_t BuildFightStartPhase = 4;
+        // Chance (0 to 1) that an early defensive build is still allowed before BuildFightStartPhase; 0.05 = almost none.
+        float EarlyGameBuildChance = 0.05f;
+        // Boss and henchman hunting (12.00 MANG guards): bots without a legendary or mythic gun go after them.
+        bool bBossHuntingEnabled = true;
+        float BossHuntRange = 35000.0f;
+        int32_t BossMaxHunters = 4;
 
         // --- Survival, vehicles and items (04_SURVIVAL_VEHICLES_AND_ITEMS.md) ---
         float HealBandageThreshold = 50.0f;

@@ -28,6 +28,17 @@ et en vue, il arrête de construire et prend le tir depuis son point haut.
 | `buildFightTriggerDistance` | `4500` | Distance de déclenchement (uu, plan horizontal), multipliée par `0,55 + 0,045 × agression` et par `1,25` si le bot est touché. |
 | `buildFightMinMaterials` | `30` | Matériaux minimums (tous types confondus) pour lancer un build fight. |
 | `buildFightTurtleHealth` | `35` | Sous ce seuil de vie, un bot touché ou proche bascule sur une boîte de défense. |
+| `buildFightStartPhase` | `4` | Phase de tempête (`SafeZonePhase`) à partir de laquelle les build fights démarrent : `0` = dès le début, `4` = cinquième cercle et après (fin de partie), plafonné à 32. |
+| `earlyGameBuildChance` | `0.05` | Avant `buildFightStartPhase`, probabilité (0 à 1) qu'une construction défensive soit quand même autorisée ; `0` = aucune, `0.05` = presque aucune. |
+
+**Rythme de partie** : tant que `SafeZonePhase < buildFightStartPhase`,
+`CustomBotsBuildFightTick` se réinitialise et ne lance aucun pattern. Les
+constructions défensives du contrôleur (`DefensiveBuilding`, `Bunker`,
+`CustomBotsTurboBuild`, boîte de `CustomBotsCriticalRetreat`) ne passent que
+si le tirage `earlyGameBuildChance` les autorise : les bots restent calmes au
+début. À partir de `buildFightStartPhase`, les build fights et les
+constructions défensives sont ouverts sans tirage. Mettre
+`buildFightStartPhase: 0` rétablit les build fights dès le début.
 
 Une cible non visible et qui ne tire pas n'est chassée que jusqu'à 18 m
 (`Reach` plafonné) : le bot garde ses matériaux pour un combat qu'il voit.
@@ -101,6 +112,8 @@ chaque archétype, soit les 1000 patterns, dans un ordre qui lui est propre.
 
 - `CustomBotsBuildFightTick(Now, bHeadingForSafeZone)` est appelé dans `Tick`
   après `CustomBotsCriticalRetreat` et avant `RangeAttack` :
+  - avant `buildFightStartPhase`, il se réinitialise et retourne `false`
+    (aucun build fight en début de partie) ;
   - si une file de construction est active, il attend (c'est
     `TickBuildingQueue` du contrôleur de base qui pose les pièces) ;
   - si le beat courant n'est pas encore construit, il convertit les pièces du
@@ -143,6 +156,9 @@ Battle Royale bots: Bot_12 starts build-fight pattern 487/1000
 Vérifié localement (g++ sur le module pur) : 1000 patterns générés,
 `UniquePieces = 1000`, `UniqueFull = 1000`, 100/100 variantes uniques par
 archétype, bornes et cônes en dernier valides, décisions de boîte à basse vie
-et de high-ground retake conformes. Non vérifié en jeu : la pose réelle des
-rampes enchaînées, la montée sur rampe et le saut de ruée demandent un boot de
-contrôle.
+et de high-ground retake conformes. Rythme de build vérifié aussi localement
+(g++ sur `CustomBotsCombat.cpp`) : `ShouldAllowBuild` (phase 0 → refus sauf
+si `Roll < 0,05`, phase 4+ → vrai) et `ShouldStartBuildFight` (phase 3 →
+faux, phase 4+ → vrai). Non vérifié en jeu : la pose réelle des rampes
+enchaînées, la montée sur rampe, le saut de ruée et le déclenchement au bon
+cercle demandent un boot de contrôle.

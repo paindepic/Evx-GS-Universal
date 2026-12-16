@@ -269,6 +269,9 @@ public:
     // bot to fight back at one hostile to it (IsHostileTo). Empty where a match has none, and where the build has no
     // UFortKismetLibrary::GetTeamAffiliation to ask the attitude with.
     const TArray<TWeakObjectPtr<AFortPawn>>& GetMonsterPawns() const { return MonsterPawns; }
+    // Server/CustomBots: 12.00's MANG bosses and henchmen (live AI player-bot pawns whose class turns off the kill feed
+    // and elimination points, or whose name says MANG/Hench/Boss), for the bots to hunt and loot. Empty elsewhere.
+    const TArray<TWeakObjectPtr<AFortPawn>>& GetBossPawns() const { return BossPawns; }
     // The game's own attitude (UFortKismetLibrary::GetTeamAffiliation) of a bot's pawn towards Other is Hostile.
     static bool IsHostileTo(const AFortPawn* BotPawn, const AFortPawn* Other);
     const TArray<FCoreAthenaBotLoot>& GetLoot() const { return Loot; }
@@ -531,6 +534,7 @@ private:
     bool bBotMatchAircraftStarted = false;
     TArray<TWeakObjectPtr<AFortPawn>> EnemyPawns;
     TArray<TWeakObjectPtr<AFortPawn>> MonsterPawns;
+    TArray<TWeakObjectPtr<AFortPawn>> BossPawns;
     float NextMonsterRefresh = 0.0f;
     TArray<FCoreAthenaBotLoot> Loot;
     TArray<FCoreAthenaBotContainer> Containers;

@@ -289,8 +289,8 @@ Conséquences voulues :
 | `bOutsideNextZone` | `GetSafeZone(Center, Radius)` puis distance 2D |
 | `bStormUrgent` | hors zone suivante et `GetSafeZoneFinishShrinkTime() - Now <= 15 s` |
 | `bNeedsHeal` | `Health < healBandageThreshold` (défaut 50 PV ; le bouclier est géré par `ChooseHealItem`, doc 04) |
-| `bEnemyVisible` | cône `visionConeDegrees` + `LineTraceSingle` strict (doc 03) |
-| `bEnemyPresent` | visible, ou mémoire de cible ≤ `targetMemorySeconds` (5 s), ou son récent ≤ 5 s |
+| `bEnemyVisible` | cône `visionConeDegrees` + `LineTraceSingle` strict (doc 03), sur `GetEnemyPawns()` et les boss/sbires MANG de `GetBossPawns()` |
+| `bEnemyPresent` | visible, ou mémoire de cible vivante ≤ `targetMemorySeconds` (5 s), ou son récent ≤ 5 s |
 | `bLootNearby` | `GetLoot()` le plus proche à moins de 3000 uu |
 | `bContainerNearby` | `GetContainers()` le plus proche à moins de 4500 uu |
 | `bHasPOI` | `GetNextPOI()` puis `GetPOI(index)` |
@@ -306,7 +306,7 @@ cerveau choisit un libellé live pour chaque bot :
 | Libellé | Condition |
 | --- | --- |
 | `NONE` | bot mort ou en échauffement |
-| `TURBO-BUILD` | `turboBuildDefensive` actif, matériaux > 0 et le bot a été touché depuis ≤ `turboBuildWindow` (1,5 s par défaut) |
+| `TURBO-BUILD` | `turboBuildDefensive` actif, `SafeZonePhase >= buildFightStartPhase`, matériaux > 0 et le bot a été touché depuis ≤ `turboBuildWindow` (1,5 s par défaut) |
 | `HEAL` | `bNeedsHeal` (santé < `healBandageThreshold`) et aucun ennemi visible |
 | `TRAVELTOPOI`, `LOOT`, `HARVEST`, `SEARCH`, `HUNT`, `STORM`, `REGROUP`, `WANDER` | état courant du cerveau |
 
@@ -417,7 +417,17 @@ Structure JSON complète (toutes les clés, valeur = défaut) :
     "boxEditEnabled": false,
     "boxEditMaxDistance": 4000.0,
     "boxEditEnemyWalls": true,
-    "boxEditTriangle": true
+    "boxEditTriangle": true,
+    "buildFightEnabled": true,
+    "buildFightAggression": 8,
+    "buildFightTriggerDistance": 4500.0,
+    "buildFightMinMaterials": 30,
+    "buildFightTurtleHealth": 35.0,
+    "buildFightStartPhase": 4,
+    "earlyGameBuildChance": 0.05,
+    "bossHuntingEnabled": true,
+    "bossHuntRange": 35000.0,
+    "bossMaxHunters": 4
   },
   "survival": {
     "healBandageThreshold": 50.0,
@@ -458,6 +468,11 @@ Clés principales :
 | `brain.maxBots` | `99` | Nombre maximum de contextes suivis (1-256). |
 | `difficulty.*` | 40 / 40 / 20, niveaux 4 / 7 / 9 | Mix de difficulté par partie ; `enabled: false` conserve le niveau du panneau. |
 | `team.testBotCommandEnabled` | `true` | Autorise la commande `testbot`. |
+| `combat.buildFightStartPhase` | `4` | Phase de tempête (`SafeZonePhase`) à partir de laquelle les build fights démarrent (0 = dès le début). |
+| `combat.earlyGameBuildChance` | `0.05` | Probabilité (0-1) de construction défensive avant `buildFightStartPhase`. |
+| `combat.bossHuntingEnabled` | `true` | Active la chasse aux boss et sbires MANG (12.00+). |
+| `combat.bossHuntRange` | `35000` | Portée de chasse d'un garde (uu, 350 m). |
+| `combat.bossMaxHunters` | `4` | Bots maximum poursuivant le même garde. |
 
 Les sections `navigation`, `combat`, `survival` et `team` sont détaillées dans
 les documents 02 à 05. Clés de compatibilité acceptées : `debugLog` et
