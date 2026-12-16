@@ -1,15 +1,108 @@
 # 01 — Cerveau, états et cadence CPU
 
-Ce document décrit l'architecture de la couche `CustomBots`, ses 4 points
-d'ancrage dans CoreV2, la machine à 9 états, le mix de difficulté par partie et
-la structure complète de `bots_config.json`. Cible : CoreV2 10.40 → Chapitre 2
-12.41, via la réflexion dynamique native (aucun offset spécifique à une seule
-version).
+Ce document analyse d'abord comment `Server/` (Core.dll) s'appuie sur le tick,
+les événements `ProcessEvent`, le cycle de match et la réflexion UE4 de CoreV2.
+Il décrit ensuite le module isolé `Server/CustomBots/` : ses 4 ancrages, sa
+machine à 9 états, le mix de difficulté par partie et la structure complète de
+`bots_config.json`. Cible : CoreV2 10.40 → Chapitre 2 12.41, via la réflexion
+dynamique native (aucun offset spécifique à une seule version).
 
 Le module vit dans `Server/CustomBots/` et compile uniquement dans `Core.dll`
 (projet `Server/Server.vcxproj`, `WITH_SERVER_CODE=1`). Il n'est pas compilé
 dans `CoreClient.dll` ni dans `CoreRedirect.dll` : chaque référence dans les
 fichiers partagés est entourée de `#if WITH_SERVER_CODE`.
+
+## 0. Analyse brève : `Server/` et le cycle de vie CoreV2
+
+### 0.1 Démarrage, `Tick` et cadence serveur
+
+- `Server/dllmain.cpp` appelle `Boot::Initialize()` à l'attachement de
+  `Core.dll`. `Server/Boot.cpp` initialise le log, MinHook, les permissions de
+  triche et les réglages serveur, puis `InstallHooks()` prépare les points
+  d'entrée du jeu (swaps de vtables et redirections de fonctions strippées
+  uniquement ; les fonctions intactes sont appelées par leurs API).
+- Le travail long de démarrage est poussé sur la première frame du game thread
+  via `GameThread::Enqueue` (`Core/Public/GameThread.h`), avant les ticks du
+  monde. `Boot.cpp` y fixe la cadence serveur avec
+  `UGameEngine::SetServerTickRate()` (30 Hz) et résout les finders et classes
+  dynamiques (`Finder::Resolve...`).
+- Un `Tick` de jeu CoreV2 vient du tick du monde Unreal ou de la fonction de
+  tick d'un acteur/manager. Le manager de bots enregistre sa propre
+  `FCoreAthenaBotManagerTickFunction` (`TG_PrePhysics`, chaque frame, activée
+  sur serveur dédié) ; si l'enregistrement `FTickFunction` n'existe pas sur le
+  build, il retombe sur un timer du `FTimerManager` du monde.
+- Conséquence pour `Server/CustomBots/` : aucun thread, aucune boucle de
+  sondage et aucun timer supplémentaire. Le cerveau est appelé depuis le
+  `Tick` existant du manager (ancre 2), avec sa propre cadence de 0,20 s par
+  bot et son budget strict de 15 ms par frame.
+
+### 0.2 `ProcessEvent` et appels de fonctions réfléchies
+
+- CoreV2 ne hooke pas globalement `UObject::ProcessEvent` (code moteur intact).
+  `Core/Public/Finder.h` et `Core/Private/Resolve.cpp` résolvent son index de
+  vtable (`Finder::ResolveProcessEvent()`, `Natives::ProcessEventIndex`) pour
+  que le moteur et les appels de fonctions Blueprint/UFunctions passent par
+  lui normalement.
+- `Core/Public/ReflectionParams.h` (`Reflection::FParams`) prépare un tampon
+  de paramètres à partir de la `UFunction`, retrouve chaque paramètre par nom
+  (`FindPropertyByName`) et appelle `Object->ProcessEvent(Function, Buffer)`
+  pour exécuter une fonction réfléchie. Les événements de jeu (dégâts, tirs,
+  changements de phase, délégués) arrivent par le flux natif du jeu et
+  `ProcessEvent` côté Unreal.
+- Seul `Server/Diag1157.cpp` installe temporairement un échange de vtable
+  `ProcessEvent` sur `UAbilitySystemComponent` (diagnostic ciblé, pas un hook
+  global). `Server/CustomBots/` n'ajoute aucun hook `ProcessEvent`.
+- Conséquence pour l'ancre 3 « ProcessEvent (tirs / dégâts) » : les tirs et
+  dégâts déclenchés par le Gameplay Ability System sont captés par les deux
+  notifications natives déjà présentes dans CoreV2 — `ApplyBotDamage` dans le
+  manager et la baisse de vie/bouclier lue dans le tick du contrôleur — puis
+  transmis à `CustomBots::OnBotDamaged`. Le flux de dégâts n'est pas modifié.
+
+### 0.3 Cycle de match
+
+- À la fin de l'initialisation du monde, `AFortGameModeZone::FinishWorldInitialization`
+  (`FortGameModeZone.cpp`) appelle `Athena->BindMatchEvents()` puis
+  `FCoreAthenaBotManager::Create(Athena)`. C'est le point de création du
+  manager de bots, utilisé comme ancre 1 (Init match) par
+  `CustomBots::OnMatchInit`.
+- `Server/Boot.cpp` installe les redirections/vtables des fonctions de game
+  mode (dont `AFortGameModeAthena::HookVTables`, `HookCallSites`,
+  `HookMatchAssignmentVTables`, `HookBuildingVTables`, les mutateurs et les
+  événements de phase). Les événements de playlist, d'échauffement, de bus,
+  de tempête et de fin de partie arrivent par les délégués et les fonctions
+  natives du jeu.
+- La phase du match est lue via `AFortGameStateAthena::GamePhase`
+  (`EAthenaGamePhase`) et ses événements `GamePhaseChanged`. Le manager
+  détecte `GetEndGame` dans son `Tick` : c'est l'ancre 4 (Fin de match),
+  `CustomBots::OnMatchEnded`, qui journalise le bilan CPU et remet le runtime
+  à zéro.
+- Les bots Core (10.40 et builds sans Phoebe) sont créés, possédés et mis à
+  jour par `FCoreAthenaBotManager` et `FCoreAthenaBotController`. Les builds à
+  bots natifs Epic (Chapitre 2) gardent leur propre mutateur Phoebe : la
+  couche `CustomBots` ne remplace pas le cycle de match, elle s'y branche.
+
+### 0.4 Réflexion UE4 dans CoreV2
+
+- `Core/Public/Reflection.h` expose `Reflection::FTypeInfo` (classe ou
+  `UScriptStruct`, nom natif et paquet, anciens noms acceptés) et
+  `Reflection::FMemberInfo` (propriété réfléchie d'un propriétaire donné, avec
+  taille, type et disponibilité `IsAvailable()`). Les offsets sont lus depuis
+  la structure Unreal résolue au runtime (`FindPropertyByName`,
+  `GetOffset_ForInternal()`), jamais écrits en dur pour une version.
+- `Finder` et `Core/Private/Resolve.cpp` retrouvent les `UFunction`, slots de
+  vtable, pointeurs de fonctions et classes par nom ou par motif propre au
+  build ; les résultats sont stockés dans `Core/Public/Natives.h` et les
+  builders `Has...`/`IsAvailable()` permettent aux builds plus anciens
+  d'ignorer proprement ce qui n'existe pas.
+- `Reflection::FParams` copie les paramètres avec `InitializeStruct` /
+  `DestroyStruct` et `UStruct::GetStructureSize` pour ne jamais dépasser la
+  frame attendue par `ProcessEvent`.
+- Conséquence pour `Server/CustomBots/` : toutes les lectures passent par les
+  accesseurs publics de `FCoreAthenaBotManager` et de
+  `FCoreAthenaBotController` (eux-mêmes construits sur cette réflexion) et par
+  les tests `Has...()` des propriétés. La classe de contrôleur est cherchée à
+  l'exécution (`/Script/FortniteGame.FortAthenaAIBotController`, repli
+  `AAIController`), sans offset ni adresse fixe.
 
 ## 1. Architecture modulaire `Server/CustomBots/`
 
@@ -27,6 +120,9 @@ fichiers partagés est entourée de `#if WITH_SERVER_CODE`.
 
 Règles appliquées :
 
+- **Module isolé** : seul `Server/CustomBots/` contient la logique ; les
+  fichiers partagés ne portent que les 4 appels d'ancrage sous
+  `#if WITH_SERVER_CODE`. Aucun nouveau hook, aucune boucle de sondage.
 - **Zéro offset hardcodé** : toutes les valeurs viennent des accesseurs publics
   de `FCoreAthenaBotManager` et `FCoreAthenaBotController`, des propriétés
   réfléchies (`APlayerState::HasPlayerNamePrivate()`, `HasPlayerId()`, etc.) et
@@ -38,7 +134,7 @@ Règles appliquées :
   (`if (!Manager)`, `if (!Pawn)`, `if (!Bot)`, `if (!World)`…). Un bot détruit
   ou en attente de destruction (`IsPendingKill()`) est ignoré.
 - **Aucun hook sur du code moteur intact** : `UObject::ProcessEvent` n'est pas
-  hooké (règle `AGENTS.md`). Voir § 2 pour l'ancre « ProcessEvent ».
+  hooké (règle `AGENTS.md`). Voir § 2.3 pour l'ancre « ProcessEvent ».
 - **Aucune boucle de sondage autonome** : le cerveau est appelé par le tick
   existant de `FCoreAthenaBotManager` (`FCoreAthenaBotManagerTickFunction` ou
   timer de repli).
