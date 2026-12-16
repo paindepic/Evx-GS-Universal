@@ -75,6 +75,14 @@ namespace CustomBots
         bool bBoxEditEnemyWalls = true;
         // Edits a triangle when the build has a triangle class, else falls back to the window edit.
         bool bBoxEditTriangle = true;
+        // Build fight: bots analyse the fight and play a rotating 1000-pattern library (10 archetypes x 100 variants):
+        // ramp rush, double ramp, high-ground retake, side pressure, turtle boxes and jump pressure.
+        bool bBuildFightEnabled = true;
+        // 1 to 10: reach and determination (higher widens the engage distance and shortens the pause between patterns).
+        int32_t BuildFightAggression = 8;
+        float BuildFightTriggerDistance = 4500.0f;
+        int32_t BuildFightMinMaterials = 30;
+        float BuildFightTurtleHealth = 35.0f;
 
         // --- Survival, vehicles and items (04_SURVIVAL_VEHICLES_AND_ITEMS.md) ---
         float HealBandageThreshold = 50.0f;

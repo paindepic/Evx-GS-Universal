@@ -48,7 +48,12 @@
     "boxEditEnabled": false,
     "boxEditMaxDistance": 4000.0,
     "boxEditEnemyWalls": true,
-    "boxEditTriangle": true
+    "boxEditTriangle": true,
+    "buildFightEnabled": true,
+    "buildFightAggression": 8,
+    "buildFightTriggerDistance": 4500.0,
+    "buildFightMinMaterials": 30,
+    "buildFightTurtleHealth": 35.0
   },
   "survival": {
     "healBandageThreshold": 50.0,

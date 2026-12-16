@@ -1,5 +1,54 @@
 # Changelog — Evx (EvolutionX)
 
+## [v1.2.0] — 16 décembre 2026
+
+### CustomBots — Build fight : cerveau, rush et 1000 patterns par bot
+
+- **Analyse de la situation** (`CustomBotsBuildFight.h/.cpp`, `ChooseBuildFight`) :
+  santé, bouclier, distance, hauteur de l'ennemi, cible visible ou encaissée,
+  dégâts récents, arme et matériaux. Le bot choisit un **archétype** parmi
+  10 : `ramp-rush`, `double-ramp`, `tower-rush`, `box-turtle`,
+  `high-ground-retake`, `side-pressure`, `protected-rush`, `box-peek`,
+  `jump-pressure`, `ramp-wall-cover`.
+- **1000 patterns différents** : 10 archétypes × 100 variantes (5 choix au
+  beat 0 × 5 au beat 1 × 4 au beat 2, plus le tempo). Vérifié localement :
+  **1000 dispositions de pièces uniques sur 1000**, 100/100 variantes uniques
+  par archétype. Chaque bot possède sa propre rotation (graine + permutation
+  modulo 100) et un style parmi `rusher`, `high-ground`, `turtle`, `editor`.
+- **Exécution** (`CustomBotsBuildFightTick`, appelé dans `Tick` avant
+  `RangeAttack`) : chaque beat est une file de construction du contrôleur de
+  base (`StartBuildingQueue`) aux délais courts (0,05–0,12 s), puis une
+  fenêtre de déplacement `Push` / `PushJump` (saut via `Character->Jump()`).
+  Pendant le rush, `CustomBotsBuildFightPushActive` fait pousser le bot de
+  4,5 m au-delà de la cible dans `RangeAttack`, qui continue de tirer. Dès que
+  l'ennemi est bien en dessous (> 2,6 m) et visible, le bot arrête de
+  construire et prend le tir depuis son point haut. Un beat bloqué (case
+  occupée, matériaux insuffisants) devient un beat de déplacement vers la
+  cellule suivante.
+- **Détermination et difficulté** : `buildFightAggression` (1–10, défaut 8)
+  élargit la portée d'engagement et raccourcit la pause entre patterns ;
+  toucher le bot étend la portée de 25 %. Une cible cachée qui ne tire pas
+  n'est chassée que jusqu'à 18 m pour garder les matériaux.
+- **Sécurité** : `WallForward` est ignoré à l'exécution tant que
+  `combat.boxEditEnabled` est faux (défaut) : les boîtes restent ouvertes
+  côté ennemi et le bot continue de voir et tirer. Aucun hook, aucun polling :
+  l'exécuteur passe par le `Tick` existant et `TickBuildingQueue`.
+- Nouvelles clés `bots_config.json` : `buildFightEnabled`,
+  `buildFightAggression`, `buildFightTriggerDistance`,
+  `buildFightMinMaterials`, `buildFightTurtleHealth` ; exemple et doc
+  `docs/custom-bots/06_BUILD_FIGHT.md` mis à jour.
+
+### Limites
+
+- Test local du module pur (g++) : 1000 patterns uniques et décisions OK ;
+  compilation MSVC par CI et boot en jeu non réalisés ici. La pose réelle des
+  rampes enchaînées, la montée sur rampe et le saut de ruée restent à
+  confirmer en jeu.
+- `boxEditEnabled` reste `false` par défaut : l'édition de fenêtre n'est pas
+  activée et les murs avant des patterns ne sont pas posés.
+
+Evx ❤️
+
 ## [v1.1.0] — 16 décembre 2026
 
 ### Binaires : sorties `Evx*.dll` supprimées

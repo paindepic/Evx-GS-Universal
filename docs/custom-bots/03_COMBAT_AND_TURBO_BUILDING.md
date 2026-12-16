@@ -286,3 +286,19 @@ Encore au stade helpers, non branchés dans le contrôleur de base :
 est branchée mais désactivée par défaut (`boxEditEnabled: false`) : l'appel
 natif `ReplaceBuildingActor` avec `Placer` nul n'a pas été vérifié en boot.
 Aucune compilation ni boot n'a été réalisé ici.
+
+## 6. Build fight (1000 patterns par bot)
+
+Module `CustomBotsBuildFight.h/.cpp` et exécuteur `CustomBotsBuildFightTick`
+dans le contrôleur de base, détaillés dans
+[`06_BUILD_FIGHT.md`](06_BUILD_FIGHT.md). En résumé : `ChooseBuildFight`
+analyse santé, distance, hauteur de l'ennemi, cible visible ou encaissée,
+dégâts récents, arme et matériaux ; le bot choisit un archétype parmi 10 et
+joue sa rotation personnelle des 1000 patterns (10 × 100 variantes aux
+layouts de pièces uniques). Chaque beat est une file `StartBuildingQueue`
+aux délais courts (0,05–0,12 s) suivie d'une fenêtre `Push`/`PushJump`
+honorée par `RangeAttack`, qui continue de tirer et pousse le bot vers
+l'ennemi. Les murs avant sont ignorés tant que `boxEditEnabled` est faux.
+Paramètres : `buildFightEnabled`, `buildFightAggression`,
+`buildFightTriggerDistance`, `buildFightMinMaterials`,
+`buildFightTurtleHealth` (section `combat`).

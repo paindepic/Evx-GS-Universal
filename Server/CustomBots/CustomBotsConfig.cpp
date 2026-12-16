@@ -482,6 +482,11 @@ namespace
             Config.BoxEditMaxDistance = FMath::Max(ReadFloat(Combat, L"boxEditMaxDistance", Config.BoxEditMaxDistance), 0.0f);
             Config.bBoxEditEnemyWalls = ReadBool(Combat, L"boxEditEnemyWalls", Config.bBoxEditEnemyWalls);
             Config.bBoxEditTriangle = ReadBool(Combat, L"boxEditTriangle", Config.bBoxEditTriangle);
+            Config.bBuildFightEnabled = ReadBool(Combat, L"buildFightEnabled", Config.bBuildFightEnabled);
+            Config.BuildFightAggression = FMath::Clamp(ReadInt(Combat, L"buildFightAggression", Config.BuildFightAggression), 1, 10);
+            Config.BuildFightTriggerDistance = FMath::Clamp(ReadFloat(Combat, L"buildFightTriggerDistance", Config.BuildFightTriggerDistance), 500.0f, 10000.0f);
+            Config.BuildFightMinMaterials = FMath::Clamp(ReadInt(Combat, L"buildFightMinMaterials", Config.BuildFightMinMaterials), 10, 300);
+            Config.BuildFightTurtleHealth = FMath::Clamp(ReadFloat(Combat, L"buildFightTurtleHealth", Config.BuildFightTurtleHealth), 1.0f, 100.0f);
         }
         if (const FJsonValue* const Survival = Section(Root, L"survival"))
         {

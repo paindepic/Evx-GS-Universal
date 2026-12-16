@@ -1,6 +1,7 @@
 #include "pch.h"
 #if WITH_SERVER_CODE
 #include "Athena/FortAthenaVehicle.h"
+#include "CustomBots/CustomBotsBuildFight.h"
 #include "CustomBots/CustomBotsBrain.h"
 #include "CustomBots/CustomBotsCombat.h"
 #include "CustomBots/CustomBotsConfig.h"
@@ -2391,6 +2392,8 @@ void FCoreAthenaBotController::ResetForNewMatch()
 {
     HotDrop = FVector();
     bHasHotDrop = false;
+    CustomBotsResetBuildFight();
+    CustomBuildFightPatternCounter = 0;
     CueTags.Empty();
     ImpactCueTags.Empty();
     WeaponFireWorks.Empty();
@@ -2528,6 +2531,7 @@ void FCoreAthenaBotController::InitializeSkills(int32_t Level)
 #if WITH_SERVER_CODE
     EffectiveLevel = CustomBots::ResolveSkillLevel(BotIndex, Level);
 #endif
+    CustomBotsSkillLevel = EffectiveLevel;
     AIBotSkills = FCoreAthenaBotManager::SkillsForLevel(EffectiveLevel);
     AIBotSkills.Perception = PerceptionSkillsAt(AIBotSkills.SkillLevel);
     AIBotSkills.Aiming = AimingSkillsAt(AIBotSkills.SkillLevel);
@@ -4093,6 +4097,14 @@ void FCoreAthenaBotController::Tick(float Now, float DeltaSeconds)
         StopFiring();
         SetTargeting(false);
         Intent = Heal(Now) ? L"critical heal" : L"critical retreat";
+    }
+    // CustomBots build fight: starts the next beat of the bot's pattern; during a rush beat the push goes through
+    // RangeAttack so the bot keeps shooting on the move.
+    else if (CustomBots::IsEnabled() && CustomBotsBuildFightTick(Now, bHeadingForSafeZone))
+    {
+        StopFiring();
+        SetTargeting(false);
+        Intent = L"build fight";
     }
     else if (HealingItem || !RangeAttack(Now))
     {
@@ -6582,6 +6594,7 @@ bool FCoreAthenaBotController::RangeAttack(float Now)
     const FCoreAthenaBotWeapon* const Equipped = !bPickaxeEquipped && EquippedIndex >= 0 && EquippedIndex < WeaponList.Num() ? &WeaponList[EquippedIndex] : nullptr;
     const bool bOutOfReach = bArmed && Equipped && Dist2D(Location, TargetLocation) > Equipped->MaxAttackRange;
     const float IdealAttackRange = Equipped ? (bTargeting ? Equipped->TargetingIdealAttackRange : Equipped->IdealAttackRange) : 2500.0f;
+    const bool bBuildFightPush = CustomBotsBuildFightPushActive(Now, Target);
     if (bRunningIn)
     {
         if (!bArmed && !bPickaxeEquipped)
@@ -6603,13 +6616,19 @@ bool FCoreAthenaBotController::RangeAttack(float Now)
         }
         MoveTowards(TargetLocation, Now, 80.0f);
     }
-    else if (Distance > IdealAttackRange)
+    else if (Distance > IdealAttackRange || bBuildFightPush)
     {
         // 12.30's evaluator (sub_FFFF80091FDCE120) only sets MoveToDestination while the target is past IdealAttackRange,
         // and BT_Phoebe_MoveToRange's "Range Move To" walks to the target with AcceptableRadius 50 until its decorator
         // aborts it, so the bot stops at the range's edge (the else branch here). RangeReachHysteresisRatio (21.40) is a
         // later addition: 12.30's constructor sets no such member. 50 is the BT's value, which no backport build ships.
-        MoveTowards(TargetLocation, Now, 50.0f);
+        // A build-fight rush beat pushes past and up the enemy instead of stopping at the gun's range.
+        FVector Destination = TargetLocation;
+        if (bBuildFightPush)
+        {
+            Destination += Direction2D(Location, TargetLocation) * 450.0f;
+        }
+        MoveTowards(Destination, Now, bBuildFightPush ? 70.0f : 50.0f);
     }
     else
     {
@@ -10019,6 +10038,238 @@ bool FCoreAthenaBotController::CustomBotsTurboBuild(float Now, AFortPawn* Threat
     }
     return true;
 #else
+    return false;
+#endif
+}
+
+void FCoreAthenaBotController::CustomBotsResetBuildFight()
+{
+    CustomBuildFightTarget = nullptr;
+    CustomBuildFightPatternId = -1;
+    CustomBuildFightNumSteps = 0;
+    CustomBuildFightStepIndex = 0;
+    CustomBuildFightArchetype = 0;
+    CustomBuildFightStyle = 0;
+    bCustomBuildFightStepQueued = false;
+    bCustomBuildFightMoveStarted = false;
+    bCustomBuildFightPush = false;
+    CustomBuildFightMoveUntil = 0.0f;
+    CustomBuildFightPushUntil = 0.0f;
+    NextCustomBuildFightDecisionAt = 0.0f;
+    NextCustomBuildFightJumpAt = 0.0f;
+}
+
+bool FCoreAthenaBotController::CustomBotsBuildFightPushActive(float Now, const AFortPawn* Target) const
+{
+#if WITH_SERVER_CODE
+    return CustomBots::IsEnabled() && bCustomBuildFightPush && Now < CustomBuildFightPushUntil && Target && CustomBuildFightTarget.Get() == Target;
+#else
+    (void)Now;
+    (void)Target;
+    return false;
+#endif
+}
+
+bool FCoreAthenaBotController::CustomBotsBuildFightTick(float Now, bool bHeadingForSafeZone)
+{
+#if WITH_SERVER_CODE
+    const CustomBots::FConfig& Config = CustomBots::GetConfig();
+    if (!Config.bBuildFightEnabled)
+    {
+        CustomBotsResetBuildFight();
+        return false;
+    }
+    AFortPlayerPawnAthena* Pawn = GetPawn();
+    const bool bUsable = Pawn && State == ECoreAthenaBotState::Landed && !Pawn->bIsDBNO && !Pawn->bIsDying && !bCustomDriving && !HealingItem
+        && !bHeadingForSafeZone && !Pawn->bIsSkydiving && !Pawn->bIsParachuteOpen && !IsDanceStunned() && !IsReviving() && !HarvestTarget.Get()
+        && Natives::ABuildingActor_InitializeBuildingActorIndex >= 0 && Natives::ABuildingActor_PostInitializeSpawnedBuildingActorIndex >= 0;
+    AFortPawn* Target = CurrentTarget.Get();
+    if (Target && (Target->bIsDying || Target->bIsDBNO || Target->IsDead() || Target->IsPendingKill()))
+    {
+        Target = nullptr;
+    }
+    if (!bUsable || !Target)
+    {
+        CustomBotsResetBuildFight();
+        return false;
+    }
+    if (BuildQueue.Descriptors.Num() > 0)
+    {
+        // The base queue (turbo-build, defensive wall, retreat box or a previous beat) finishes first.
+        bCustomBuildFightPush = false;
+        return false;
+    }
+    if (CustomBuildFightTarget.Get() != Target)
+    {
+        const int32_t PatternCounter = CustomBuildFightPatternCounter;
+        CustomBotsResetBuildFight();
+        CustomBuildFightPatternCounter = PatternCounter;
+        CustomBuildFightTarget = TWeakObjectPtr<AFortPawn>(Target);
+    }
+    // The beat's pieces are up: move for its window. RangeAttack keeps shooting and follows the push flag.
+    if (CustomBuildFightPatternId >= 0 && bCustomBuildFightStepQueued && !bCustomBuildFightMoveStarted)
+    {
+        const CustomBots::FBuildFightPattern Pattern = CustomBots::BuildFightPattern(CustomBuildFightPatternId);
+        const int32_t StepIndex = FMath::Clamp(static_cast<int32_t>(CustomBuildFightStepIndex), 0, FMath::Max(Pattern.NumSteps - 1, 0));
+        const CustomBots::FBuildFightStep& Step = Pattern.Steps[StepIndex];
+        bCustomBuildFightMoveStarted = true;
+        const float MoveSeconds = FMath::Clamp(Step.MoveSeconds, 0.05f, 0.90f);
+        CustomBuildFightMoveUntil = Now + MoveSeconds;
+        if (Step.Move == CustomBots::EBuildFightMove::Push || Step.Move == CustomBots::EBuildFightMove::PushJump)
+        {
+            bCustomBuildFightPush = true;
+            CustomBuildFightPushUntil = CustomBuildFightMoveUntil;
+        }
+        if (Step.Move == CustomBots::EBuildFightMove::PushJump && Now >= NextCustomBuildFightJumpAt)
+        {
+            if (ACharacter* const Character = static_cast<ACharacter*>(reinterpret_cast<APawn*>(Pawn)))
+            {
+                UCharacterMovementComponent* const Movement = Character->CharacterMovement;
+                if (Movement && Movement->MovementMode == MoveWalking)
+                {
+                    Character->Jump();
+                    ++Jumps;
+                    NextCustomBuildFightJumpAt = Now + 0.55f;
+                }
+            }
+        }
+    }
+    if (CustomBuildFightPatternId >= 0 && bCustomBuildFightMoveStarted)
+    {
+        if (Now < CustomBuildFightMoveUntil)
+        {
+            return false;
+        }
+        bCustomBuildFightPush = false;
+        CustomBuildFightPushUntil = 0.0f;
+        const FVector Location = LocationOf(Pawn);
+        const FVector TargetLocation = LocationOf(Target);
+        // High ground secured: no need to ramp above an enemy well below in sight, stop and shoot.
+        const bool bTookHighGround = CustomBuildFightStepIndex > 0 && bHasVisualLineOfSightOnTarget && TargetLocation.Z < Location.Z - 260.0f;
+        if (bTookHighGround)
+        {
+            CustomBuildFightPatternId = -1;
+            CustomBuildFightNumSteps = 0;
+            CustomBuildFightStepIndex = 0;
+            bCustomBuildFightStepQueued = false;
+            bCustomBuildFightMoveStarted = false;
+            NextCustomBuildFightDecisionAt = Now + FMath::Clamp(CustomBuildFightPatternCooldown, 0.10f, 0.60f);
+            return false;
+        }
+        ++CustomBuildFightStepIndex;
+        bCustomBuildFightStepQueued = false;
+        bCustomBuildFightMoveStarted = false;
+        if (CustomBuildFightStepIndex >= CustomBuildFightNumSteps)
+        {
+            CustomBuildFightPatternId = -1;
+            CustomBuildFightStepIndex = 0;
+            CustomBuildFightNumSteps = 0;
+            NextCustomBuildFightDecisionAt = Now + FMath::Clamp(CustomBuildFightPatternCooldown, 0.10f, 0.60f);
+            return false;
+        }
+    }
+    if (CustomBuildFightPatternId < 0)
+    {
+        if (Now < NextCustomBuildFightDecisionAt)
+        {
+            return false;
+        }
+        const FVector Location = LocationOf(Pawn);
+        const FVector TargetLocation = LocationOf(Target);
+        CustomBots::FBuildFightSituation Situation;
+        Situation.Health = Pawn->GetHealth();
+        Situation.Shield = Pawn->GetShield();
+        Situation.EnemyDistance = Dist2D(Location, TargetLocation);
+        Situation.EnemyHeight = TargetLocation.Z - Location.Z;
+        Situation.bEnemyVisible = bHasVisualLineOfSightOnTarget;
+        Situation.bBeingShot = Now - LastHurtTime <= 2.0f;
+        Situation.bEnemyBoxedIn = !Situation.bEnemyVisible && IsTargetBoxedIn(Target);
+        Situation.bHasWeapon = HasUsableWeapon();
+        Situation.Materials = GetMaterialCount();
+        const CustomBots::FBuildFightDecision Decision = CustomBots::ChooseBuildFight(Situation, BotIndex, CustomBotsSkillLevel, CustomBuildFightPatternCounter,
+            Config.BuildFightAggression, Config.BuildFightTriggerDistance, Config.BuildFightMinMaterials, Config.BuildFightTurtleHealth);
+        if (!Decision.bEngage)
+        {
+            NextCustomBuildFightDecisionAt = Now + FMath::Clamp(Decision.NextDecisionDelay, 0.10f, 1.0f);
+            return false;
+        }
+        ++CustomBuildFightPatternCounter;
+        CustomBuildFightPatternId = Decision.PatternId;
+        CustomBuildFightArchetype = static_cast<uint8_t>(Decision.Archetype);
+        CustomBuildFightStyle = static_cast<uint8_t>(Decision.Style);
+        CustomBuildFightPatternCooldown = FMath::Clamp(Decision.PatternCooldown, 0.10f, 0.60f);
+        const CustomBots::FBuildFightPattern Pattern = CustomBots::BuildFightPattern(CustomBuildFightPatternId);
+        CustomBuildFightNumSteps = static_cast<uint8_t>(FMath::Clamp(Pattern.NumSteps, 1, CustomBots::FBuildFightPattern::MaxSteps));
+        CustomBuildFightStepIndex = 0;
+        bCustomBuildFightStepQueued = false;
+        bCustomBuildFightMoveStarted = false;
+        bCustomBuildFightPush = false;
+        CustomBuildFightMoveUntil = 0.0f;
+        CustomBuildFightPushUntil = 0.0f;
+        static int32_t LoggedBuildFightPatterns = 0;
+        if (LoggedBuildFightPatterns++ < 36)
+        {
+            UE_LOG(LogAthenaBots, Log, TEXT("Battle Royale bots: %s starts build-fight pattern %d/1000 (%s, %s style, %d steps, %.0f m away, enemy height %+.0f)"),
+                *BotName, CustomBuildFightPatternId, CustomBots::BuildFightArchetypeName(Decision.Archetype), CustomBots::BuildFightStyleName(Decision.Style),
+                Pattern.NumSteps, Situation.EnemyDistance / 100.0f, Situation.EnemyHeight);
+        }
+    }
+    const CustomBots::FBuildFightPattern Pattern = CustomBots::BuildFightPattern(CustomBuildFightPatternId);
+    const int32_t StepIndex = FMath::Clamp(static_cast<int32_t>(CustomBuildFightStepIndex), 0, FMath::Max(Pattern.NumSteps - 1, 0));
+    const CustomBots::FBuildFightStep& Step = Pattern.Steps[StepIndex];
+    TArray<FCoreAthenaBotBuildDescriptor> Descriptors;
+    for (int32_t Index = 0; Index < Step.NumPieces; ++Index)
+    {
+        const CustomBots::FBuildFightPiece& Piece = Step.Pieces[Index];
+        // Without the box edit the front wall is left out: it would blind and trap the bot in a closed box.
+        if (Piece.Piece == CustomBots::EBuildFightPiece::WallForward && !Config.bBoxEditEnabled)
+        {
+            continue;
+        }
+        FCoreAthenaBotBuildDescriptor Descriptor;
+        Descriptor.Location[0] = Piece.Forward;
+        Descriptor.Location[1] = Piece.Right;
+        Descriptor.Location[2] = Piece.Level;
+        switch (Piece.Piece)
+        {
+        case CustomBots::EBuildFightPiece::WallForward:
+            Descriptor.BuildingType = ECoreOrientedConstructionBuildingType::WallForward;
+            break;
+        case CustomBots::EBuildFightPiece::WallRight:
+            Descriptor.BuildingType = ECoreOrientedConstructionBuildingType::WallRight;
+            break;
+        case CustomBots::EBuildFightPiece::WallBack:
+            Descriptor.BuildingType = ECoreOrientedConstructionBuildingType::WallBack;
+            break;
+        case CustomBots::EBuildFightPiece::WallLeft:
+            Descriptor.BuildingType = ECoreOrientedConstructionBuildingType::WallLeft;
+            break;
+        case CustomBots::EBuildFightPiece::RampForward:
+            Descriptor.BuildingType = ECoreOrientedConstructionBuildingType::RampForward;
+            break;
+        case CustomBots::EBuildFightPiece::Cone:
+            Descriptor.BuildingType = ECoreOrientedConstructionBuildingType::Roof;
+            break;
+        default:
+            continue;
+        }
+        Descriptors.Add(Descriptor);
+    }
+    const float PieceDelay = FMath::Clamp(Step.PieceDelay, 0.04f, 0.25f);
+    if (Descriptors.Num() > 0 && StartBuildingQueue(Now, LocationOf(Target), Descriptors, 0.0f, PieceDelay, 0.0f, PieceDelay, 0.0f, L"a build-fight pattern"))
+    {
+        bCustomBuildFightStepQueued = true;
+        bCustomBuildFightMoveStarted = false;
+        CustomBuildFightMoveUntil = 0.0f;
+        return true;
+    }
+    // No clear slot or no materials for this beat: it becomes a movement beat and the next beat retries from the new cell.
+    bCustomBuildFightStepQueued = true;
+    bCustomBuildFightMoveStarted = false;
+    return false;
+#else
+    (void)Now;
+    (void)bHeadingForSafeZone;
     return false;
 #endif
 }

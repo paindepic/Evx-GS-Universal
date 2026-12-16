@@ -2,10 +2,20 @@
 
 Document de planification. Aucun code C++ n'est modifié par ce plan.
 Référence technique : `docs/custom-bots/01_BRAIN_AND_STATES.md` à
-`05_TEAMPLAY_AND_DEBUG_TOOLS.md`.
+`06_BUILD_FIGHT.md`.
 
 ## 0. Statut d'intégration (mis à jour)
 
+- **Build fight (v1.2.0)** : `CustomBotsBuildFight.h/.cpp` (10 archétypes ×
+  100 variantes = 1000 patterns aux layouts de pièces uniques, choix par
+  situation, 4 styles de bot, permutation propre à chaque bot) et
+  `CustomBotsBuildFightTick` branché dans `Tick` avant `RangeAttack` : analyse
+  santé/distance/hauteur/cible encaissée/dégâts/arme/matériaux, files
+  `StartBuildingQueue` rapides, fenêtres `Push`/`PushJump` honorées par
+  `RangeAttack` (`CustomBotsBuildFightPushActive`), arrêt du build dès que
+  l'ennemi est bien en dessous et visible, mur avant omis tant que
+  `boxEditEnabled` est faux (doc 06). Vérifié localement sur le module pur
+  (1000 layouts uniques) ; compilation CI et boot restent à faire.
 - **Branché dans le contrôleur (v1.1.0)** : directive runtime (`SetCustomBotsDirective`),
   inventaire `Utilities`/`Traps` et exécuteurs `CustomBotsUtilityTick`
   (`ChooseUtility` : Rift-To-Go, Boogie-Woogie, Tremplin, Grappin ; Bulle

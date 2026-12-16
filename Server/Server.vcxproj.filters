@@ -621,6 +621,7 @@
     <ClInclude Include="CustomBots\CustomBotsBrain.h"><Filter>CustomBots</Filter></ClInclude>
     <ClInclude Include="CustomBots\CustomBotsNavigation.h"><Filter>CustomBots</Filter></ClInclude>
     <ClInclude Include="CustomBots\CustomBotsCombat.h"><Filter>CustomBots</Filter></ClInclude>
+    <ClInclude Include="CustomBots\CustomBotsBuildFight.h"><Filter>CustomBots</Filter></ClInclude>
     <ClInclude Include="CustomBots\CustomBotsSurvival.h"><Filter>CustomBots</Filter></ClInclude>
     <ClInclude Include="CustomBots\CustomBotsTeam.h"><Filter>CustomBots</Filter></ClInclude>
     <ClInclude Include="CustomBots\CustomBotsRuntime.h"><Filter>CustomBots</Filter></ClInclude>
@@ -2292,6 +2293,7 @@
     <ClCompile Include="CustomBots\CustomBotsBrain.cpp"><Filter>CustomBots</Filter></ClCompile>
     <ClCompile Include="CustomBots\CustomBotsNavigation.cpp"><Filter>CustomBots</Filter></ClCompile>
     <ClCompile Include="CustomBots\CustomBotsCombat.cpp"><Filter>CustomBots</Filter></ClCompile>
+    <ClCompile Include="CustomBots\CustomBotsBuildFight.cpp"><Filter>CustomBots</Filter></ClCompile>
     <ClCompile Include="CustomBots\CustomBotsSurvival.cpp"><Filter>CustomBots</Filter></ClCompile>
     <ClCompile Include="CustomBots\CustomBotsTeam.cpp"><Filter>CustomBots</Filter></ClCompile>
     <ClCompile Include="CustomBots\CustomBotsRuntime.cpp"><Filter>CustomBots</Filter></ClCompile>

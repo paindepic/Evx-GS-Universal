@@ -860,6 +860,11 @@ private:
     // CustomBots utilities (survival.utilitiesEnabled): carries out ChooseUtility's pick (Rift-To-Go on a rotation,
     // Boogie Bomb on a nearby player, Launch Pad on an escape, Grappler on a nearby enemy) and uses up the item.
     bool CustomBotsUtilityTick(float Now, bool bHeadingForSafeZone);
+    // CustomBots build fight (combat.buildFightEnabled): runs the bot's 1000-pattern rotation, starts the current beat's
+    // queue (true) and lets RangeAttack rush during the move beat (CustomBotsBuildFightPushActive).
+    bool CustomBotsBuildFightTick(float Now, bool bHeadingForSafeZone);
+    bool CustomBotsBuildFightPushActive(float Now, const AFortPawn* Target) const;
+    void CustomBotsResetBuildFight();
     // Starts a build: the origin cell is the bot's, forward the grid axis nearest the way to Towards. Pieces the bot can't
     // afford or whose place isn't clear are left out; false when none is left.
     bool StartBuildingQueue(float Now, const FVector& Towards, const TArray<FCoreAthenaBotBuildDescriptor>& Descriptors, float InitialDelay, float SameDelay, float SameDeviation,
@@ -1080,6 +1085,23 @@ private:
     float NextCustomWallEditAt = 0.0f;
     // CustomBots utilities: cooldown between two uses.
     float NextCustomUtilityAt = 0.0f;
+    // CustomBots build fight: active pattern, step, target, rush timers and the bot's resolved skill level.
+    TWeakObjectPtr<AFortPawn> CustomBuildFightTarget;
+    int32_t CustomBotsSkillLevel = 1;
+    int32_t CustomBuildFightPatternId = -1;
+    int32_t CustomBuildFightPatternCounter = 0;
+    uint8_t CustomBuildFightNumSteps = 0;
+    uint8_t CustomBuildFightStepIndex = 0;
+    uint8_t CustomBuildFightArchetype = 0;
+    uint8_t CustomBuildFightStyle = 0;
+    bool bCustomBuildFightStepQueued = false;
+    bool bCustomBuildFightMoveStarted = false;
+    bool bCustomBuildFightPush = false;
+    float CustomBuildFightPatternCooldown = 0.25f;
+    float CustomBuildFightMoveUntil = 0.0f;
+    float CustomBuildFightPushUntil = 0.0f;
+    float NextCustomBuildFightDecisionAt = 0.0f;
+    float NextCustomBuildFightJumpAt = 0.0f;
     // CustomBots Lot A/D: sprint-jump cadence, and Lot B close-range combo state (pump shot then SMG, crouch jiggle).
     float NextCustomSprintJumpTime = 0.0f;
     bool bCustomComboUsingSmg = false;

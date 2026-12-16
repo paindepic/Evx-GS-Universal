@@ -109,6 +109,7 @@
     <ClInclude Include="CustomBots\CustomBotsBrain.h" />
     <ClInclude Include="CustomBots\CustomBotsNavigation.h" />
     <ClInclude Include="CustomBots\CustomBotsCombat.h" />
+    <ClInclude Include="CustomBots\CustomBotsBuildFight.h" />
     <ClInclude Include="CustomBots\CustomBotsSurvival.h" />
     <ClInclude Include="CustomBots\CustomBotsTeam.h" />
     <ClInclude Include="CustomBots\CustomBotsRuntime.h" />
@@ -675,6 +676,7 @@
     <ClCompile Include="CustomBots\CustomBotsBrain.cpp" />
     <ClCompile Include="CustomBots\CustomBotsNavigation.cpp" />
     <ClCompile Include="CustomBots\CustomBotsCombat.cpp" />
+    <ClCompile Include="CustomBots\CustomBotsBuildFight.cpp" />
     <ClCompile Include="CustomBots\CustomBotsSurvival.cpp" />
     <ClCompile Include="CustomBots\CustomBotsTeam.cpp" />
     <ClCompile Include="CustomBots\CustomBotsRuntime.cpp" />
