@@ -36,10 +36,22 @@
 - **Émotes** : `CanEmoteAfterElimination` remplace le tirage aléatoire 50 %
   dans `AddKill` ; si la zone n'est pas sûre, l'émote est annulée au lieu
   d'être jouée sous menace ou hors cercle.
-- **Limites restantes** : véhicules, utilitaires/pièges, prise de boîte et
-  combo pompe → PM restent au niveau des helpers de décision ; ils ne sont
-  pas branchés faute de chemins d'exécution correspondants dans le
-  contrôleur de base, et rien de tout cela n'a été compilé ni booté ici.
+- **Navigation (Lot A)** : `ComputeBusJump` choisit l'heure de saut dans
+  `AssignLandingSpots` quand le spot est dans la portée de voile configurée
+  (`optimalJumpGlideSpeed`/`optimalJumpFallTime`) ; `diveFarDistance`,
+  `breakRoofOnLanding`, `ShouldSprintJump`, `LookAroundYaw`,
+  `cliffCheckDistance`/`UnstickDirection` et
+  `ShouldHarvestInMotion`/`materialHarvestTarget` pilotent `FreeFalling`,
+  `BreakDownFromRoof`, `MoveTowards`, `UpdateFacing`, `SteerAroundObstacles`
+  et `Harvest` depuis `bots_config.json`.
+- **Combo pompe → PM (Lot B)** : `ShouldSwapToSmg` enchaîne pompe puis PM sous
+  `combat.shotgunRange` dans `ManageWeapon`, avec retour à la pompe dès
+  qu'elle est prête ; le plafond de rampes du turbo-build passe par
+  `CanAddRampFloor`.
+- **Limites restantes** : véhicules, utilitaires/pièges et prise de
+  boîte/édition restent au niveau des helpers de décision ; ils ne sont pas
+  branchés faute de chemins d'exécution correspondants dans le contrôleur de
+  base, et rien de tout cela n'a été compilé ni booté ici.
 
 ### Rebrand Evx (vagues 1 et 2)
 

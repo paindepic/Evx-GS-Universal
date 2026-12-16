@@ -1031,6 +1031,11 @@ private:
     float LastCustomTurboBuildAt = -100.0f;
     int32_t CustomRampFloors = 0;
     float NextCustomTarpAt = 0.0f;
+    // CustomBots Lot A/D: sprint-jump cadence, and Lot B close-range combo state (pump shot then SMG).
+    float NextCustomSprintJumpTime = 0.0f;
+    bool bCustomComboUsingSmg = false;
+    float NextCustomComboSwapAt = 0.0f;
+    float CustomComboSwitchedAt = -100.0f;
     // UFortAthenaAIBotBuildingComponent: the build under way (BuildQueue), the next piece's index, when the last piece went
     // up (LastBuildTime) and the wait before the next (DelayBeforeNextBuildPiece).
     FCoreAthenaBotBuildingQueue BuildQueue;

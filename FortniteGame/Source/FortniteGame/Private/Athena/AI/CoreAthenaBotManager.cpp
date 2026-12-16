@@ -1,5 +1,7 @@
 #include "pch.h"
 #if WITH_SERVER_CODE
+#include "CustomBots/CustomBotsConfig.h"
+#include "CustomBots/CustomBotsNavigation.h"
 #include "CustomBots/CustomBotsRuntime.h"
 #endif
 #include "Athena/AI/CoreAthenaBotManager.h"
@@ -3196,7 +3198,24 @@ void FCoreAthenaBotManager::AssignLandingSpots(float Now)
         // The jump: once the spot lies the bot's own angle round from the flight's direction (12.10's JumpOffBus
         // evaluator), before the bus passes it or after; Core jumped every bot within 1.5 s of the closest pass.
         const float JumpAngle = Bot->GetRandomJumpOffAngle() * (3.1415926535897932f / 180.0f);
-        const float JumpAt = FMath::Clamp(Best->ClosestTime - Best->LineDistance * FMath::Cos(JumpAngle) / FMath::Sin(JumpAngle) / FlightSpeed, Earliest, Latest);
+        float JumpAt = FMath::Clamp(Best->ClosestTime - Best->LineDistance * FMath::Cos(JumpAngle) / FMath::Sin(JumpAngle) / FlightSpeed, Earliest, Latest);
+        // CustomBots Lot A: when the landing spot is inside the configured glide reach of the flight path, jump at the
+        // point ComputeBusJump picks (optimalJumpGlideSpeed / optimalJumpFallTime from bots_config.json); otherwise
+        // keep the angle-based moment above.
+        if (CustomBots::IsEnabled())
+        {
+            const CustomBots::FConfig& Config = CustomBots::GetConfig();
+            if (AActor* const Aircraft = GetAircraft())
+            {
+                const FVector BusLocation = LocationOf(Aircraft);
+                float SecondsToJump = 0.0f;
+                if (CustomBots::ComputeBusJump(BusLocation, FlightDirection, FlightSpeed, Spot.Location, BusLocation.Z - Spot.Location.Z,
+                    Config.OptimalJumpFallTime, Config.OptimalJumpGlideSpeed, SecondsToJump))
+                {
+                    JumpAt = FMath::Clamp(Now + SecondsToJump, Earliest, Latest);
+                }
+            }
+        }
         Bot->SetLandingSpot(Spot.Location, Spot.Radius, bWaitsForPlayer ? Latest : JumpAt);
         if (bLandsWithSquad)
         {

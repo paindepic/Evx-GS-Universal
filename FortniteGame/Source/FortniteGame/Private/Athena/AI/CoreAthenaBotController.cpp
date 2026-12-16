@@ -3,6 +3,7 @@
 #include "CustomBots/CustomBotsBrain.h"
 #include "CustomBots/CustomBotsCombat.h"
 #include "CustomBots/CustomBotsConfig.h"
+#include "CustomBots/CustomBotsNavigation.h"
 #include "CustomBots/CustomBotsRuntime.h"
 #include "CustomBots/CustomBotsSurvival.h"
 #include "CustomBots/CustomBotsTeam.h"
@@ -2642,6 +2643,10 @@ bool FCoreAthenaBotController::SpawnPawnAt(const FVector& Location, float Yaw, b
     ReloadUntil = 0.0f;
     LastHealthShield = -1.0f;
     LastHurtTime = -100.0f;
+    bCustomComboUsingSmg = false;
+    NextCustomComboSwapAt = 0.0f;
+    CustomComboSwitchedAt = -100.0f;
+    NextCustomSprintJumpTime = 0.0f;
     // A player pawn takes its ability system (its player state's) in OnRep_PlayerState (AFortPlayerPawn's, 3.0
     // 0xDF4E10), which on the server only AFortPlayerController's possession runs: an AI controller's doesn't, and a
     // weapon equipped without one crashes giving its abilities. Given before the possession above; again here for a pawn
@@ -4306,6 +4311,8 @@ void FCoreAthenaBotController::FreeFalling(float Now)
     // the heading, which keeps the dot over 0.4.
     const float Height = Location.Z - DropTarget.Z;
     const bool bWantsDive = Pawn->bIsSkydiving && !Pawn->bIsParachuteOpen;
+    // CustomBots Lot A: navigation.diveFarDistance picks the far dive or the steep drop (300 uu without it).
+    const float DiveFarDistance = CustomBots::IsEnabled() ? FMath::Clamp(CustomBots::GetConfig().DiveFarDistance, 50.0f, 5000.0f) : 300.0f;
     // Under the glider, 12.10's UFortAthenaBTTask_Glide::TickTask (0xffff80090ef9db80) steers at the destination plus its
     // GlideDestinationNoise all the way down: every GliderNoiseMinDelay to GliderNoiseMaxDelay seconds a new offset, a
     // random way round and up to GliderNoiseMaxDistance out (AI_skill_phoebe_bot_movement; 11.11's rows: 3 s, 8 s, 10 m).
@@ -4327,7 +4334,7 @@ void FCoreAthenaBotController::FreeFalling(float Now)
     {
         DiveHeading = Direction2D(Location, GlideDestination);
     }
-    else if (Distance > 300.0f)
+    else if (Distance > DiveFarDistance)
     {
         DiveHeading = Direction;
     }
@@ -4350,7 +4357,7 @@ void FCoreAthenaBotController::FreeFalling(float Now)
     }
     if (bWantsDive && DiveHeading.SizeSquared() > 0.01f)
     {
-        FVector Dive = Distance > 300.0f ? FVector(DiveHeading.X * 0.8f, DiveHeading.Y * 0.8f, -0.6f) : FVector(DiveHeading.X * 0.5f, DiveHeading.Y * 0.5f, -0.87f);
+        FVector Dive = Distance > DiveFarDistance ? FVector(DiveHeading.X * 0.8f, DiveHeading.Y * 0.8f, -0.6f) : FVector(DiveHeading.X * 0.5f, DiveHeading.Y * 0.5f, -0.87f);
         Dive = Dive * (1.0f / Dive.Size());
         Pawn->AddMovementInput(Dive, 1.0f, true);
     }
@@ -4358,7 +4365,7 @@ void FCoreAthenaBotController::FreeFalling(float Now)
     {
         Pawn->AddMovementInput(DiveHeading, 1.0f, true);
     }
-    else if (!bGliding && Distance > 300.0f)
+    else if (!bGliding && Distance > DiveFarDistance)
     {
         Pawn->AddMovementInput(Direction, 1.0f, true);
     }
@@ -5132,6 +5139,85 @@ void FCoreAthenaBotController::ManageWeapon(float Now)
 
     // The weapon for the range, while fighting a target in sight (a change takes a moment before the first shot).
     AFortPawn* Target = CurrentTarget.Get();
+    // CustomBots Lot B: under combat.shotgunRange, a pump shot then the SMG while the pump cycles
+    // (ShouldSwapToSmg), then back to the pump once it is ready. The range rule below takes over when only one of
+    // the two is carried or the target is farther.
+    if (Target && bHasVisualLineOfSightOnTarget && CustomBots::IsEnabled())
+    {
+        const CustomBots::FConfig& Config = CustomBots::GetConfig();
+        const float Range = FMath::Clamp(Config.ShotgunRange, 500.0f, 4000.0f);
+        int32_t ShotgunIndex = -1;
+        int32_t SmgIndex = -1;
+        for (int32_t Index = 0; Index < WeaponList.Num(); ++Index)
+        {
+            const FCoreAthenaBotWeapon& Candidate = WeaponList[Index];
+            if (!HasAmmoFor(Candidate))
+            {
+                continue;
+            }
+            if (Candidate.Type == ECoreAthenaBotWeaponType::Shotgun && ShotgunIndex < 0)
+            {
+                ShotgunIndex = Index;
+            }
+            else if (Candidate.Type == ECoreAthenaBotWeaponType::SMG && SmgIndex < 0)
+            {
+                SmgIndex = Index;
+            }
+        }
+        if (ShotgunIndex >= 0 && SmgIndex >= 0)
+        {
+            const float Distance = (LocationOf(Target) - LastKnownPosition).Size();
+            if (Now >= NextCustomComboSwapAt)
+            {
+                // Back to the pump for the next shot once it is ready (or the SMG is dry), in range.
+                if (bCustomComboUsingSmg && EquippedIndex != ShotgunIndex && Distance <= Range
+                    && (Now >= WeaponList[ShotgunIndex].ReadyTime || !HasAmmoFor(WeaponList[SmgIndex])) && Now - CustomComboSwitchedAt >= 0.35f)
+                {
+                    bCustomComboUsingSmg = false;
+                    NextCustomComboSwapAt = Now + 0.35f;
+                    NextWeaponSwitch = FMath::Max(NextWeaponSwitch, Now + 0.5f);
+                    EquipWeapon(ShotgunIndex);
+                    ++WeaponSwitches;
+                    NextShotTime = FMath::Max(NextShotTime, Now + 0.2f);
+                    return;
+                }
+                CustomBots::FCombatMemory Combo;
+                Combo.bUsingSmg = bCustomComboUsingSmg;
+                // The pump shot just went out and the gun is still cycling: the SMG's turn.
+                Combo.LastDamagedAt = EquippedIndex == ShotgunIndex && Now < Entry.ReadyTime ? Now : -1.0f;
+                Combo.NextComboSwapAt = NextCustomComboSwapAt;
+                const bool bWantSmg = CustomBots::ShouldSwapToSmg(Combo, Distance, Range, true, true, Now);
+                if (bWantSmg && EquippedIndex != SmgIndex)
+                {
+                    bCustomComboUsingSmg = true;
+                    CustomComboSwitchedAt = Now;
+                    NextCustomComboSwapAt = Now + 0.35f;
+                    NextWeaponSwitch = FMath::Max(NextWeaponSwitch, Now + 0.5f);
+                    EquipWeapon(SmgIndex);
+                    ++WeaponSwitches;
+                    NextShotTime = FMath::Max(NextShotTime, Now + 0.2f);
+                    static int32_t LoggedCombos = 0;
+                    if (LoggedCombos++ < 12)
+                    {
+                        UE_LOG(LogAthenaBots, Log, TEXT("Battle Royale bots: %s starts the close-range combo (pump then SMG) on a target %.0f m away"), *BotName, Distance / 100.0f);
+                    }
+                    return;
+                }
+                // Close range with both carried: the pump is first in hand.
+                if (!bWantSmg && !bCustomComboUsingSmg && EquippedIndex != ShotgunIndex && Distance <= Range && WeaponList[ShotgunIndex].ReadyTime <= Now)
+                {
+                    NextCustomComboSwapAt = Now + 0.35f;
+                    NextWeaponSwitch = FMath::Max(NextWeaponSwitch, Now + 0.5f);
+                    EquipWeapon(ShotgunIndex);
+                    return;
+                }
+            }
+        }
+        else if (bCustomComboUsingSmg)
+        {
+            bCustomComboUsingSmg = false;
+        }
+    }
     if (Target && bHasVisualLineOfSightOnTarget && Now >= NextWeaponSwitch)
     {
         const float Distance = (LocationOf(Target) - LastKnownPosition).Size();
@@ -7723,6 +7809,17 @@ void FCoreAthenaBotController::MoveTowards(const FVector& Destination, float Now
         const bool bHeldUp = Movement && Movement->MovementMode == MoveWalking && FMath::Sqrt(Velocity.X * Velocity.X + Velocity.Y * Velocity.Y) < 60.0f
             && IsBlocked(Pawn, FVector(Location.X, Location.Y, Location.Z - 30.0f), FVector(Location.X, Location.Y, Location.Z - 30.0f) + Ahead * 90.0f)
             && IsBlocked(Pawn, FVector(Location.X, Location.Y, Location.Z + 70.0f), FVector(Location.X, Location.Y, Location.Z + 70.0f) + Ahead * 90.0f);
+        // CustomBots Lot A: human-like sprint-jump cadence while running a path, out of combat and not firing.
+        if (CustomBots::IsEnabled() && Movement && Movement->MovementMode == MoveWalking && !Pawn->bIsDBNO && !bFiring && !IsInCombat(Now))
+        {
+            const float RunSpeed = FMath::Sqrt(Velocity.X * Velocity.X + Velocity.Y * Velocity.Y);
+            const CustomBots::FConfig& Config = CustomBots::GetConfig();
+            if (RunSpeed > 350.0f && Config.SprintJumpInterval > 0.0f && CustomBots::ShouldSprintJump(Now, NextCustomSprintJumpTime, Config.SprintJumpInterval))
+            {
+                static_cast<ACharacter*>(reinterpret_cast<APawn*>(Pawn))->Jump();
+                ++Jumps;
+            }
+        }
         if (!bHeldUp)
         {
             HeldUpOnPathSince = -1.0f;
@@ -8147,8 +8244,9 @@ void FCoreAthenaBotController::SteerAroundObstacles(FVector& Direction, float No
         }
         return Shortest;
     };
+    const float ProbeDistance = CustomBots::IsEnabled() ? FMath::Clamp(CustomBots::GetConfig().CliffCheckDistance, 50.0f, 500.0f) : 150.0f;
     UObject* Obstacle = nullptr;
-    if (!IsBlocked(Pawn, Knee, Knee + Direction * 150.0f, &Obstacle))
+    if (!IsBlocked(Pawn, Knee, Knee + Direction * ProbeDistance, &Obstacle))
     {
         return;
     }
@@ -8159,7 +8257,7 @@ void FCoreAthenaBotController::SteerAroundObstacles(FVector& Direction, float No
     }
     // A downed (DBNO) pawn crawls and can't jump, as a downed player can't (CoreV2 #233): it steers around instead.
     // A mountainside isn't jumped at: the bot turns along it (and, stuck, TryToUnstuck builds up it).
-    if (!Pawn->bIsDBNO && !IsBlocked(Pawn, Head, Head + Direction * 150.0f) && !IsSteepSlopeAhead(Pawn, Location, Direction))
+    if (!Pawn->bIsDBNO && !IsBlocked(Pawn, Head, Head + Direction * ProbeDistance) && !IsSteepSlopeAhead(Pawn, Location, Direction))
     {
         if (Now >= NextJumpTime)
         {
@@ -8199,6 +8297,15 @@ void FCoreAthenaBotController::SteerAroundObstacles(FVector& Direction, float No
         return;
     }
     AvoidDirection = Direction * -1.0f;
+    if (CustomBots::IsEnabled())
+    {
+        // CustomBots Lot A: boxed in, turn to the side instead of straight back (UnstickDirection, never vertical).
+        const FVector Side = CustomBots::UnstickDirection(Direction, AvoidSide < 0.0f ? -1.0f : 1.0f);
+        if (Side.SizeSquared() > 0.01f)
+        {
+            AvoidDirection = Side;
+        }
+    }
     AvoidUntil = Now + 1.0f;
     Direction = AvoidDirection;
 #endif
@@ -8356,7 +8463,16 @@ void FCoreAthenaBotController::UpdateFacing(float Now, float DeltaSeconds)
         FacingYaw += FMath::Clamp(Delta, -MaxStep, MaxStep);
         FacingYaw = FMath::Fmod(FacingYaw + 540.0f, 360.0f) - 180.0f;
     }
-    const float Radians = FacingYaw * (3.1415926535897932f / 180.0f);
+    float ViewYaw = FacingYaw;
+    // CustomBots Lot A: a slow "Look Around" head turn when calm: on the ground, nobody in sight or in mind, not
+    // firing, aiming, reviving or healing, and no point to look at.
+    if (CustomBots::IsEnabled() && State == ECoreAthenaBotState::Landed && !(bHasFacePoint && Now < FacePointUntil) && !bFiring && !bWantsTargeting
+        && !IsReviving() && !HealingItem && !IsInCombat(Now) && Now - LastTargetInSightTime > 4.0f)
+    {
+        const CustomBots::FConfig& Config = CustomBots::GetConfig();
+        ViewYaw += CustomBots::LookAroundYaw(Now, Config.LookAroundYaw, Config.LookAroundPeriod);
+    }
+    const float Radians = ViewYaw * (3.1415926535897932f / 180.0f);
     const float Z = bHasFacePoint && Now < FacePointUntil ? FacePoint.Z : Location.Z + 60.0f;
     AIController->SetFocalPoint(FVector(Location.X + FMath::Cos(Radians) * 1000.0f, Location.Y + FMath::Sin(Radians) * 1000.0f, Z));
 #endif
@@ -9012,6 +9128,11 @@ bool FCoreAthenaBotController::BreakDownFromRoof(float Now, const FVector& Below
     {
         return false;
     }
+    // CustomBots Lot A: navigation.breakRoofOnLanding turns the roof break-through off.
+    if (CustomBots::IsEnabled() && !CustomBots::GetConfig().bBreakRoofOnLanding)
+    {
+        return false;
+    }
     const FVector Location = LocationOf(Pawn);
     if (Location.Z - Below.Z < 250.0f)
     {
@@ -9610,8 +9731,9 @@ bool FCoreAthenaBotController::CustomBotsTurboBuild(float Now, AFortPawn* Threat
     {
         CustomRampFloors = 0;
     }
-    const int32_t MaxRamps = FMath::Clamp(Config.MaxRampFloors, 1, 3);
-    const bool bRamp = CustomRampFloors < MaxRamps;
+    CustomBots::FCombatMemory RampMemory;
+    RampMemory.RampFloors = CustomRampFloors;
+    const bool bRamp = CustomBots::CanAddRampFloor(RampMemory, Config.MaxRampFloors);
     TArray<FCoreAthenaBotBuildDescriptor> Descriptors;
     Descriptors.Add({ { 0, 0, 0 }, ECoreOrientedConstructionBuildingType::WallForward });
     if (bRamp)
@@ -10162,8 +10284,13 @@ bool FCoreAthenaBotController::Harvest(float Now)
     // Materials: out of a fight, up to a stack of each a player would build with (Core's 🟡 300 in all: Epic's bots
     // have no counterpart; 12.30's AI_skill_phoebe_bot_harvest holds only DelayBetweenHarvest, DeviationTimeBetweenHarvest,
     // HarvestingMaxDistance and WeakSpotHitProbability, and BT_Phoebe_Gameplay no harvest-amount check).
+    // CustomBots Lot A: bots_config.json's materialHarvestTarget (50-300) and ShouldHarvestInMotion (no harvest while
+    // the bot has to rotate to the circle).
     const int32_t Total = Materials[0] + Materials[1] + Materials[2];
-    if (IsInCombat(Now) || (!bHarvestToUnstick && Total >= 300))
+    const int32_t HarvestCap = CustomBots::IsEnabled() ? FMath::Clamp(static_cast<int32_t>(CustomBots::GetConfig().MaterialHarvestTarget), 50, 300) : 300;
+    const bool bHarvestInMotion = !CustomBots::IsEnabled()
+        || CustomBots::ShouldHarvestInMotion(Total, HarvestCap, IsInCombat(Now), bHeadingForSafeZone);
+    if (IsInCombat(Now) || (!bHarvestToUnstick && (!bHarvestInMotion || Total >= HarvestCap)))
     {
         if (Target)
         {

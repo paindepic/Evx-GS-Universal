@@ -182,9 +182,14 @@ Fourni : `Normalize`, `HorizontalDistance`, `YawFromTo`, `HorizontalReach`,
 `ComputeBusJump`, `DiveSteering`, `LookAroundYaw`, `ShouldSprintJump`,
 `ShouldHarvestInMotion`, `UnstickDirection`.
 
-Exécuteur : `FCoreAthenaBotController` (déjà en place pour le saut, la chute,
-le toit, la pioche et le déblocage), inchangé pour la navigation. Le
-branchement des helpers dans `JumpOffBus`/`FreeFalling`/`TryToUnstuck` pour
-remplacer les valeurs codées en dur par celles de `bots_config.json` reste à
-faire et à tester en match ; il n'y a pas de nouvel offset ni de nouvelle
-trace serveur. Aucune compilation ni boot n'a été réalisé ici.
+Exécuté dans le contrôleur de base et le manager : `ComputeBusJump` fixe
+l'heure de saut dans `FCoreAthenaBotManager::AssignLandingSpots` quand le spot
+est dans la portée de voile configurée (sinon l'angle de base reste) ;
+`optimalJumpGlideSpeed`/`optimalJumpFallTime` alimentent ce calcul ;
+`diveFarDistance` pilote `FreeFalling` ; `breakRoofOnLanding` coupe
+`BreakDownFromRoof` ; `ShouldSprintJump` cadence les sauts de course dans
+`MoveTowards` (sur un chemin, hors combat) ; `LookAroundYaw` ajoute le coup
+d'œil au focal point dans `UpdateFacing` (au calme, sans cible ni point de
+visée) ; `ShouldHarvestInMotion` et `materialHarvestTarget` pilotent `Harvest` ;
+`cliffCheckDistance` et `UnstickDirection` pilotent `SteerAroundObstacles`.
+Aucune compilation ni boot n'a été réalisé ici.

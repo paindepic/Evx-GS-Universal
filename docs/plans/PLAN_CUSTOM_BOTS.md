@@ -9,17 +9,25 @@ Référence technique : `docs/custom-bots/01_BRAIN_AND_STATES.md` à
 - **Branché dans le contrôleur** : directive runtime (`SetCustomBotsDirective`),
   rotation tempête, regroupement (`StayWithTeam`), focus Hunt, priorité de
   choix d'objectif, soins (`ChooseHealItem`), turbo-build déterministe
-  (`CustomBotsTurboBuild`, plafond de rampes), Endgame Tarp
-  (`CustomBotsEndgameTarp`), filtre de réanimation (rayon configuré) et
+  (`CustomBotsTurboBuild`, plafond de rampes via `CanAddRampFloor`), Endgame
+  Tarp (`CustomBotsEndgameTarp`), filtre de réanimation (rayon configuré) et
   condition d'émote (`CanEmoteAfterElimination`).
-- **Déjà couvert par le contrôleur de base** : saut/chute du bus, atterrissage
-  toit, sprint-jump/look-around/déblocage (helpers de navigation fournis,
-  non rebranchés sur les valeurs de config), combat/ciblage natif, dégâts de
-  tempête.
+- **Navigation (Lot A)** : `ComputeBusJump` fixe l'heure de saut dans
+  `AssignLandingSpots` quand le spot est dans la portée de voile configurée ;
+  `diveFarDistance` (`FreeFalling`), `breakRoofOnLanding`
+  (`BreakDownFromRoof`), `ShouldSprintJump` (`MoveTowards` sur un chemin),
+  `LookAroundYaw` (`UpdateFacing` au calme), `cliffCheckDistance` et
+  `UnstickDirection` (`SteerAroundObstacles`), `ShouldHarvestInMotion` et
+  `materialHarvestTarget` (`Harvest`).
+- **Combo pompe → PM (Lot B)** : `ShouldSwapToSmg` enchaîne la pompe puis la
+  PM sous `shotgunRange` dans `ManageWeapon`, retour à la pompe dès qu'elle est
+  prête.
+- **Déjà couvert par le contrôleur de base** : atterrissage toit, combat et
+  ciblage natif, dégâts de tempête, saut/chute du bus (repli quand
+  `ComputeBusJump` ne s'applique pas).
 - **Encore au stade décision/helpers, non branché** : véhicules, utilitaires
-  et pièges, prise de boîte/édition, combo pompe → PM (pas de chemin
-  d'exécution correspondant dans le contrôleur de base sans ingénierie
-  supplémentaire).
+  et pièges, prise de boîte/édition (les bots ne portent pas de gadget et il
+  n'y a pas d'outil d'édition côté `AAIController`).
 - **Non vérifié ici** : compilation MSVC `Release | x64` et boots headless
   (environnement Linux sans MSVC/jeu). Voir `CHANGELOG.md`.
 
@@ -231,7 +239,7 @@ avancer en parallèle s'ils ne touchent pas les mêmes fichiers du contrôleur.
 
 - [ ] Compilation `Evx.sln` Release x64 propre (3 DLL Evx + copies, 0 erreur).
 - [ ] Boots headless 10.40 + Chapitre 2 + régressions ciblées : `Server ready`, `CustomBots: match init`, aucune nouvelle erreur.
-- [ ] Les lots A à D exécutent leurs décisions en jeu ; chaque test d'acceptation observé (lots B/C/D branchés en statique ; véhicules, utilitaires, boîte et combo restent à brancher ; aucun boot effectué).
+- [ ] Les lots A à D exécutent leurs décisions en jeu ; chaque test d'acceptation observé (lots A, B (hors boîte/édition), C (hors véhicules/utilitaires) et D branchés en statique ; véhicules, utilitaires, boîte restent à brancher ; aucun boot effectué).
 - [ ] `testbot` conforme (loadout complet ou limite Ch2 documentée).
 - [ ] `bots_config.json` pilote nombre, difficulté, debug ; bornes respectées.
 - [ ] 99 bots : budget cerveau < 15 ms/frame, ≤ 4 spawns/tick.
