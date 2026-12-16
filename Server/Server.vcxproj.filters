@@ -4,6 +4,9 @@
     <Filter Include="Core">
       <UniqueIdentifier>{8b452df7-d79e-46a5-854b-881f58605371}</UniqueIdentifier>
     </Filter>
+    <Filter Include="CustomBots">
+      <UniqueIdentifier>{7d3c1a52-9b1e-4f4a-8f2a-3c6c2d61e9b4}</UniqueIdentifier>
+    </Filter>
     <Filter Include="Core\Private">
       <UniqueIdentifier>{b3f32845-6ef4-4b72-aed8-519ff3cab0e8}</UniqueIdentifier>
     </Filter>
@@ -613,6 +616,14 @@
       <Filter>FortniteGame\Source\FortniteGame\Public\Online</Filter>
     </ClInclude>
     <ClInclude Include="Boot.h" />
+    <ClInclude Include="CustomBots\CustomBotsTypes.h"><Filter>CustomBots</Filter></ClInclude>
+    <ClInclude Include="CustomBots\CustomBotsConfig.h"><Filter>CustomBots</Filter></ClInclude>
+    <ClInclude Include="CustomBots\CustomBotsBrain.h"><Filter>CustomBots</Filter></ClInclude>
+    <ClInclude Include="CustomBots\CustomBotsNavigation.h"><Filter>CustomBots</Filter></ClInclude>
+    <ClInclude Include="CustomBots\CustomBotsCombat.h"><Filter>CustomBots</Filter></ClInclude>
+    <ClInclude Include="CustomBots\CustomBotsSurvival.h"><Filter>CustomBots</Filter></ClInclude>
+    <ClInclude Include="CustomBots\CustomBotsTeam.h"><Filter>CustomBots</Filter></ClInclude>
+    <ClInclude Include="CustomBots\CustomBotsRuntime.h"><Filter>CustomBots</Filter></ClInclude>
     <ClInclude Include="Diag1157.h" />
     <ClInclude Include="..\Core\Public\BackendRequest.h">
       <Filter>Core\Public</Filter>
@@ -2276,6 +2287,14 @@
       <Filter>FortniteGame\Source\FortniteGame\Private\Online</Filter>
     </ClCompile>
     <ClCompile Include="Boot.cpp" />
+    <ClCompile Include="CustomBots\CustomBotsTypes.cpp"><Filter>CustomBots</Filter></ClCompile>
+    <ClCompile Include="CustomBots\CustomBotsConfig.cpp"><Filter>CustomBots</Filter></ClCompile>
+    <ClCompile Include="CustomBots\CustomBotsBrain.cpp"><Filter>CustomBots</Filter></ClCompile>
+    <ClCompile Include="CustomBots\CustomBotsNavigation.cpp"><Filter>CustomBots</Filter></ClCompile>
+    <ClCompile Include="CustomBots\CustomBotsCombat.cpp"><Filter>CustomBots</Filter></ClCompile>
+    <ClCompile Include="CustomBots\CustomBotsSurvival.cpp"><Filter>CustomBots</Filter></ClCompile>
+    <ClCompile Include="CustomBots\CustomBotsTeam.cpp"><Filter>CustomBots</Filter></ClCompile>
+    <ClCompile Include="CustomBots\CustomBotsRuntime.cpp"><Filter>CustomBots</Filter></ClCompile>
     <ClCompile Include="Diag1157.cpp" />
     <ClCompile Include="dllmain.cpp" />
     <ClCompile Include="..\Core\Private\BackendRequest.cpp">

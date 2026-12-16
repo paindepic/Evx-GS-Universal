@@ -1,0 +1,28 @@
+#pragma once
+
+#include "Containers/UnrealString.h"
+#include "CustomBots/CustomBotsTypes.h"
+#include "Math/Vector.h"
+
+// Squad play, revives, emotes, debug labels and the testbot command
+// (docs/custom-bots/05_TEAMPLAY_AND_DEBUG_TOOLS.md).
+namespace CustomBots
+{
+    // Within ReviveSearchRadius (5000 = 50 m) of a downed squadmate.
+    bool IsReviveCandidateInRange(const FVector& SelfLocation, const FVector& DownedLocation, float Radius);
+
+    // Squads stay together inside RegroupRadius; false moves the bot back to the squad leader.
+    bool IsInsideRegroupRadius(const FVector& SelfLocation, const FVector& LeaderLocation, float Radius);
+
+    // Human emote after an elimination: safe zone (no damage) and either no enemy
+    // within EmoteSafeDistance (45 m) or the bot is inside the circle and quiet
+    // for EmoteCombatQuietTime seconds.
+    bool CanEmoteAfterElimination(float Now, float LastCombatTime, float NearestEnemyDistance, float DistanceToSafeZoneEdge,
+        bool bHasSafeZone, float EmoteSafeDistance, float EmoteCombatQuietTime);
+
+    // The debug label shown above a bot: "[STATE] Name".
+    FString FormatOverheadLabel(EBrainState State, const FString& BotName);
+
+    // The console/chat command that spawns one bot in front of the player.
+    bool IsTestBotCommand(const FString& Message);
+}

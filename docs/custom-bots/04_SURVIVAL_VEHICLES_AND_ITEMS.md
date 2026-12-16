@@ -1,0 +1,176 @@
+# 04 — Survie, véhicules et objets utilitaires
+
+Code : `CustomBotsSurvival.h/.cpp`. Paramètres : section `survival` de
+`bots_config.json` (et `combat`/`navigation` pour les seuils liés).
+
+## 1. Retraite critique et soins à couvert
+
+### 1.1 Ordre de priorité des soins
+
+`ChooseHealItem(Health, Shield, Bandages, Medkits, SmallShields, ShieldPotions,
+ChugJugs, BandageThreshold, MedkitThreshold, ShieldThreshold)` :
+
+| Ordre | Condition | Objet |
+| --- | --- | --- |
+| 1 | `Health < healMedkitThreshold` et possède un Medkit | `Medkit` |
+| 2 | `Health < healBandageThreshold` et possède un Bandage | `Bandage` |
+| 3 | `Shield < shieldPotionThreshold` et possède un Small Shield | `SmallShield` |
+| 4 | `Shield < shieldPotionThreshold` et possède un Shield Potion | `ShieldPotion` |
+| 5 | santé **et** bouclier sous les seuils et possède un Chug Jug | `ChugJug` |
+| — | sinon | `None` |
+
+Défauts : `healBandageThreshold = 50`, `healMedkitThreshold = 35`,
+`shieldPotionThreshold = 40`. Un Medkit passe avant le Bandage car il rend
+100 PV contre 15. Le Small Shield passe avant la Shield Potion (25 BV en 2 s
+contre 50 BV en 5 s) quand le bouclier manque.
+
+### 1.2 À couvert
+
+- La décision de soin n'est prise que hors combat immédiat : aucun dégât dans
+  les 2 s, aucun ennemi visible dans le cône, ou dans une boîte (`Bunker`,
+  contrôleur de base).
+- Le contrôleur de base annule le soin dès qu'un ennemi est en combat
+  (`CancelHeal`), et pose une boîte pour se soigner (`Bunker(Now, nullptr, false)`).
+- Retraite critique : sous 35 PV (seuil Medkit) ou en Tempête, le bot annule
+  le soin, rompt le combat et se met à couvert avant de soigner ; l'état
+  cerveau correspondant est `Storm` (doc 01).
+
+## 2. Rotation de Tempête
+
+`ShouldRotateToStorm(Location, SafeCenter, SafeRadius, bInStorm, SecondsToShrink, ReserveSeconds)` :
+
+```text
+si bInStorm -> true
+(Dx, Dy) = Location - SafeCenter (2D)
+bOutside = Dx² + Dy² > SafeRadius²
+true <=> bOutside && 0 <= SecondsToShrink <= ReserveSeconds
+```
+
+- `bInStorm` est calculé par le snapshot : distance 2D au centre du cercle
+  **courant** (`GetCurrentSafeZone`) supérieure au rayon courant.
+- `bOutsideNextZone` : distance 2D au centre du **prochain** cercle
+  (`GetSafeZone`) supérieure au rayon du prochain cercle.
+- `SecondsToShrink` : `FCoreAthenaBotManager::GetSafeZoneFinishShrinkTime() - Now`.
+- `ReserveSeconds` est la marge de trajet (fixée par l'exécuteur selon la
+  distance, au moins 15 s dans le snapshot `bStormUrgent`).
+- Le snapshot buffer `safeZoneEdgeBuffer` (500 uu) sert à viser l'intérieur du
+  cercle et non son bord exact.
+
+Une fois le bot dans le prochain cercle, l'état `Storm` s'arrête : il peut de
+nouveau looter, se regrouper ou se battre.
+
+## 3. Endgame Tarp (tunnel bas de fin de partie)
+
+`ShouldBuildEndgameTarp(StormPhase, Health, bBeingShot, bNeedsRotation, bConfigEnabled, MinPhase)` :
+
+```text
+true <=> bConfigEnabled
+       && StormPhase >= MinPhase (défaut 2)
+       && !bNeedsRotation
+       && (Health < 60 || bBeingShot)
+```
+
+Comportement : dans les cercles finaux, si le bot est touché ou a moins de
+60 PV et n'a pas besoin de courir vers la zone, il construit un abri bas
+(murs + toit, un tunnel de 1 à 2 pièces de profondeur) et s'y soigne, au lieu
+de s'exposer debout. `StormPhase` vient de l'état de partie
+(`AFortGameStateAthena::GamePhase` côté contrôleur de base) ; les phases de
+tempête avancées correspondent au rétrécissement final.
+
+## 4. Véhicules pour les longues rotations (> 200 m)
+
+`ChooseVehicleKind(DistanceToSafeZone, bOnWater, bHasQuadcrasher, bHasHoverboard,
+bHasMobileBubble, bHasMotorboat, MinDistance)` :
+
+| Ordre | Condition | Véhicule |
+| --- | --- | --- |
+| 0 | `DistanceToSafeZone <= MinDistance` | `None` |
+| 1 | sur l'eau | `Motorboat` (si disponible) |
+| 2 | au sol, Quadcrasher disponible | `Quadcrasher` |
+| 3 | Hoverboard disponible | `Hoverboard` |
+| 4 | Bulle Mobile disponible | `MobileBubble` |
+| — | aucun | `None` |
+
+- `MinDistance = vehicleMinDistance` (défaut 20000 uu = 200 m). En dessous, le
+  bot y va à pied (plus rapide que monter et descendre).
+- Chapitre 1 : Quadcrasher, Hoverboard (planche de glisse), Bulle Mobile
+  (Ballon/Bulle). Chapitre 2 : ajout du Bateau (`Motorboat`) sur l'eau.
+- La détection des véhicules à proximité se fait par recherche d'acteurs
+  (`AFortAthenaVehicle` et sous-classes) dans un rayon de 3000 uu autour du
+  bot ; l'entrée/sortie de siège utilise les fonctions de véhicule restaurées
+  par Core (`AFortAthenaVehicle::HookVTables`, `HookVehicleInterfaceVTables`),
+  déjà présentes dans le dépôt.
+
+## 5. Utilitaires et pièges
+
+`ChooseUtility(bNeedsRotation, bNeedsEscape, bEnemyNearby, bEnemyIsPlayer,
+bTeamFight, bHasRift, bHasShieldBubble, bHasGrappler, bHasLaunchPad, bHasBoogieBomb)` :
+
+| Ordre | Situation | Objet |
+| --- | --- | --- |
+| 1 | rotation nécessaire + Faille disponible | `RiftToGo` (Faille à emporter) |
+| 2 | combat d'équipe + Bulle disponible | `ShieldBubble` (Bulle protectrice) |
+| 3 | ennemi proche **et joueur** + Boogie disponible | `BoogieBomb` (Boogie-Woogie) |
+| 4 | fuite nécessaire + Tremplin disponible | `LaunchPad` (Tremplin) |
+| 5 | ennemi proche + Grappin disponible | `Grappler` |
+
+Notes :
+
+- « Faille à débris » est prise comme la **Faille à emporter** (Rift-To-Go,
+  l'objet de téléportation vers le ciel) : c'est l'objet de rotation long
+  correspondant dans 10.40–12.41.
+- La Boogie-Woogie n'est utilisée que sur un **joueur** ; l'étourdir contre un
+  bot n'a pas d'intérêt face à sa précision scriptée.
+- **Pièges** : un piège (Dégâts, Lance-flammes, Pics) posé dans un couloir,
+  sous un escalier ou à l'entrée d'une boîte ennemie est placé au sol devant
+  le bot quand il est en `Hunt`/`BoxTake` et possède un piège. Les fonctions
+  de base `ABuildingTrap` et `AFortPlayerControllerAthena` gèrent la pose
+  côté Core ; le module ne fait que la décision (aucun offset).
+
+## 6. Paramètres
+
+| Clé JSON | Défaut | Effet |
+| --- | --- | --- |
+| `survival.healBandageThreshold` | 50.0 | PV sous lesquels utiliser un Bandage |
+| `survival.healMedkitThreshold` | 35.0 | PV sous lesquels utiliser un Medkit |
+| `survival.shieldPotionThreshold` | 40.0 | bouclier sous lequel utiliser un soin de bouclier |
+| `survival.vehicleMinDistance` | 20000.0 | distance (uu) au-dessus de laquelle prendre un véhicule |
+| `survival.endgameTarp` | true | active l'Endgame Tarp |
+| `survival.endgameTarpMinPhase` | 2 | phase de tempête minimale pour le tunnel |
+| `survival.safeZoneEdgeBuffer` | 500.0 | marge intérieure au bord du cercle (uu) |
+
+## 7. Vérification
+
+Tests de logique :
+
+- `ChooseHealItem` : PV 30 + Medkit → `Medkit` ; PV 45 + Bandage → `Bandage` ;
+  bouclier 20 + Small Shield → `SmallShield` ; bouclier 20 + Shield Potion →
+  `ShieldPotion` ; PV 45 + bouclier 20 + Chug Jug → `ChugJug` ; rien → `None`.
+- `ShouldRotateToStorm` : dans la tempête → vrai ; hors zone suivante à 10 s
+  du rétrécissement avec réserve 15 s → vrai ; dans le cercle → faux.
+- `ChooseVehicleKind` : 250 m + Quadcrasher → `Quadcrasher` ; 150 m → `None` ;
+  250 m sur l'eau + Bateau → `Motorboat`.
+- `ChooseUtility` : rotation + Faille → `RiftToGo` ; ennemi bot + Boogie →
+  pas de `BoogieBomb`.
+
+Critères en match :
+
+- [ ] Un bot sous 50 PV se soigne hors combat, dans l'ordre défini.
+- [ ] Un bot hors du cercle court vers le prochain cercle avant la fermeture.
+- [ ] Un bot à plus de 200 m de la zone monte dans un véhicule disponible.
+- [ ] Un bot en fin de partie construit un abri bas et s'y soigne.
+
+## 8. Statut d'implémentation
+
+Fourni : toutes les fonctions de décision (`ChooseHealItem`,
+`ShouldRotateToStorm`, `ShouldBuildEndgameTarp`, `ChooseVehicleKind`,
+`ChooseUtility`).
+
+Déjà assuré par le contrôleur de base : soins et annulation en combat, boîte
+de soin, rotation de tempête (`Storm`, `ShouldHeadForSafeZone`), dégâts de
+tempête de secours.
+
+À brancher dans les exécuteurs : utilisation des véhicules (recherche
+d'acteurs, entrée/sortie de siège), pose des utilitaires et des pièges,
+tunnel bas d'Endgame Tarp. Ces branchements doivent être testés en match sur
+Windows ; aucun n'est actif par défaut tant qu'il n'est pas branché.

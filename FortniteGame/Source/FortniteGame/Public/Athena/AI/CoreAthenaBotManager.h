@@ -260,6 +260,8 @@ public:
 
     // Server: the enemies a bot can fight, and the loot it can take (shared by every bot each tick).
     const TArray<TWeakObjectPtr<AFortPawn>>& GetEnemyPawns() const { return EnemyPawns; }
+    // Server/CustomBots: the match's bot controllers, for the overlay brain (read-only).
+    const TArray<TUniquePtr<FCoreAthenaBotController>>& GetBots() const { return PlayerBots; }
     // The world's AI pawns that are alive (AFortAIPawn: 6.20-6.22's Cube Monsters, Deimos_Fiend and Deimos_Brute), for a
     // bot to fight back at one hostile to it (IsHostileTo). Empty where a match has none, and where the build has no
     // UFortKismetLibrary::GetTeamAffiliation to ask the attitude with.

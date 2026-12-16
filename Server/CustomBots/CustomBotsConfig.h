@@ -1,0 +1,92 @@
+#pragma once
+
+#include <cstdint>
+
+#include "Containers/UnrealString.h"
+
+// bots_config.json: the external tunables of the CustomBots layer.
+// Defaults match docs/custom-bots/01_BRAIN_AND_STATES.md to 04_SURVIVAL_VEHICLES_AND_ITEMS.md.
+// A missing or invalid file never fails a match: the defaults are used and one warning is logged.
+namespace CustomBots
+{
+    struct FConfig
+    {
+        // Master switch. False: every entry point returns at once and the layer changes nothing.
+        bool bEnabled = true;
+        // Logs each bot's state changes ([STATE] Name) to the server log.
+        bool bDebugLog = false;
+
+        // --- Brain and CPU cadence (01_BRAIN_AND_STATES.md) ---
+        // Seconds between two brain updates of one bot. Bots are staggered inside this interval.
+        float ThinkIntervalSeconds = 0.20f;
+        // Strict per-frame wall-clock budget for the brain, in milliseconds (99 bots).
+        float FrameBudgetMs = 15.0f;
+        // Highest number of bot contexts the layer keeps.
+        int32_t MaxBots = 99;
+
+        // Difficulty mix: percentages of the bot list per difficulty (sum handled as relative weights).
+        bool bDifficultyMixEnabled = true;
+        int32_t MediumPercent = 40;
+        int32_t GoodPercent = 40;
+        int32_t ElitePercent = 20;
+        // Skill levels handed to FCoreAthenaBotManager::SkillsForLevel (1 to 10 on the supported builds).
+        int32_t MediumSkillLevel = 4;
+        int32_t GoodSkillLevel = 7;
+        int32_t EliteSkillLevel = 9;
+
+        // --- Bus drop and navigation (02_BUS_DROP_AND_NAVIGATION.md) ---
+        float OptimalJumpGlideSpeed = 1600.0f;
+        float OptimalJumpFallTime = 4.5f;
+        float DiveFarDistance = 300.0f;
+        bool bBreakRoofOnLanding = true;
+        float SprintJumpInterval = 1.15f;
+        float LookAroundPeriod = 3.5f;
+        float LookAroundYaw = 25.0f;
+        float MaterialHarvestTarget = 250.0f;
+        float CliffCheckDistance = 120.0f;
+
+        // --- Combat and building (03_COMBAT_AND_TURBO_BUILDING.md) ---
+        float VisionConeDegrees = 100.0f;
+        float VisionRange = 12000.0f;
+        float TargetMemorySeconds = 5.0f;
+        float HearingRadius = 8000.0f;
+        bool bTurboBuildDefensive = true;
+        float TurboBuildWindow = 1.5f;
+        float TurboBuildCooldown = 0.35f;
+        int32_t MaxRampFloors = 3;
+        float ShotgunRange = 1500.0f;
+        bool bBoxTakeEnabled = true;
+        bool bResetEdits = true;
+        float BoxTakeMaxDistance = 600.0f;
+
+        // --- Survival, vehicles and items (04_SURVIVAL_VEHICLES_AND_ITEMS.md) ---
+        float HealBandageThreshold = 50.0f;
+        float HealMedkitThreshold = 35.0f;
+        float ShieldPotionThreshold = 40.0f;
+        float VehicleMinDistance = 20000.0f;
+        bool bEndgameTarp = true;
+        int32_t EndgameTarpMinPhase = 2;
+        float SafeZoneEdgeBuffer = 500.0f;
+
+        // --- Squad, emotes and debug (05_TEAMPLAY_AND_DEBUG_TOOLS.md) ---
+        float ReviveSearchRadius = 5000.0f;
+        float RegroupRadius = 2500.0f;
+        float EmoteSafeDistance = 4500.0f;
+        float EmoteCombatQuietTime = 4.0f;
+        bool bTestBotCommandEnabled = true;
+        bool bDebugOverheadLabels = true;
+
+        // Path of the loaded file, empty when the defaults are in use.
+        FString SourcePath;
+    };
+
+    // Loads bots_config.json once (next to Core.dll, or BOTS_CONFIG_PATH when set).
+    // Safe to call again: a file already read is kept.
+    void LoadConfig();
+
+    // The active configuration. Loads the file on first use.
+    const FConfig& GetConfig();
+
+    // Drops the loaded values so the next GetConfig reads the file again (tests).
+    void ResetConfig();
+}

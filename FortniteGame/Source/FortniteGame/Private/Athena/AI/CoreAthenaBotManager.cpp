@@ -1,4 +1,7 @@
 #include "pch.h"
+#if WITH_SERVER_CODE
+#include "CustomBots/CustomBotsRuntime.h"
+#endif
 #include "Athena/AI/CoreAthenaBotManager.h"
 #include "Athena/Mutators/FortAthenaMutator_Bots.h"
 #include "Athena/Mutators/FortAthenaMutator_Ashton.h"
@@ -603,6 +606,7 @@ void FCoreAthenaBotManager::Create(AFortGameModeAthena* GameMode)
     NativeKillTargets.Empty();
     UAthenaNavSystem::ResetForNewMatch();
     FCoreAthenaBotController::ResetForNewMatch();
+    CustomBots::OnMatchInit(GameMode);
     static bool bReplicatesHealth = false;
     if (!bReplicatesHealth)
     {
@@ -1734,6 +1738,7 @@ void FCoreAthenaBotManager::Tick()
             // frame's.
             bMatchEnded = true;
             SetTickEnabled(false);
+            CustomBots::OnMatchEnded();
         }
     }
     if (Phase == EAthenaGamePhase::GetWarmup())
@@ -1747,6 +1752,7 @@ void FCoreAthenaBotManager::Tick()
         UAthenaNavSystem::Tick(World);
     }
     RefreshEnemies(Now);
+    CustomBots::OnManagerTick(Now, DeltaSeconds);
     // The warmup island's weapons too, once the bots are in (they pick them up for a fight there).
     if ((bAircraftStarted || bNavigationTried) && Now >= NextLootRefresh)
     {
@@ -3510,6 +3516,7 @@ void FCoreAthenaBotManager::ApplyBotDamage(FCoreAthenaBotController* Attacker, A
     }
     const float Now = World->GetTimeSeconds();
     NoteBotHit(Attacker, Victim);
+    CustomBots::OnBotDamaged(Victim, reinterpret_cast<const AFortPawn*>(Attacker->GetPawn()), Damage);
     // A pawn that can't be damaged (everyone on the warmup island: AFortGameModeAthena's warmup restart turns
     // bCanBeDamaged off; a player in god mode) takes nothing, as the game's own damage leaves it.
     if (IsInvulnerable(Victim))

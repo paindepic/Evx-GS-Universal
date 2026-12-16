@@ -1,0 +1,26 @@
+#pragma once
+
+#include "Containers/UnrealString.h"
+
+class AFortGameModeAthena;
+class AFortPawn;
+
+// The four anchors of CoreV2 the CustomBots layer plugs into
+// (docs/custom-bots/01_BRAIN_AND_STATES.md, "Anchors"):
+//   1. match init   : FCoreAthenaBotManager::Create
+//   2. cadenced tick: FCoreAthenaBotManager::Tick
+//   3. shots/damage : FCoreAthenaBotManager::ApplyBotDamage (and the base bot's hurt check)
+//   4. match end    : FCoreAthenaBotManager::Tick's GetEndGame branch
+// Every entry point is null-safe and returns at once while the layer is disabled.
+namespace CustomBots
+{
+    void OnMatchInit(AFortGameModeAthena* GameMode);
+    void OnManagerTick(float Now, float DeltaSeconds);
+    void OnBotDamaged(const AFortPawn* Victim, const AFortPawn* Attacker, float Damage);
+    void OnMatchEnded();
+
+    bool IsEnabled();
+
+    // "[STATE] Name" for the debug label above a bot (empty when unknown).
+    FString BuildOverheadLabel(const AFortPawn* Pawn);
+}

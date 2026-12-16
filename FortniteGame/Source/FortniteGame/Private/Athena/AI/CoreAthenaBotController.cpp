@@ -1,4 +1,8 @@
 #include "pch.h"
+#if WITH_SERVER_CODE
+#include "CustomBots/CustomBotsBrain.h"
+#include "CustomBots/CustomBotsRuntime.h"
+#endif
 #include "Athena/AI/CoreAthenaBotController.h"
 #include "AIController.h"
 #include "Animation/AnimMontage.h"
@@ -2364,7 +2368,11 @@ void FCoreAthenaBotController::AssignDisplayName(const FString& Name)
 void FCoreAthenaBotController::InitializeSkills(int32_t Level)
 {
     // 21.40's AFortAthenaAIBotController::InitializeSkills.
-    AIBotSkills = FCoreAthenaBotManager::SkillsForLevel(Level);
+    int32_t EffectiveLevel = Level;
+#if WITH_SERVER_CODE
+    EffectiveLevel = CustomBots::ResolveSkillLevel(BotIndex, Level);
+#endif
+    AIBotSkills = FCoreAthenaBotManager::SkillsForLevel(EffectiveLevel);
     AIBotSkills.Perception = PerceptionSkillsAt(AIBotSkills.SkillLevel);
     AIBotSkills.Aiming = AimingSkillsAt(AIBotSkills.SkillLevel);
     RangedWeaponSkillsAt(AIBotSkills.SkillLevel, AIBotSkills.RangedWeaponSkills);
@@ -3681,6 +3689,7 @@ void FCoreAthenaBotController::Tick(float Now, float DeltaSeconds)
                 // Shot in the open: sometimes a wall (and a ramp) goes up towards the shooter (DefensiveBuilding); shot by
                 // an enemy it hadn't seen, sometimes a box (Bunker's unknown threat).
                 AFortPawn* AttackerPawn = reinterpret_cast<AFortPawn*>(Attacker->GetCurrentPawn());
+                CustomBots::OnBotDamaged(reinterpret_cast<const AFortPawn*>(Pawn), AttackerPawn, LastHealthShield - HealthShield);
                 if (!bOutside && !Pawn->bIsDBNO && !DefensiveBuilding(Now, AttackerPawn) && AttackerPawn && AttackerPawn != CurrentTarget.Get() && AttackerPawn != LastSeenTarget.Get())
                 {
                     Bunker(Now, AttackerPawn, true);

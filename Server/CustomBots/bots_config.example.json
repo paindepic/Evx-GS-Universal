@@ -1,0 +1,60 @@
+{
+  "enabled": true,
+  "debugLog": false,
+  "brain": {
+    "thinkIntervalSeconds": 0.20,
+    "frameBudgetMs": 15.0,
+    "maxBots": 99
+  },
+  "difficulty": {
+    "enabled": true,
+    "mediumPercent": 40,
+    "goodPercent": 40,
+    "elitePercent": 20,
+    "mediumSkillLevel": 4,
+    "goodSkillLevel": 7,
+    "eliteSkillLevel": 9
+  },
+  "navigation": {
+    "optimalJumpGlideSpeed": 1600.0,
+    "optimalJumpFallTime": 4.5,
+    "diveFarDistance": 300.0,
+    "breakRoofOnLanding": true,
+    "sprintJumpInterval": 1.15,
+    "lookAroundPeriod": 3.5,
+    "lookAroundYaw": 25.0,
+    "materialHarvestTarget": 250.0,
+    "cliffCheckDistance": 120.0
+  },
+  "combat": {
+    "visionConeDegrees": 100.0,
+    "visionRange": 12000.0,
+    "targetMemorySeconds": 5.0,
+    "hearingRadius": 8000.0,
+    "turboBuildDefensive": true,
+    "turboBuildWindow": 1.5,
+    "turboBuildCooldown": 0.35,
+    "maxRampFloors": 3,
+    "shotgunRange": 1500.0,
+    "boxTakeEnabled": true,
+    "resetEdits": true,
+    "boxTakeMaxDistance": 600.0
+  },
+  "survival": {
+    "healBandageThreshold": 50.0,
+    "healMedkitThreshold": 35.0,
+    "shieldPotionThreshold": 40.0,
+    "vehicleMinDistance": 20000.0,
+    "endgameTarp": true,
+    "endgameTarpMinPhase": 2,
+    "safeZoneEdgeBuffer": 500.0
+  },
+  "team": {
+    "regroupRadius": 2500.0,
+    "reviveSearchRadius": 5000.0,
+    "emoteSafeDistance": 4500.0,
+    "emoteCombatQuietTime": 4.0,
+    "testBotCommandEnabled": true,
+    "debugOverheadLabels": true
+  }
+}

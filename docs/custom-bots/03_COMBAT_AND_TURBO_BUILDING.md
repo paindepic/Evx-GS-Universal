@@ -1,0 +1,210 @@
+# 03 — Combat, Turbo-Build et prise de boîte
+
+Code : `CustomBotsCombat.h/.cpp`. Paramètres : section `combat` de
+`bots_config.json`. Mémoire de cible stockée dans `FCombatMemory`
+(`CustomBots::FCombatMemory`), une par bot dans `CustomBotsRuntime`.
+
+Principe : aucun tir à travers un mur. Le contrôleur de base trace déjà ses
+tirs (`HasClearShot` : canal Visibility puis canal d'arme) ; le module applique
+la même règle à la perception et à la décision.
+
+## 1. Cône de vision
+
+`IsInVisionCone(ViewerLocation, ViewerYaw, TargetLocation, ConeDegrees)` :
+
+```text
+(Dx, Dy) = Target - Viewer (plan horizontal)
+si Dx² + Dy² < 1        -> true (cible sur le bot)
+TargetYaw = atan2(Dy, Dx) * 180/π
+OffAxis = abs(mod(TargetYaw - ViewerYaw + 540, 360) - 180)   écart dans [0, 180]
+true <=> OffAxis <= ConeDegrees / 2
+```
+
+Défaut `visionConeDegrees = 100` (100° d'ouverture totale, 50° de part et
+d'autre). `visionRange = 12000 uu` (120 m) est la distance maximale de
+perception visuelle. En dehors du cône, l'ennemi n'est pas « visible » par
+cette fonction ; il peut encore être connu par la mémoire ou le son.
+
+## 2. Ligne de vue stricte (`LineTrace`)
+
+`HasStrictLineOfSight(Viewer, Start, End, Target)` :
+
+- `Viewer` : le pawn du bot (`AFortPlayerPawnAthena*`), contexte du trace.
+- Trace : `UKismetSystemLibrary::LineTraceSingle(Viewer, Start, End, 0, false, true, Hit, HitActor, HitComponent)`
+  sur le canal **Visibility (0)**. Même API et même canal que `HasClearShot`
+  du contrôleur de base (aucun offset, aucune signature inventée).
+- Départ : `Location + (0, 0, 60)` (hauteur des yeux). Arrivée :
+  `EnemyLocation + (0, 0, 50)` (torse).
+- Résultat : `true` si le trace ne touche rien **ou** si le premier acteur
+  bloquant est la cible. Un mur, une pièce construite ou un rocher qui bloque
+  donne `false` : le bot ne voit pas la cible et ne tire pas.
+
+Dans `RunBotThink`, un ennemi doit passer le cône **puis** la ligne de vue
+stricte pour appeler `NoteTargetSeen`.
+
+## 3. Mémoire de cible (5 s)
+
+`FCombatMemory` :
+
+| Champ | Rôle |
+| --- | --- |
+| `Target` (`TWeakObjectPtr<AFortPawn>`) | dernière cible vue |
+| `LastKnownLocation` | dernière position connue |
+| `LastSeenAt` | temps de la dernière vue |
+| `LastDamagedAt`, `LastAttacker` | dernier dégât reçu et son auteur |
+| `LastHeardAt`, `LastHeardLocation` | dernier bruit retenu (rayon d'écoute) |
+| `NextTurboBuildAt`, `LastTurboBuildAt`, `RampFloors` | état Turbo-Build |
+| `bUsingSmg`, `NextComboSwapAt` | état du combo pompe → PM |
+| `bBoxTakeActive` | prise de boîte en cours |
+
+Fonctions :
+
+- `NoteTargetSeen(Memory, Target, Location, Now)` : remplit `Target`,
+  `LastKnownLocation`, `LastSeenAt`.
+- `HasLiveMemory(Memory, Now, MemorySeconds)` : `Target` valide et
+  `Now - LastSeenAt <= targetMemorySeconds` (défaut 5 s). La cible est
+  poursuivie à sa dernière position pendant 5 s même sans ligne de vue.
+- `NoteDamaged(Memory, Attacker, Now)` : mémorise l'heure et l'attaquant.
+- Appelées depuis `CustomBots::OnBotDamaged` (ancrage 3) et `RunBotThink`.
+
+## 4. Détection audio (80 m, bruit tiers)
+
+`NoteAudioNoise(Memory, ListenerLocation, NoiseLocation, Now, HearingRadius)` :
+
+```text
+distance² = |Noise - Listener|²   (3D)
+true <=> distance² <= HearingRadius²
+```
+
+Défaut `hearingRadius = 8000 uu` (80 m). Quand vrai : `LastHeardAt = Now`,
+`LastHeardLocation = Noise`. Le snapshot considère un ennemi présent si un
+bruit a été retenu dans les 5 s (`bEnemyPresent`).
+
+Sources branchées aujourd'hui : les dégâts reçus. `OnBotDamaged` appelle
+`NoteDamaged`, puis `NoteAudioNoise` avec la position de l'attaquant comme
+bruit (retenu s'il est à moins de `hearingRadius` de la victime).
+L'enregistrement du bruit des tirs tiers (joueurs et autres bots) doit appeler
+`NoteAudioNoise` depuis le chemin de tir existant ; aucun hook `ProcessEvent`
+n'est ajouté (règle du projet).
+
+## 5. Turbo-Build défensif
+
+Déclencheur : le bot vient d'être touché (`Now - LastDamagedAt <= turboBuildWindow`,
+défaut 1,5 s), le cooldown est écoulé (`Now >= NextTurboBuildAt`), il a au moins
+une ressource (`Materials > 0`) et `turboBuildDefensive` est activé :
+
+```text
+ShouldTurboBuild = bConfigEnabled && Materials > 0
+                   && Now - LastDamagedAt <= WindowSeconds
+                   && Now >= NextTurboBuildAt
+```
+
+Exécution visée (descriptif / branchement à faire) :
+
+1. dès le premier dégât : mur immédiat face à l'attaquant, puis mur de côté et
+   plafond si la cible est au-dessus (spam à la cadence réelle des pièces,
+   pas d'attente aléatoire de `DefensiveBuildingDelayBetweenBuilds` qui va
+   jusqu'à 25 s) ;
+2. cooldown entre rafales : `turboBuildCooldown = 0.35 s` ;
+3. un seul mur par pièce manquante, on ne remplace pas une pièce encore
+   valide ;
+4. ressources décomptées par le contrôleur de base (`BuildPiece`).
+
+Le contrôleur de base contient déjà `DefensiveBuilding` (mur ou mur + rampe)
+et `Bunker` (boîte 1x1 + plafond + rampe intérieure). Le module fournit le
+test de déclenchement et le cooldown ; il ne remplace pas ces fonctions.
+
+## 6. Prise de boîte, édition et remise à zéro
+
+`ShouldTakeEnemyBox(SelfLocation, EnemyLocation, MaxDistance, bConfigEnabled)` :
+vrai si `BoxTake` activé et distance 3D ≤ `boxTakeMaxDistance` (défaut
+600 uu, soit 6 m). La cible est l'ennemi qui campe ou édite une boîte.
+
+`BoxEditPoint(EnemyLocation, SelfLocation)` : point de visée
+`(Enemy.X, Enemy.Y, Enemy.Z + 45)` — centre du mur entre les deux, à hauteur
+de poitrine. Séquence planifiée :
+
+1. prendre le mur ennemi (remplacer la pièce si le mur est à portée) ;
+2. éditer une **fenêtre** (3 cases) pour ouvrir la ligne de tir ;
+3. éditer un **triangle** pour passer le coin ;
+4. si l'édition échoue ou si la pièce est reprise : **reset** (`resetEdits`,
+   défaut `true`) remet la pièce dans son état d'origine avant de recommencer.
+
+Paramètres : `combat.boxTakeEnabled` (true), `combat.resetEdits` (true),
+`combat.boxTakeMaxDistance` (600.0).
+
+## 7. Combo pompe → PM au corps-à-corps (< 15 m)
+
+`ShouldSwapToSmg(Memory, Distance, ShotgunRange, bHasShotgun, bHasSmg, Now)` :
+
+```text
+si Distance > ShotgunRange (1500 uu = 15 m) ou pas de PM -> false
+si pas de pompe -> true (PM seule)
+si bUsingSmg    -> true
+sinon -> LastDamagedAt >= 0 && Now >= NextComboSwapAt
+```
+
+Règle : sous 15 m, un coup de pompe, puis bascule sur la mitraillette
+pendant que la pompe se réarme (`NextComboSwapAt` = temps de réarmement de la
+pompe, à fixer par l'exécuteur). Pendant le combo : strafe latéral par
+changements de direction (`StrafeSign` du contrôleur de base) et
+accroupissement par à-coups (`Crouch`), sans jamais rester immobile.
+
+## 8. Interdiction des escaliers infinis
+
+`CanAddRampFloor(Memory, MaxFloors)` : `Memory.RampFloors < clamp(maxRampFloors, 1, 3)`
+(défaut 3). `RampFloors` compte les paliers de rampe consécutifs vers le
+ciel ; il est remis à 0 dès que le bot marche sur un sol horizontal ou
+redescend. Une rampe au-delà du plafond (3 étages) est refusée : le bot
+s'arrête, se pose, ou contourne au sol. But : pas de tour d'escalier
+infinie ni de bot perché hors de portée.
+
+## 9. Paramètres
+
+| Clé JSON | Défaut | Effet |
+| --- | --- | --- |
+| `combat.visionConeDegrees` | 100.0 | ouverture du cône de vision (10-360) |
+| `combat.visionRange` | 12000.0 | portée de vision (uu) |
+| `combat.targetMemorySeconds` | 5.0 | durée de mémoire d'une cible |
+| `combat.hearingRadius` | 8000.0 | rayon d'écoute du bruit tiers (uu) |
+| `combat.turboBuildDefensive` | true | active le Turbo-Build défensif |
+| `combat.turboBuildWindow` | 1.5 | fenêtre après un dégât (s) |
+| `combat.turboBuildCooldown` | 0.35 | délai minimal entre rafales (s) |
+| `combat.maxRampFloors` | 3 | plafond de paliers de rampe (1-3) |
+| `combat.shotgunRange` | 1500.0 | portée du corps-à-corps (uu) |
+| `combat.boxTakeEnabled` | true | active la prise de boîte |
+| `combat.resetEdits` | true | reset des éditions après échec |
+| `combat.boxTakeMaxDistance` | 600.0 | distance max de prise de boîte (uu) |
+
+## 10. Vérification
+
+Tests unitaires de logique (à faire sur Windows ou par un harness) :
+
+- cone 100° : cible à +49° → vrai, +51° → faux, derrière → faux ;
+- `HasStrictLineOfSight` : mur entre les deux → faux ; rien → vrai ;
+- `HasLiveMemory` à `LastSeenAt + 5.0` → vrai, `+ 5.1` → faux ;
+- `NoteAudioNoise` à 79,9 m → vrai, 80,1 m → faux ;
+- `ShouldTurboBuild` : dégât il y a 1 s, matériaux 10, cooldown écoulé → vrai ;
+  aucun dégât → faux ; 0 matériau → faux ;
+- `CanAddRampFloor` : 2 paliers, max 3 → vrai ; 3 → faux ;
+- `ShouldTakeEnemyBox` : 5,9 m → vrai, 6,1 m → faux.
+
+Critères en match :
+
+- [ ] Aucun bot ne tire à travers un mur (vérifier les impacts et le journal
+      des dégâts).
+- [ ] Un bot touché en terrain découvert pose au moins un mur dans la seconde.
+- [ ] Un bot poursuit 5 s une cible disparue derrière un mur, puis abandonne.
+- [ ] Aucun escalier de plus de 3 paliers.
+
+## 11. Statut d'implémentation
+
+Fourni et branché : cône, `LineTrace` strict sur les ennemis éligibles,
+mémoire de cible 5 s, mémoire de dégâts (ancrage 3), bruit dans le rayon 80 m,
+déclencheur Turbo-Build, plafond de rampe, règles de combo et de Box-Take.
+
+À brancher dans le contrôleur de base : spam de murs/plafond réel,
+édition fenêtre/triangle/reset, prise de mur, combo pompe → PM (changement
+d'arme et strafe/crouch), compteur `RampFloors` sur les rampes construites, et
+émission de `NoteAudioNoise` pour les tirs tiers. Aucune de ces décisions ne
+modifie le comportement actuel tant que le branchement n'est pas fait.
