@@ -67,7 +67,10 @@
     "utilitiesEnabled": true,
     "utilityCooldown": 4.0,
     "utilityEnemyRadius": 2500.0,
-    "boogieBombRadius": 900.0
+    "boogieBombRadius": 900.0,
+    "trapsEnabled": true,
+    "trapPlaceDistance": 900.0,
+    "trapCooldown": 2.5
   },
   "team": {
     "regroupRadius": 2500.0,

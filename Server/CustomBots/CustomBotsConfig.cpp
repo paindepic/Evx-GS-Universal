@@ -502,6 +502,9 @@ namespace
             Config.UtilityCooldown = FMath::Max(ReadFloat(Survival, L"utilityCooldown", Config.UtilityCooldown), 0.1f);
             Config.UtilityEnemyRadius = FMath::Max(ReadFloat(Survival, L"utilityEnemyRadius", Config.UtilityEnemyRadius), 100.0f);
             Config.BoogieBombRadius = FMath::Max(ReadFloat(Survival, L"boogieBombRadius", Config.BoogieBombRadius), 100.0f);
+            Config.bTrapsEnabled = ReadBool(Survival, L"trapsEnabled", Config.bTrapsEnabled);
+            Config.TrapPlaceDistance = FMath::Clamp(ReadFloat(Survival, L"trapPlaceDistance", Config.TrapPlaceDistance), 100.0f, 3000.0f);
+            Config.TrapCooldown = FMath::Max(ReadFloat(Survival, L"trapCooldown", Config.TrapCooldown), 0.5f);
         }
         if (const FJsonValue* const Team = Section(Root, L"team"))
         {

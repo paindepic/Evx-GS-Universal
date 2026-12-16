@@ -102,4 +102,10 @@ namespace CustomBots
         }
         return EUtilityKind::None;
     }
+
+    bool ShouldPlaceTrap(float DistanceToEnemy, bool bHasTrap, float TrapPlaceDistance, bool bConfigEnabled)
+    {
+        const float Range = TrapPlaceDistance < 100.0f ? 100.0f : TrapPlaceDistance;
+        return bConfigEnabled && bHasTrap && DistanceToEnemy >= 0.0f && DistanceToEnemy <= Range;
+    }
 }

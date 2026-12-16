@@ -25,6 +25,7 @@
 #include "Building/BuildingContainer.h"
 #include "Building/BuildingSMActor.h"
 #include "Building/BuildingStructuralSupportSystem.h"
+#include "Building/BuildingTrap.h"
 #include "Building/BuildingWall.h"
 #include "Configuration.h"
 #include "FortAssetManager.h"
@@ -3421,6 +3422,7 @@ void FCoreAthenaBotController::ClearInventory()
     Utilities.Empty();
     Traps.Empty();
     NextCustomUtilityAt = 0.0f;
+    NextCustomTrapAt = 0.0f;
     Materials[0] = Materials[1] = Materials[2] = 0;
     HarvestTarget = nullptr;
     HealingItem = nullptr;
@@ -3816,6 +3818,7 @@ void FCoreAthenaBotController::Tick(float Now, float DeltaSeconds)
         CustomEditedWallSolidClass = nullptr;
         CustomEditedWallTeam = 0;
         NextCustomUtilityAt = 0.0f;
+        NextCustomTrapAt = 0.0f;
         NextCustomRetreatBoxAt = 0.0f;
     }
     TakeTeamScore();
@@ -4082,12 +4085,20 @@ void FCoreAthenaBotController::Tick(float Now, float DeltaSeconds)
         SetTargeting(false);
         Intent = L"build";
     }
-    // CustomBots utilities (survival.utilitiesEnabled): Rift-To-Go, Boogie Bomb, Grappler or Launch Pad by situation.
+    // CustomBots utilities (survival.utilitiesEnabled): Rift-To-Go, Shield Bubble, Boogie Bomb, Grappler or Launch Pad
+    // by situation.
     else if (CustomBots::IsEnabled() && CustomBotsUtilityTick(Now, bHeadingForSafeZone))
     {
         StopFiring();
         SetTargeting(false);
         Intent = L"utility";
+    }
+    // CustomBots traps (survival.trapsEnabled): a floor trap between the bot and a nearby known enemy.
+    else if (CustomBots::IsEnabled() && CustomBotsTrapTick(Now, bHeadingForSafeZone))
+    {
+        StopFiring();
+        SetTargeting(false);
+        Intent = L"trap";
     }
     // CustomBots Lot C: low health under threat: box up or break line of sight, then heal once safe.
     else if (!HealingItem && CustomBots::IsEnabled() && CustomBotsCriticalRetreat(Now))
@@ -10684,6 +10695,89 @@ void FCoreAthenaBotController::CustomBotsWallEditTick(float Now, bool bHeadingFo
 static bool SendGameplayEvent(AActor* Actor, const wchar_t* Tag, UObject* Instigator);
 #endif
 
+#if WITH_SERVER_CODE
+// The trap actor class of a carried trap item: UFortDecoItemDefinition's BlueprintClass (a soft class pointer, or a
+// hard class on older builds), checked to be an ABuildingTrap. Null when the item has none or the build lacks it.
+static UClass* CustomTrapClassOf(const UFortItemDefinition* Definition)
+{
+    if (!Definition || !Definition->GetClass())
+    {
+        return nullptr;
+    }
+    UProperty* const Property = Definition->GetClass()->FindPropertyByName(FName(L"BlueprintClass", FNAME_Find));
+    if (!Property)
+    {
+        return nullptr;
+    }
+    const uint8_t* const Value = reinterpret_cast<const uint8_t*>(Definition) + Property->GetOffset_ForInternal();
+    UClass* Class = nullptr;
+    if (Property->ElementSize == sizeof(UClass*))
+    {
+        Class = *reinterpret_cast<UClass* const*>(Value);
+    }
+    else
+    {
+        const size_t SoftSize = sizeof(TAssetSubclassOf<UObject>) + (ObjectLayout::Current.bSoftObjectPaths ? Reflection::SoftPathGrowth<TAssetSubclassOf<UObject>> : 0);
+        if (static_cast<size_t>(Property->ElementSize) != SoftSize)
+        {
+            return nullptr;
+        }
+        Class = reinterpret_cast<const TAssetSubclassOf<UObject>*>(Value)->LoadSynchronous();
+    }
+    return Class && ABuildingTrap::StaticClass() && Class->IsChildOf(ABuildingTrap::StaticClass()) ? KeepLoaded(Class) : nullptr;
+}
+
+// The Shield Bubble gadget's AbilitySet (UFortGadgetItemDefinition::AbilitySet): grants its abilities to the pawn and
+// activates the bubble/shield one, with the item as the ability's source object.
+static bool UseShieldBubble(AFortPlayerPawnAthena* Pawn, UFortItemDefinition* Definition)
+{
+    UAbilitySystemComponent* const AbilitySystem = Pawn ? static_cast<UAbilitySystemComponent*>(Pawn->AbilitySystemComponent) : nullptr;
+    UFortGadgetItemDefinition* const Gadget = Definition ? Cast<UFortGadgetItemDefinition>(reinterpret_cast<UObject*>(Definition)) : nullptr;
+    if (!AbilitySystem || !Gadget || !UFortGadgetItemDefinition::HasAbilitySet())
+    {
+        return false;
+    }
+    UFortAbilitySet* const Set = Gadget->AbilitySet.LoadSynchronous();
+    if (!Set)
+    {
+        return false;
+    }
+    UClass* Chosen = nullptr;
+    UClass* Fallback = nullptr;
+    for (UClass* AbilityClass : Set->GameplayAbilities)
+    {
+        if (!AbilityClass || !AbilityClass->IsChildOf(UGameplayAbility::StaticClass()))
+        {
+            continue;
+        }
+        GiveAbility(AbilitySystem, AbilityClass);
+        if (!Fallback)
+        {
+            Fallback = AbilityClass;
+        }
+        const FString Name = AbilityClass->GetName();
+        if (!Chosen && (Name.Contains(L"Bubble", ESearchCase::IgnoreCase) || Name.Contains(L"Shield", ESearchCase::IgnoreCase)))
+        {
+            Chosen = AbilityClass;
+        }
+    }
+    if (!Chosen)
+    {
+        Chosen = Fallback;
+    }
+    FGameplayAbilitySpec* const Spec = Chosen ? AbilitySystem->FindAbilitySpecFromClass(Chosen) : nullptr;
+    if (!Spec)
+    {
+        return false;
+    }
+    if (!Spec->SourceObject)
+    {
+        Spec->SourceObject = reinterpret_cast<UObject*>(Definition);
+    }
+    return AbilitySystem->TryActivateAbility(Spec->Handle);
+}
+#endif
+
 bool FCoreAthenaBotController::CustomBotsUtilityTick(float Now, bool bHeadingForSafeZone)
 {
 #if WITH_SERVER_CODE
@@ -10718,103 +10812,121 @@ bool FCoreAthenaBotController::CustomBotsUtilityTick(float Now, bool bHeadingFor
         return nullptr;
     };
     UFortItemDefinition* const Rift = FindUtility(ECustomBotsCarriedKind::RiftToGo);
+    UFortItemDefinition* const ShieldBubble = FindUtility(ECustomBotsCarriedKind::ShieldBubble);
     UFortItemDefinition* const Boogie = FindUtility(ECustomBotsCarriedKind::BoogieBomb);
     UFortItemDefinition* const Grappler = FindUtility(ECustomBotsCarriedKind::Grappler);
     UFortItemDefinition* const LaunchPad = FindUtility(ECustomBotsCarriedKind::LaunchPad);
-    // Shield Bubble is carried and mirrored, but has no executor yet (no native asset or actor path in the repository):
-    // leave it out of the choice so it never hides a usable item.
-    const CustomBots::EUtilityKind Chosen = CustomBots::ChooseUtility(bHeadingForSafeZone, bNeedsEscape, bEnemyNearby, bEnemyIsPlayer, bTeamFight, Rift != nullptr, false,
+    UFortGadgetItemDefinition* const ShieldGadget = ShieldBubble ? Cast<UFortGadgetItemDefinition>(reinterpret_cast<UObject*>(ShieldBubble)) : nullptr;
+    const bool bShieldBubbleUsable = ShieldGadget && UFortGadgetItemDefinition::HasAbilitySet() && ShieldGadget->AbilitySet.LoadSynchronous() != nullptr;
+    CustomBots::EUtilityKind Chosen = CustomBots::ChooseUtility(bHeadingForSafeZone, bNeedsEscape, bEnemyNearby, bEnemyIsPlayer, bTeamFight, Rift != nullptr, bShieldBubbleUsable,
         Grappler != nullptr, LaunchPad != nullptr, Boogie != nullptr);
     UFortItemDefinition* Item = nullptr;
     UAbilitySystemComponent* const AbilitySystem = static_cast<UAbilitySystemComponent*>(Pawn->AbilitySystemComponent);
-    bool bUsed = false;
-    switch (Chosen)
+    const auto TryUse = [&](CustomBots::EUtilityKind Kind, UFortItemDefinition*& OutItem) -> bool
     {
-    case CustomBots::EUtilityKind::RiftToGo:
-        if (Rift && AbilitySystem)
+        switch (Kind)
         {
-            if (UClass* const RiftClass = PlayerAbilityClass(L"Rift_Athena_Skydive"))
+        case CustomBots::EUtilityKind::RiftToGo:
+            if (Rift && AbilitySystem)
             {
-                GiveAbility(AbilitySystem, RiftClass);
-            }
-            if (SendGameplayEvent(reinterpret_cast<AActor*>(Pawn), L"Abilities.Generic.Rift.Trigger", reinterpret_cast<UObject*>(Pawn)))
-            {
-                Item = Rift;
-                bUsed = true;
-            }
-        }
-        break;
-    case CustomBots::EUtilityKind::BoogieBomb:
-        if (Boogie)
-        {
-            const FName DanceTag(L"Gameplay.Action.Player.DanceStunned", FNAME_Find);
-            if (!DanceTag.IsNone() && DanceStunAbilityClass() && Manager)
-            {
-                FGameplayTagContainer DanceTags;
-                DanceTags.GameplayTags.Add(FGameplayTag{ DanceTag });
-                bool bStunned = false;
-                const uint8_t BotTeam = Manager->TeamOfPawn(Pawn);
-                for (const TWeakObjectPtr<AFortPawn>& Weak : Manager->GetEnemyPawns())
+                if (UClass* const RiftClass = PlayerAbilityClass(L"Rift_Athena_Skydive"))
                 {
-                    AFortPawn* Enemy = Weak.Get();
-                    if (!Enemy || Enemy == Pawn || Enemy->bIsDying || Enemy->bIsDBNO || Enemy->IsDead() || Enemy->GetHealth() <= 0.0f || Manager->TeamOfPawn(Enemy) == BotTeam
-                        || Dist2D(Location, LocationOf(Enemy)) > Config.BoogieBombRadius)
+                    GiveAbility(AbilitySystem, RiftClass);
+                }
+                if (SendGameplayEvent(reinterpret_cast<AActor*>(Pawn), L"Abilities.Generic.Rift.Trigger", reinterpret_cast<UObject*>(Pawn)))
+                {
+                    OutItem = Rift;
+                    return true;
+                }
+            }
+            break;
+        case CustomBots::EUtilityKind::ShieldBubble:
+            if (ShieldBubble && UseShieldBubble(Pawn, ShieldBubble))
+            {
+                OutItem = ShieldBubble;
+                return true;
+            }
+            break;
+        case CustomBots::EUtilityKind::BoogieBomb:
+            if (Boogie)
+            {
+                const FName DanceTag(L"Gameplay.Action.Player.DanceStunned", FNAME_Find);
+                if (!DanceTag.IsNone() && DanceStunAbilityClass() && Manager)
+                {
+                    FGameplayTagContainer DanceTags;
+                    DanceTags.GameplayTags.Add(FGameplayTag{ DanceTag });
+                    bool bStunned = false;
+                    const uint8_t BotTeam = Manager->TeamOfPawn(Pawn);
+                    for (const TWeakObjectPtr<AFortPawn>& Weak : Manager->GetEnemyPawns())
                     {
-                        continue;
+                        AFortPawn* Enemy = Weak.Get();
+                        if (!Enemy || Enemy == Pawn || Enemy->bIsDying || Enemy->bIsDBNO || Enemy->IsDead() || Enemy->GetHealth() <= 0.0f || Manager->TeamOfPawn(Enemy) == BotTeam
+                            || Dist2D(Location, LocationOf(Enemy)) > Config.BoogieBombRadius)
+                        {
+                            continue;
+                        }
+                        UAbilitySystemComponent* EnemySystem = static_cast<UAbilitySystemComponent*>(Enemy->AbilitySystemComponent);
+                        if (!EnemySystem)
+                        {
+                            continue;
+                        }
+                        GiveAbility(EnemySystem, DanceStunAbilityClass());
+                        bStunned |= EnemySystem->TryActivateAbilitiesByTag(DanceTags, true);
                     }
-                    UAbilitySystemComponent* EnemySystem = static_cast<UAbilitySystemComponent*>(Enemy->AbilitySystemComponent);
-                    if (!EnemySystem)
+                    if (bStunned)
                     {
-                        continue;
+                        OutItem = Boogie;
+                        return true;
                     }
-                    GiveAbility(EnemySystem, DanceStunAbilityClass());
-                    bStunned |= EnemySystem->TryActivateAbilitiesByTag(DanceTags, true);
-                }
-                if (bStunned)
-                {
-                    Item = Boogie;
-                    bUsed = true;
                 }
             }
-        }
-        break;
-    case CustomBots::EUtilityKind::Grappler:
-        if (Grappler && bTargetAlive)
-        {
-            UClass* const PawnClass = AFortPawn::StaticClass();
-            if (PawnClass && PawnClass->FindFunctionByName(FName(L"LaunchCharacterJump", FNAME_Find)))
+            break;
+        case CustomBots::EUtilityKind::Grappler:
+            if (Grappler && bTargetAlive)
             {
-                FVector Direction = Direction2D(Location, LocationOf(Target));
-                Direction.Z = 0.0f;
-                if (Direction.SizeSquared() > 0.01f)
+                UClass* const PawnClass = AFortPawn::StaticClass();
+                if (PawnClass && PawnClass->FindFunctionByName(FName(L"LaunchCharacterJump", FNAME_Find)))
                 {
-                    Direction = Direction * (1.0f / Direction.Size());
-                    Pawn->LaunchCharacterJump(Direction * 2200.0f + FVector(0.0f, 0.0f, 350.0f), true, true, true, true);
-                    Item = Grappler;
-                    bUsed = true;
+                    FVector Direction = Direction2D(Location, LocationOf(Target));
+                    Direction.Z = 0.0f;
+                    if (Direction.SizeSquared() > 0.01f)
+                    {
+                        Direction = Direction * (1.0f / Direction.Size());
+                        Pawn->LaunchCharacterJump(Direction * 2200.0f + FVector(0.0f, 0.0f, 350.0f), true, true, true, true);
+                        OutItem = Grappler;
+                        return true;
+                    }
                 }
             }
-        }
-        break;
-    case CustomBots::EUtilityKind::LaunchPad:
-        if (LaunchPad)
-        {
-            UClass* const PawnClass = AFortPawn::StaticClass();
-            if (PawnClass && PawnClass->FindFunctionByName(FName(L"LaunchCharacterJump", FNAME_Find)))
+            break;
+        case CustomBots::EUtilityKind::LaunchPad:
+            if (LaunchPad)
             {
-                FVector Direction = bTargetAlive ? Direction2D(LocationOf(Target), Location) : RotateYaw(FVector(1.0f, 0.0f, 0.0f), FacingYaw);
-                Direction.Z = 0.0f;
-                const float Length = Direction.Size();
-                Direction = Length > 0.01f ? Direction * (1.0f / Length) : FVector(0.0f, 0.0f, 0.0f);
-                Pawn->LaunchCharacterJump(Direction * 700.0f + FVector(0.0f, 0.0f, 2300.0f), true, true, true, true);
-                Item = LaunchPad;
-                bUsed = true;
+                UClass* const PawnClass = AFortPawn::StaticClass();
+                if (PawnClass && PawnClass->FindFunctionByName(FName(L"LaunchCharacterJump", FNAME_Find)))
+                {
+                    FVector Direction = bTargetAlive ? Direction2D(LocationOf(Target), Location) : RotateYaw(FVector(1.0f, 0.0f, 0.0f), FacingYaw);
+                    Direction.Z = 0.0f;
+                    const float Length = Direction.Size();
+                    Direction = Length > 0.01f ? Direction * (1.0f / Length) : FVector(0.0f, 0.0f, 0.0f);
+                    Pawn->LaunchCharacterJump(Direction * 700.0f + FVector(0.0f, 0.0f, 2300.0f), true, true, true, true);
+                    OutItem = LaunchPad;
+                    return true;
+                }
             }
+            break;
+        default:
+            break;
         }
-        break;
-    case CustomBots::EUtilityKind::ShieldBubble:
-    default:
-        break;
+        return false;
+    };
+    bool bUsed = TryUse(Chosen, Item);
+    if (!bUsed && Chosen == CustomBots::EUtilityKind::ShieldBubble)
+    {
+        // The bubble could not start (ability refused or cooldown): fall back to the next utility of the situation.
+        Chosen = CustomBots::ChooseUtility(bHeadingForSafeZone, bNeedsEscape, bEnemyNearby, bEnemyIsPlayer, bTeamFight, Rift != nullptr, false,
+            Grappler != nullptr, LaunchPad != nullptr, Boogie != nullptr);
+        bUsed = TryUse(Chosen, Item);
     }
     if (Chosen != CustomBots::EUtilityKind::None)
     {
@@ -10838,10 +10950,133 @@ bool FCoreAthenaBotController::CustomBotsUtilityTick(float Now, bool bHeadingFor
     if (LoggedUses++ < 24)
     {
         UE_LOG(LogAthenaBots, Log, TEXT("Battle Royale bots: %s uses %s (%s)"), *BotName, *NameOf(Item),
-            Chosen == CustomBots::EUtilityKind::RiftToGo ? L"rotation" : Chosen == CustomBots::EUtilityKind::BoogieBomb ? L"enemy stunned" : Chosen == CustomBots::EUtilityKind::Grappler ? L"grapple" : L"launch pad");
+            Chosen == CustomBots::EUtilityKind::RiftToGo ? L"rotation" : Chosen == CustomBots::EUtilityKind::ShieldBubble ? L"shield bubble" : Chosen == CustomBots::EUtilityKind::BoogieBomb ? L"enemy stunned" : Chosen == CustomBots::EUtilityKind::Grappler ? L"grapple" : L"launch pad");
     }
     return true;
 #else
+    return false;
+#endif
+}
+
+bool FCoreAthenaBotController::CustomBotsTrapTick(float Now, bool bHeadingForSafeZone)
+{
+#if WITH_SERVER_CODE
+    const CustomBots::FConfig& Config = CustomBots::GetConfig();
+    AFortPlayerPawnAthena* Pawn = GetPawn();
+    if (!CustomBots::IsEnabled() || !Config.bTrapsEnabled || !Pawn || Pawn->bIsDBNO || State != ECoreAthenaBotState::Landed || bCustomDriving || HealingItem
+        || BuildQueue.Descriptors.Num() > 0 || IsDanceStunned() || bHeadingForSafeZone || Now < NextCustomTrapAt || Traps.Num() == 0)
+    {
+        return false;
+    }
+    AFortPawn* Target = CurrentTarget.Get();
+    if (!Target || Target->bIsDying || Target->bIsDBNO || Target->IsDead() || Target->IsPendingKill())
+    {
+        return false;
+    }
+    UFortItemDefinition* TrapItem = nullptr;
+    for (const TPair<UFortItemDefinition*, int32_t>& Held : Traps)
+    {
+        if (Held.Value > 0 && Held.Key)
+        {
+            TrapItem = Held.Key;
+            break;
+        }
+    }
+    const FVector Location = LocationOf(Pawn);
+    const FVector TargetLocation = LocationOf(Target);
+    const float Distance = Dist2D(Location, TargetLocation);
+    if (!TrapItem || !CustomBots::ShouldPlaceTrap(Distance, true, Config.TrapPlaceDistance, Config.bTrapsEnabled))
+    {
+        return false;
+    }
+    UClass* const TrapClass = CustomTrapClassOf(TrapItem);
+    if (!TrapClass)
+    {
+        NextCustomTrapAt = Now + 5.0f;
+        static int32_t LoggedMissingTrap = 0;
+        if (LoggedMissingTrap++ < 6)
+        {
+            UE_LOG(LogAthenaBots, Warning, TEXT("Battle Royale bots: %s's trap %s has no trap blueprint class (BlueprintClass)"), *BotName, *NameOf(TrapItem));
+        }
+        return false;
+    }
+    const FString TrapClassName = TrapClass->GetName();
+    if (TrapClassName.Contains(L"Wall", ESearchCase::IgnoreCase) || TrapClassName.Contains(L"Ceiling", ESearchCase::IgnoreCase))
+    {
+        // Wall and ceiling traps need a matching surface; the bot only places floor traps on the ground.
+        NextCustomTrapAt = Now + 5.0f;
+        return false;
+    }
+    UWorld* const World = Manager->GetGameMode() ? Manager->GetGameMode()->GetWorld() : nullptr;
+    if (!World || Natives::ABuildingActor_InitializeBuildingActorIndex < 0 || Natives::ABuildingActor_PostInitializeSpawnedBuildingActorIndex < 0)
+    {
+        return false;
+    }
+    FVector Toward = Direction2D(Location, TargetLocation);
+    if (Toward.SizeSquared() < 0.01f)
+    {
+        Toward = RotateYaw(FVector(1.0f, 0.0f, 0.0f), FacingYaw);
+    }
+    const FVector Spot = Location + Toward * 150.0f;
+    FVector Hit;
+    UObject* HitActor = nullptr;
+    UObject* HitComponent = nullptr;
+    bool bFoundGround = UKismetSystemLibrary::LineTraceSingle(Pawn, FVector(Spot.X, Spot.Y, Location.Z + 100.0f), FVector(Spot.X, Spot.Y, Location.Z - 300.0f), 0, false, true, Hit, HitActor, HitComponent);
+    if (bFoundGround && HitActor && (Cast<APawn>(HitActor) || Cast<ABuildingTrap>(HitActor)))
+    {
+        bFoundGround = false;
+    }
+    if (!bFoundGround)
+    {
+        if (!UKismetSystemLibrary::LineTraceSingle(Pawn, Location, FVector(Location.X, Location.Y, Location.Z - 300.0f), 0, false, true, Hit, HitActor, HitComponent)
+            || (HitActor && (Cast<APawn>(HitActor) || Cast<ABuildingTrap>(HitActor))))
+        {
+            return false;
+        }
+    }
+    const FVector SpawnLocation = Hit + FVector(0.0f, 0.0f, 5.0f);
+    FActorSpawnParameters SpawnParameters;
+    SpawnParameters.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+    FTransform SpawnTransform;
+    const float Yaw = FMath::Atan2(Toward.Y, Toward.X) * (180.0f / 3.1415926535897932f);
+    SpawnTransform.Rotation = FRotator(0.0f, Yaw, 0.0f).Quaternion();
+    SpawnTransform.SetLocation(SpawnLocation);
+    ABuildingTrap* const Trap = Cast<ABuildingTrap>(World->SpawnActor(TrapClass, &SpawnTransform, SpawnParameters));
+    if (!Trap)
+    {
+        NextCustomTrapAt = Now + 1.0f;
+        return false;
+    }
+    if (ABuildingActor::HasPlayerPlaced())
+    {
+        Trap->bPlayerPlaced = true;
+    }
+    AFortPlayerStateAthena* const PlayerState = GetPlayerState();
+    const int32_t WorldPlayerId = PlayerState ? static_cast<int32_t>(PlayerState->WorldPlayerId) : -1;
+    CallVirtual<void>(Trap, Natives::ABuildingActor_InitializeBuildingActorIndex, EFortBuildingInitializationReason::Spawned, WorldPlayerId, static_cast<void*>(nullptr), static_cast<void*>(nullptr), false);
+    CallVirtual<void>(Trap, Natives::ABuildingActor_PostInitializeSpawnedBuildingActorIndex, EFortBuildingInitializationReason::Spawned);
+    if (PlayerState)
+    {
+        Trap->SetTeam(PlayerState->TeamIndex);
+    }
+    if (int32_t* Count = Traps.Find(TrapItem))
+    {
+        if (--(*Count) <= 0)
+        {
+            Traps.Remove(TrapItem);
+        }
+    }
+    SyncSpectatorInventory();
+    NextCustomTrapAt = Now + FMath::Max(Config.TrapCooldown, 0.5f);
+    static int32_t LoggedTraps = 0;
+    if (LoggedTraps++ < 24)
+    {
+        UE_LOG(LogAthenaBots, Log, TEXT("Battle Royale bots: %s places %s on the ground %.0f m from %s"), *BotName, *NameOf(TrapItem), Distance / 100.0f, *NameOf(Target));
+    }
+    return true;
+#else
+    (void)Now;
+    (void)bHeadingForSafeZone;
     return false;
 #endif
 }

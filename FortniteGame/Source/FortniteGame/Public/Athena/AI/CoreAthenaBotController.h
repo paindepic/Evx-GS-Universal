@@ -858,8 +858,12 @@ private:
     // enemy into a window, and puts it back to solid once the fight is over (resetEdits). Called from Tick.
     void CustomBotsWallEditTick(float Now, bool bHeadingForSafeZone);
     // CustomBots utilities (survival.utilitiesEnabled): carries out ChooseUtility's pick (Rift-To-Go on a rotation,
-    // Boogie Bomb on a nearby player, Launch Pad on an escape, Grappler on a nearby enemy) and uses up the item.
+    // Shield Bubble in a team fight, Boogie Bomb on a nearby player, Launch Pad on an escape, Grappler on a nearby
+    // enemy) and uses up the item.
     bool CustomBotsUtilityTick(float Now, bool bHeadingForSafeZone);
+    // CustomBots traps (survival.trapsEnabled): places a carried floor trap on the ground between the bot and a known
+    // enemy inside survival.trapPlaceDistance, with the BlueprintClass of the trap item definition.
+    bool CustomBotsTrapTick(float Now, bool bHeadingForSafeZone);
     // CustomBots build fight (combat.buildFightEnabled): runs the bot's 1000-pattern rotation, starts the current beat's
     // queue (true) and lets RangeAttack rush during the move beat (CustomBotsBuildFightPushActive).
     bool CustomBotsBuildFightTick(float Now, bool bHeadingForSafeZone);
@@ -1083,8 +1087,9 @@ private:
     uint8_t CustomEditedWallTeam = 0;
     float CustomEditedWallAt = 0.0f;
     float NextCustomWallEditAt = 0.0f;
-    // CustomBots utilities: cooldown between two uses.
+    // CustomBots utilities: cooldown between two uses, and trap placement cooldown.
     float NextCustomUtilityAt = 0.0f;
+    float NextCustomTrapAt = 0.0f;
     // CustomBots build fight: active pattern, step, target, rush timers and the bot's resolved skill level.
     TWeakObjectPtr<AFortPawn> CustomBuildFightTarget;
     int32_t CustomBotsSkillLevel = 1;

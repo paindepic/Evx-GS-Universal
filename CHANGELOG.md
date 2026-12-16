@@ -1,5 +1,36 @@
 # Changelog — Evx (EvolutionX)
 
+## [v1.3.0] — 16 décembre 2026
+
+### CustomBots — Bulle protectrice et pose de pièges
+
+- **Bulle protectrice** (`UseShieldBubble` dans `CustomBotsUtilityTick`) : lit
+  `UFortGadgetItemDefinition::AbilitySet`, donne toutes ses
+  `GameplayAbilities` au pawn (`GiveAbility`) et active l'aptitude dont le nom
+  contient `Bubble`/`Shield` (sinon la première du set) via
+  `TryActivateAbility`, avec l'item comme `SourceObject`. `ChooseUtility` ne
+  propose désormais `ShieldBubble` que si l'`AbilitySet` est chargeable ; si
+  l'activation échoue, le choix est recalculé sans la Bulle pour laisser
+  Boogie-Woogie, Tremplin ou Grappin s'exécuter.
+- **Pose de pièges** (`CustomBotsTrapTick`) : avec un piège en inventaire et une
+  cible vivante à portée (`survival.trapPlaceDistance`, 9 m), le bot lit la
+  propriété `BlueprintClass` de l'item (soft class ou classe dure selon le
+  build), vérifie que c'est un `ABuildingTrap`, cherche le sol devant lui
+  (repli sous le bot, refus des pawns et pièges existants) et fait apparaître
+  le piège orienté vers l'ennemi. Il appelle `InitializeBuildingActor`
+  (`Spawned`) puis `PostInitializeSpawnedBuildingActor`, marque
+  `bPlayerPlaced`, règle l'équipe du bot, décrémente `Traps`, miroite
+  l'inventaire et applique `survival.trapCooldown`. Les pièges `Wall`/`Ceiling`
+  sont ignorés (seuls les pièges de sol sont posés).
+- **Config** : nouvelles clés `survival.trapsEnabled` (true),
+  `survival.trapPlaceDistance` (900.0, bornée 100–3000) et
+  `survival.trapCooldown` (2.5, minimum 0,5) ; exemple mis à jour.
+- **Vérification locale** : `CustomBotsSurvival.cpp` compilé avec g++
+  (`ShouldPlaceTrap` et `ChooseUtility` → `ShieldBubble` validés).
+  Compilation MSVC via la CI GitHub Actions et boot en match restent à faire.
+
+Evx ❤️
+
 ## [v1.2.0] — 16 décembre 2026
 
 ### CustomBots — Build fight : cerveau, rush et 1000 patterns par bot

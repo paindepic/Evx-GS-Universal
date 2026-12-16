@@ -6,6 +6,16 @@ Référence technique : `docs/custom-bots/01_BRAIN_AND_STATES.md` à
 
 ## 0. Statut d'intégration (mis à jour)
 
+- **Bulle protectrice et pose de pièges (v1.3.0)** : `UseShieldBubble` lit
+  `UFortGadgetItemDefinition::AbilitySet`, donne ses aptitudes au pawn et
+  active l'aptitude `Bubble`/`Shield` (sinon la première), avec repli de
+  `ChooseUtility` sans la Bulle si l'activation échoue ; `CustomBotsTrapTick`
+  lit `BlueprintClass` de l'item piège, vérifie `ABuildingTrap`, fait
+  apparaître un piège de sol devant le bot, l'initialise
+  (`InitializeBuildingActor` + `PostInitializeSpawnedBuildingActor`), le
+  marque joueur, règle son équipe et consomme le piège (`survival.trapsEnabled`,
+  `trapPlaceDistance`, `trapCooldown`). Vérifié localement sur le module pur
+  (`ShouldPlaceTrap`, `ChooseUtility`) ; compilation CI et boot restent à faire.
 - **Build fight (v1.2.0)** : `CustomBotsBuildFight.h/.cpp` (10 archétypes ×
   100 variantes = 1000 patterns aux layouts de pièces uniques, choix par
   situation, 4 styles de bot, permutation propre à chaque bot) et
@@ -19,7 +29,7 @@ Référence technique : `docs/custom-bots/01_BRAIN_AND_STATES.md` à
 - **Branché dans le contrôleur (v1.1.0)** : directive runtime (`SetCustomBotsDirective`),
   inventaire `Utilities`/`Traps` et exécuteurs `CustomBotsUtilityTick`
   (`ChooseUtility` : Rift-To-Go, Boogie-Woogie, Tremplin, Grappin ; Bulle
-  protectrice et pose de pièges encore hors périmètre), édition des murs
+  protectrice et pose de pièges ajoutées en v1.3.0), édition des murs
   propres/ennemis avec recherche de triangle (`boxEditEnemyWalls`,
   `boxEditTriangle`, toujours sous `boxEditEnabled` opt-in),
   rotation tempête (snapshot : `ShouldRotateToStorm` + `safeZoneEdgeBuffer`),
@@ -70,10 +80,8 @@ Référence technique : `docs/custom-bots/01_BRAIN_AND_STATES.md` à
   arme, 3 Medkits, 6 Bandages et 500 bois/pierre/métal dans l'`AFortInventory`
   du bot Phoebe ; message explicite sans inventaire. Vérifié statiquement
   seulement.
-- **Encore au stade décision/helpers, non branché** : `ChooseUtility` et pose
-  de pièges (inventaire de jeu virtuel, pas de set d'aptitudes gadget ni de
-  `AFortDecoTool`/contrôleur joueur ; doc 04 section 5) ; édition du mur
-  ennemi et triangle (pas d'outil d'édition côté `AAIController`).
+- **Encore au stade décision/helpers, non branché** : édition du mur ennemi
+  et triangle (pas d'outil d'édition côté `AAIController`).
 - **Non vérifié ici** : compilation MSVC `Release | x64` et boots headless
   (environnement Linux sans MSVC/jeu). Voir `CHANGELOG.md`.
 
@@ -285,7 +293,7 @@ avancer en parallèle s'ils ne touchent pas les mêmes fichiers du contrôleur.
 
 - [ ] Compilation `Evx.sln` Release x64 propre (`Core.dll`, `CoreClient.dll`, `CoreRedirect.dll`, 0 erreur).
 - [ ] Boots headless 10.40 + Chapitre 2 + régressions ciblées : `Server ready`, `CustomBots: match init`, aucune nouvelle erreur.
-- [ ] Les lots A à D exécutent leurs décisions en jeu ; chaque test d'acceptation observé (lots A à D branchés en statique, dont véhicules Quadcrasher/Driftboard/Baller/Motorboat, `testbot` Chapitre 2, utilitaires Rift/Boogie/Tremplin/Grappin et édition murs propres/ennemis/triangle ; Bulle protectrice et pose de pièges restent des limites ; édition des murs désactivée par défaut (`boxEditEnabled`) ; aucun boot effectué).
+- [ ] Les lots A à D exécutent leurs décisions en jeu ; chaque test d'acceptation observé (lots A à D branchés en statique, dont véhicules Quadcrasher/Driftboard/Baller/Motorboat, `testbot` Chapitre 2, utilitaires Rift/Boogie/Tremplin/Grappin/Bulle protectrice, pose de pièges et édition murs propres/ennemis/triangle ; édition des murs désactivée par défaut (`boxEditEnabled`) ; aucun boot effectué).
 - [ ] `testbot` conforme (loadout complet ou limite Ch2 documentée).
 - [ ] `bots_config.json` pilote nombre, difficulté, debug ; bornes respectées.
 - [ ] 99 bots : budget cerveau < 15 ms/frame, ≤ 4 spawns/tick.

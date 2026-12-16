@@ -581,18 +581,19 @@ Intégration des exécuteurs (mise à jour) :
   (`boxEditTriangle`) sinon fenêtre ; `resetEdits` remet la classe solide et
   l'équipe d'origine quand le combat est fini (doc 03) ;
 - les utilitaires et pièges sont portés et ramassés (`Utilities`, `Traps`),
-  et `CustomBotsUtilityTick` exécute `ChooseUtility` (Rift-To-Go, Boogie-Woogie,
-  Tremplin, Grappin ; doc 04).
+  `CustomBotsUtilityTick` exécute `ChooseUtility` (Rift-To-Go, Boogie-Woogie,
+  Tremplin, Grappin, **Bulle protectrice** via l'`AbilitySet` du gadget) et
+  `CustomBotsTrapTick` pose les pièges de sol devant le bot (doc 04).
 
 Limites connues et travail restant :
 
-- La **Bulle protectrice** est portée mais pas exécutée (pas de chemin natif
-  connu) et la **pose de pièges** n'est pas branchée (pas d'`AFortDecoTool`
-  ni de classe d'acteur piège) ; les pièges sont portés, ramassés et lâchés à
-  la mort (doc 04, section 5). L'édition des murs (ennemi, triangle, fenêtre)
-  reste opt-in (`boxEditEnabled`, défaut false). Les véhicules sont branchés
-  pour les Quadcrasher, Driftboard, Baller et Motorboat (Chapitre 2, dormant
-  en 10.40) mais non vérifiés en match.
+- La **Bulle protectrice** dépend de l'`AbilitySet` du gadget et de l'aptitude
+  `Bubble`/`Shield` (sinon la première du set) ; la **pose de pièges** ne pose
+  que les pièges de sol (`Wall`/`Ceiling` ignorés) et dépend de la propriété
+  `BlueprintClass` de l'item (doc 04, section 5). L'édition des murs (ennemi,
+  triangle, fenêtre) reste opt-in (`boxEditEnabled`, défaut false). Les
+  véhicules sont branchés pour les Quadcrasher, Driftboard, Baller et
+  Motorboat (Chapitre 2, dormant en 10.40) mais non vérifiés en match.
 - Sur les builds à bots natifs Epic (Chapitre 2), `testbot` donne le loadout
   (AR, pompe, soins, gadgets utilitaires, piège, 500 matériaux) à l'inventaire
   du bot Phoebe, mais cela n'a été vérifié que statiquement (ni compilation ni

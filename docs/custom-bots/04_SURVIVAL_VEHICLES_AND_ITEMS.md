@@ -178,16 +178,35 @@ miroitent dans `SyncSpectatorInventory`, les oublient avec
 - **BoogieBomb** sur une cible joueur : `TryActivateAbilitiesByTag`
   (`Gameplay.Action.Player.DanceStunned`) sur les ennemis dans
   `survival.boogieBombRadius` (rayon 9 m) ;
+- **ShieldBubble** en combat d'équipe : lit `UFortGadgetItemDefinition::AbilitySet`,
+  donne ses `GameplayAbilities` au pawn (`GiveAbility`), active l'aptitude
+  dont le nom contient `Bubble`/`Shield` (sinon la première) via
+  `TryActivateAbility` avec l'item comme `SourceObject` ; si l'activation
+  échoue, `ChooseUtility` est recalculé sans la Bulle pour ne pas masquer
+  Boogie/Tremplin/Grappin ;
 - **LaunchPad** en fuite et **Grappler** sur ennemi proche :
   `AFortPawn::LaunchCharacterJump` (impulsion verticale + direction) ;
 - cooldown `survival.utilityCooldown` (4 s) et rayon
   `survival.utilityEnemyRadius` (25 m).
 
-**Limites** : la **Bulle protectrice** est portée et reflétée, mais
-`ChooseUtility` la reçoit toujours indisponible faute d'acteur/actif natif
-connu dans le dépôt ; la **pose de pièges** reste non exécutée (pas de
-`AFortDecoTool` ni de classe d'acteur piège fiable). Les pièges sont portés,
-ramassés, miroités et lâchés à la mort.
+**Pièges** (`CustomBotsTrapTick`, `survival.trapsEnabled`) : quand le bot a un
+piège et une cible vivante à portée (`survival.trapPlaceDistance`, 9 m), il
+lit la propriété `BlueprintClass` de l'item (`UFortDecoItemDefinition`, soft
+class ou classe dure selon le build), vérifie que la classe est un
+`ABuildingTrap`, puis fait apparaître le piège au sol devant lui (trace vers
+l'avant, refus des pawns et pièges existants, repli sous le bot), orienté vers
+l'ennemi. Il appelle `InitializeBuildingActor` (`Spawned`) puis
+`PostInitializeSpawnedBuildingActor`, marque `bPlayerPlaced`, règle l'équipe
+sur celle du bot, décrémente `Traps`, miroite l'inventaire et applique
+`survival.trapCooldown` (2,5 s). Les pièges muraux/plafond (`Wall`/`Ceiling`
+dans le nom de classe) sont ignorés : seuls les pièges de sol sont posés.
+
+**Limites** : la pose de pièges dépend de la présence de `BlueprintClass` et
+du nom de classe (les pièges muraux/plafond ne sont pas posés sur un mur) ;
+la Bulle protectrice dépend de l'`AbilitySet` du gadget et de l'aptitude
+`Bubble`/`Shield` (sinon la première aptitude du set). Le tout n'a été vérifié
+ni en compilation MSVC locale ni en boot en match ici : seule la CI GitHub
+Actions compile.
 
 ## 6. Paramètres
 
@@ -205,6 +224,9 @@ ramassés, miroités et lâchés à la mort.
 | `survival.utilityCooldown` | 4.0 | délai minimal entre deux utilisations (s) |
 | `survival.utilityEnemyRadius` | 2500.0 | rayon de « ennemi proche » pour les utilitaires (uu) |
 | `survival.boogieBombRadius` | 900.0 | rayon d'étourdissement de la Boogie-Woogie (uu) |
+| `survival.trapsEnabled` | true | active la pose de pièges au sol |
+| `survival.trapPlaceDistance` | 900.0 | distance maximale à l'ennemi pour poser un piège (uu, bornée 100–3000) |
+| `survival.trapCooldown` | 2.5 | délai minimal entre deux poses de piège (s, minimum 0,5) |
 
 ## 7. Vérification
 
@@ -218,7 +240,9 @@ Tests de logique :
 - `ChooseVehicleKind` : 250 m + Quadcrasher → `Quadcrasher` ; 150 m → `None` ;
   250 m sur l'eau + Bateau → `Motorboat`.
 - `ChooseUtility` : rotation + Faille → `RiftToGo` ; ennemi bot + Boogie →
-  pas de `BoogieBomb`.
+  pas de `BoogieBomb` ; combat d'équipe + Bulle → `ShieldBubble`.
+- `ShouldPlaceTrap` : 500 uu avec piège et config active → vrai ; 1200 uu →
+  faux ; sans piège ou config coupée → faux ; borne minimale de 100 uu.
 
 Critères en match :
 
@@ -228,6 +252,10 @@ Critères en match :
 - [ ] Un bot hors du cercle court vers le prochain cercle avant la fermeture.
 - [ ] Un bot à plus de 200 m de la zone monte dans un véhicule disponible.
 - [ ] Un bot en fin de partie construit un abri bas et s'y soigne.
+- [ ] Un bot en combat d'équipe avec une Bulle protectrice l'active et
+      conserve les autres utilitaires si elle échoue.
+- [ ] Un bot avec un piège et un ennemi à moins de 9 m pose le piège au sol
+      devant lui, orienté vers l'ennemi, puis l'inventaire est décrémenté.
 
 ## 8. Statut d'implémentation
 
@@ -251,10 +279,12 @@ de soin.
 
 Branché depuis v1.1.0 : inventaire `Utilities`/`Traps`, exécuteurs
 `CustomBotsUtilityTick` (RiftToGo, BoogieBomb, LaunchPad, Grappler) et
-`ChooseUtility` (Bulle protectrice passée indisponible). Restent non
-exécutés : la pose de pièges (pas d'`AFortDecoTool`/classe d'acteur piège) et
-la Bulle protectrice (pas de chemin natif dans le dépôt). Le type `Motorboat`
-de `ChooseVehicleKind` est branché sur le chemin générique (détecté par nom,
+`ChooseUtility`. Depuis v1.3.0 : **Bulle protectrice** (`UseShieldBubble` via
+`UFortGadgetItemDefinition::AbilitySet`, avec repli sur les autres utilitaires
+si l'activation échoue) et **pose de pièges** (`CustomBotsTrapTick`,
+`BlueprintClass` → `ABuildingTrap` au sol devant le bot, `survival.trapsEnabled`,
+`trapPlaceDistance`, `trapCooldown`). Le type `Motorboat` de
+`ChooseVehicleKind` est branché sur le chemin générique (détecté par nom,
 actif seulement si un tel véhicule existe, donc dormant en 10.40).
 L'ensemble (utilitaires, pièges, édition ennemie/triangle) n'a été vérifié ni
 en compilation MSVC locale ni en boot en match ici : seule la CI GitHub
