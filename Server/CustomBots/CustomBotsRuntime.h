@@ -1,6 +1,7 @@
 #pragma once
 
 #include "Containers/UnrealString.h"
+#include "Math/Vector.h"
 
 class AFortGameModeAthena;
 class AFortPawn;
@@ -19,6 +20,8 @@ namespace CustomBots
     void OnBotDamaged(const AFortPawn* Victim, const AFortPawn* Attacker, float Damage);
     // A bot's shot (FCoreAthenaBotController::FireShot): heard by the enemy bots inside hearingRadius.
     void OnBotFired(const AFortPawn* Shooter);
+    // Noise from an existing trigger (player building or repair): heard by the enemy bots inside NoiseRadius.
+    void OnNoise(const AFortPawn* Source, const FVector& NoiseLocation, float NoiseRadius);
     void OnMatchEnded();
 
     bool IsEnabled();

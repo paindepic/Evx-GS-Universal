@@ -4381,8 +4381,10 @@ void FCoreAthenaBotController::FreeFalling(float Now)
     }
     if (bWantsDive && DiveHeading.SizeSquared() > 0.01f)
     {
-        FVector Dive = Distance > DiveFarDistance ? FVector(DiveHeading.X * 0.8f, DiveHeading.Y * 0.8f, -0.6f) : FVector(DiveHeading.X * 0.5f, DiveHeading.Y * 0.5f, -0.87f);
-        Dive = Dive * (1.0f / Dive.Size());
+        // CustomBots Lot A: DiveSteering picks the far dive (0.8, -0.6) past diveFarDistance or the steep drop (0.5, -0.87).
+        bool bOutDive = false;
+        const FVector To(Location.X + DiveHeading.X * Distance, Location.Y + DiveHeading.Y * Distance, Location.Z);
+        const FVector Dive = CustomBots::DiveSteering(Location, To, DiveFarDistance, bOutDive);
         Pawn->AddMovementInput(Dive, 1.0f, true);
     }
     else if (bSteersGlide)

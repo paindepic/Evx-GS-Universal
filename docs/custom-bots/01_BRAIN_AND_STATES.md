@@ -187,7 +187,11 @@ expose déjà deux notifications fiables de ces événements :
 Ces deux chemins alimentent `CustomBots::OnBotDamaged(Victim, Attacker, Damage)`.
 Les tirs des bots alimentent aussi `CustomBots::OnBotFired(Shooter)` depuis
 `FireShot` (voie native ou voie Core) : chaque bot ennemi du tireur à portée
-d'écoute note le bruit (`NoteAudioNoise`).
+d'écoute note le bruit (`NoteAudioNoise`). Les constructions et réparations
+des joueurs (`AFortPlayerController::CreateBuildingActor` et
+`ServerRepairBuildingActor`, dans `FortPlayerControllerBuilding.cpp`)
+appellent `CustomBots::OnNoise` : les bots ennemis du joueur dans le rayon du
+bruit de construction (10 m) le retiennent.
 La fonction `OnBotDamaged` mémorise la cible, l'attaquant, l'heure et le bruit audio associé
 pour le Turbo-Build défensif et la réaction aux tirs, sans modifier le flux de
 dégâts. Le contexte runtime du bot est retrouvé par pointeur

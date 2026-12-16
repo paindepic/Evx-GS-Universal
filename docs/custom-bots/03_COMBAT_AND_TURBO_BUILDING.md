@@ -89,6 +89,13 @@ portée. `FCoreAthenaBotController::FireShot` appelle `CustomBots::OnBotFired`
 hors échauffement) : chaque bot ennemi du tireur à moins de `hearingRadius`
 reçoit le bruit dans sa mémoire (`LastHeardAt`, `LastHeardLocation`). Le
 snapshot vise `LastHeardLocation` quand seul le bruit signale l'ennemi.
+Bruit des constructions et réparations : les points existants qui émettent
+déjà l'événement de bruit du jeu (`AFortPlayerController::CreateBuildingActor`
+et `AFortPlayerController::ServerRepairBuildingActor`, dans
+`FortPlayerControllerBuilding.cpp`) appellent `CustomBots::OnNoise(Source,
+Localisation, BuildingNoiseRange)` quand CustomBots est actif. Les bots
+ennemis du joueur à moins de `BuildingNoiseRange` (1000 uu = 10 m) retiennent
+le bruit.
 Limite : les tirs des joueurs ne sont retenus que lorsqu'ils touchent un bot
 (`OnBotDamaged`) ; aucun hook `ProcessEvent` n'est ajouté (règle du projet).
 
@@ -228,8 +235,11 @@ la pièce ennemie est cassée par les tirs de base (ou la pioche si désarmé).
 Bruit des tirs : `CustomBots::OnBotFired`, appelé depuis `FireShot`, note le
 tir pour les bots ennemis dans `hearingRadius` ; `OnBotDamaged` note aussi le
 bruit de l'attaquant pour ces bots ; le snapshot vise le lieu du bruit
-(`LastHeardLocation`) quand aucun ennemi n'est vu. Les tirs des joueurs ne
-sont entendus qu'en cas d'impact sur un bot (pas de hook `ProcessEvent`).
+(`LastHeardLocation`) quand aucun ennemi n'est vu. Les constructions et
+réparations des joueurs sont entendues via `CustomBots::OnNoise` depuis les
+chemins existants de `FortPlayerControllerBuilding.cpp` (rayon
+`BuildingNoiseRange`, 10 m). Les tirs des joueurs ne sont entendus qu'en cas
+d'impact sur un bot (pas de hook `ProcessEvent`).
 `RampFloors` : le compteur de paliers du contrôleur (`CustomRampFloors`) est
 reporté au runtime à chaque pensée via `GetCustomRampFloors()`.
 

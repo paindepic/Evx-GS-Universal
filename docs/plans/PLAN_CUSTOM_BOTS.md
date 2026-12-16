@@ -20,11 +20,13 @@ Référence technique : `docs/custom-bots/01_BRAIN_AND_STATES.md` à
   ennemis dans `hearingRadius` (`NoteAudioNoise`) ; le snapshot vise
   `LastHeardLocation` quand seul le bruit signale l'ennemi ; le compteur
   `CustomRampFloors` du contrôleur est reporté au runtime
-  (`GetCustomRampFloors`). Les tirs des joueurs ne sont entendus qu'à
-  l'impact sur un bot.
+  (`GetCustomRampFloors`). Les constructions et réparations des joueurs
+  (`CreateBuildingActor`/`ServerRepairBuildingActor`) appellent
+  `CustomBots::OnNoise` (rayon `BuildingNoiseRange`, 10 m). Les tirs des
+  joueurs ne sont entendus qu'à l'impact sur un bot.
 - **Navigation (Lot A)** : `ComputeBusJump` fixe l'heure de saut dans
   `AssignLandingSpots` quand le spot est dans la portée de voile configurée ;
-  `diveFarDistance` (`FreeFalling`), `breakRoofOnLanding`
+  `DiveSteering`/`diveFarDistance` (`FreeFalling`), `breakRoofOnLanding`
   (`BreakDownFromRoof`), `ShouldSprintJump` (`MoveTowards` sur un chemin),
   `LookAroundYaw` (`UpdateFacing` au calme), `cliffCheckDistance` et
   `UnstickDirection` (`SteerAroundObstacles`), `ShouldHarvestInMotion` et

@@ -86,7 +86,7 @@ namespace
     }
 
     // Notes a noise for every bot of another team than Source, except Source's own pawn.
-    void NoteNoiseForBots(FCoreAthenaBotManager& Manager, const AFortPawn* Source, const FVector& NoiseLocation, float Now, const CustomBots::FConfig& Config)
+    void NoteNoiseForBots(FCoreAthenaBotManager& Manager, const AFortPawn* Source, const FVector& NoiseLocation, float Now, float NoiseRadius)
     {
         if (!Source)
         {
@@ -101,7 +101,7 @@ namespace
             {
                 continue;
             }
-            CustomBots::NoteAudioNoise(Runtime.Combat, LocationOf(ListenerPawn), NoiseLocation, Now, Config.HearingRadius);
+            CustomBots::NoteAudioNoise(Runtime.Combat, LocationOf(ListenerPawn), NoiseLocation, Now, NoiseRadius);
         }
     }
 
@@ -535,7 +535,7 @@ namespace CustomBots
         {
             NoteAudioNoise(Memory, LocationOf(Victim), LocationOf(Attacker), Now, Config.HearingRadius);
             // The other enemy bots in range hear the attacker's shot too.
-            NoteNoiseForBots(*Manager, Attacker, LocationOf(Attacker), Now, Config);
+            NoteNoiseForBots(*Manager, Attacker, LocationOf(Attacker), Now, Config.HearingRadius);
         }
 #endif
     }
@@ -557,7 +557,27 @@ namespace CustomBots
         UWorld* const World = GameMode ? GameMode->GetWorld() : nullptr;
         const float Now = World ? World->GetTimeSeconds() : 0.0f;
         const FVector NoiseLocation = LocationOf(Shooter) + FVector(0.0f, 0.0f, 60.0f);
-        NoteNoiseForBots(*Manager, Shooter, NoiseLocation, Now, Config);
+        NoteNoiseForBots(*Manager, Shooter, NoiseLocation, Now, Config.HearingRadius);
+#endif
+    }
+
+    void OnNoise(const AFortPawn* Source, const FVector& NoiseLocation, float NoiseRadius)
+    {
+#if WITH_SERVER_CODE
+        const FConfig& Config = GetConfig();
+        if (!Config.bEnabled || !Source || NoiseRadius <= 0.0f)
+        {
+            return;
+        }
+        FCoreAthenaBotManager* const Manager = FCoreAthenaBotManager::Get();
+        if (!Manager)
+        {
+            return;
+        }
+        AFortGameModeAthena* const GameMode = Manager->GetGameMode();
+        UWorld* const World = GameMode ? GameMode->GetWorld() : nullptr;
+        const float Now = World ? World->GetTimeSeconds() : 0.0f;
+        NoteNoiseForBots(*Manager, Source, NoiseLocation, Now, NoiseRadius);
 #endif
     }
 

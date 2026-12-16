@@ -6,6 +6,7 @@
 #include "Athena/AI/AthenaNavSystem.h"
 #include "Building/BuildingSMActor.h"
 #include "Building/BuildingStructuralSupportSystem.h"
+#include "CustomBots/CustomBotsRuntime.h"
 #include "Engine/World.h"
 #include "Finder.h"
 #include "FortAssetManager.h"
@@ -434,6 +435,10 @@ ABuildingSMActor* AFortPlayerController::CreateBuildingActor(const FBuildingClas
     if (AFortPawn* Pawn = MyFortPawn)
     {
         UAISense_Hearing::ReportNoiseEvent(Pawn, PieceLocation(Building), BuildingNoiseLoudness, Pawn, BuildingNoiseRange, FName());
+        if (CustomBots::IsEnabled())
+        {
+            CustomBots::OnNoise(Pawn, PieceLocation(Building), BuildingNoiseRange);
+        }
     }
 
     // 7.20: "To help with situations where walls are built mostly underground, we've added functionality where an extra
@@ -642,6 +647,10 @@ void AFortPlayerController::ServerRepairBuildingActor_Implementation(ABuildingSM
     if (AFortPawn* Pawn = MyFortPawn)
     {
         UAISense_Hearing::ReportNoiseEvent(Pawn, Location, BuildingNoiseLoudness, Pawn, BuildingNoiseRange, FName());
+        if (CustomBots::IsEnabled())
+        {
+            CustomBots::OnNoise(Pawn, Location, BuildingNoiseRange);
+        }
     }
 
     // Every player in the world hears the repair start there (0x5FE470). 5.21 (CL-4288479) moves StartRepairSound to

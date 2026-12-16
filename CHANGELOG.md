@@ -81,13 +81,18 @@
   l'état `Hunt`. Le compteur `CustomRampFloors` du contrôleur est reporté au
   runtime à chaque pensée via `GetCustomRampFloors()`. Les tirs des joueurs ne
   sont entendus que lorsqu'ils touchent un bot.
+- **Bruit des constructions (Lot B)** : `AFortPlayerController::CreateBuildingActor`
+  et `ServerRepairBuildingActor` (`FortPlayerControllerBuilding.cpp`) appellent
+  `CustomBots::OnNoise(Pawn, position, BuildingNoiseRange)` quand CustomBots
+  est actif ; les bots ennemis du joueur dans 10 m retiennent le bruit. Le
+  piqué de `FreeFalling` passe par `CustomBots::DiveSteering`.
 - **Limites restantes** : utilitaires et pièges restent au niveau des helpers
   de décision (les bots ne portent pas de gadget) ; les types `MobileBubble`
   et `Motorboat` de `ChooseVehicleKind` ne sont pas conduits ; l'édition
   fenêtre/triangle et `resetEdits` ne sont pas branchés (pas d'outil
   d'édition côté `AAIController`). La conduite des véhicules, le loadout
-  `testbot` Chapitre 2 et le bruit des tirs n'ont été vérifiés que
-  statiquement : rien de tout cela n'a été compilé ni booté ici.
+  `testbot` Chapitre 2 et le bruit des tirs et des constructions n'ont été
+  vérifiés que statiquement : rien de tout cela n'a été compilé ni booté ici.
 
 ### Rebrand Evx (vagues 1 et 2)
 
