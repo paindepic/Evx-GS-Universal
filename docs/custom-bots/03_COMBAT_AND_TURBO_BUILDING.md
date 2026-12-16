@@ -205,7 +205,9 @@ déclencheur Turbo-Build (`CustomBotsTurboBuild` pose mur + rampe via la file
 `StartBuildingQueue` existante, plafond `maxRampFloors` par salve via
 `CanAddRampFloor`), focus Hunt vers la dernière position connue, combo
 pompe → PM sous `shotgunRange` dans `ManageWeapon` (`ShouldSwapToSmg`, retour
-à la pompe dès qu'elle est prête).
+à la pompe dès qu'elle est prête). Si la cible sort de `shotgunRange`,
+ou quand le bot ne tient plus la PM, `bCustomComboUsingSmg` est remis à faux :
+au retour au corps-à-corps, la pompe reprend en premier.
 
 Encore au stade helpers, non branchés dans le contrôleur de base : édition
 fenêtre/triangle/reset et prise de mur (pas d'outil d'édition côté

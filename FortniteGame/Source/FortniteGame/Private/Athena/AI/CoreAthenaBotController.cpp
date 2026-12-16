@@ -5141,7 +5141,8 @@ void FCoreAthenaBotController::ManageWeapon(float Now)
     AFortPawn* Target = CurrentTarget.Get();
     // CustomBots Lot B: under combat.shotgunRange, a pump shot then the SMG while the pump cycles
     // (ShouldSwapToSmg), then back to the pump once it is ready. The range rule below takes over when only one of
-    // the two is carried or the target is farther.
+    // the two is carried or the target is farther. A target that leaves shotgunRange ends the combo, so the pump
+    // goes first again when it comes back.
     if (Target && bHasVisualLineOfSightOnTarget && CustomBots::IsEnabled())
     {
         const CustomBots::FConfig& Config = CustomBots::GetConfig();
@@ -5167,7 +5168,13 @@ void FCoreAthenaBotController::ManageWeapon(float Now)
         if (ShotgunIndex >= 0 && SmgIndex >= 0)
         {
             const float Distance = (LocationOf(Target) - LastKnownPosition).Size();
-            if (Now >= NextCustomComboSwapAt)
+            if (Distance > Range || EquippedIndex != SmgIndex)
+            {
+                // The target left the pump's range, or the bot no longer holds the SMG: the combo phase is over, so
+                // back in close range the pump goes first again.
+                bCustomComboUsingSmg = false;
+            }
+            else if (Now >= NextCustomComboSwapAt)
             {
                 // Back to the pump for the next shot once it is ready (or the SMG is dry), in range.
                 if (bCustomComboUsingSmg && EquippedIndex != ShotgunIndex && Distance <= Range
