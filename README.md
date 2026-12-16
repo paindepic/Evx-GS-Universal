@@ -40,7 +40,7 @@
 | Système | Détails |
 | --- | --- |
 | 🧠 **Cerveau CustomBots** | 9 états (`None`, `Storm`, `Regroup`, `Hunt`, `Search`, `Loot`, `Harvest`, `TravelToPOI`, `Wander`), décision toutes les 0,20 s, budget de 15 ms par frame, jusqu'à 99 bots et 3 niveaux de difficulté (40 % moyens, 40 % bons, 20 % élites). |
-| 🏗️ **Build fight** | **1000 patterns uniques par bot** (10 archétypes × 100 variantes) et 4 styles : `rusher`, `high-ground`, `turtle`, `editor`. Le bot analyse PV, bouclier, distance, hauteur, cible visible, dégâts récents, arme et matériaux, puis choisit sa construction, sa prise de hauteur, sa boîte ou son rush. **Aucun build au début** (`earlyGameBuildChance` 0.0 par défaut) et **vrais build fights au milieu/fin de partie** à partir de `buildFightStartPhase` (défaut 4). |
+| 🏗️ **Build fight** | **Chaque bot construit à sa façon** : graine à la création, carnet de **12 patterns** tirés d'une grammaire calculée de **plus d'un milliard de combinaisons** (murs, rampes, planchers, toits, cônes ; ordre, offsets, hauteur, orientation, timing). Familles : rampe puis mur avec prise de hauteur et tir, boîte rare sous 25 PV, mur au premier tir remplacé vite, rampe en tirant, rampe et mur visibles de loin, **combat en saut le plus fréquent** avec balles ratées, **sniper posté**. **Phases par vivants** (rien au début, léger sous 50 vivants, complet sous 20), sans chrono. Chaque construction loggue pattern, famille, graine et phase. |
 | ⚔️ **Combat & survie** | **Réaction aux joueurs, tirs et bruit** : tirs captés dès le tir (délégués natifs, sans hook moteur), pas et bruits proches lus dans la file d'écoute du jeu, réaction à moins de 25 m avec log court, mur défensif posé au premier tir et remplacé quand il casse, saut au corps-à-corps, soin de bouclier après certains kills. **Chasse aux boss et sbires MANG** (12.00+) pour leurs armes légendaires/mythiques, priorité aux armes de boss, turbo-build défensif, prise de boîte, édition des murs en triangle ou fenêtre (`boxEditEnabled`, active par défaut), combo pompe → PM, soins à couvert, retraite critique sous 35 PV et Endgame Tarp. |
 | 🚌 **Navigation & équipe** | Saut de bus optimal, piqué et voile, véhicules, rotation tempête, réanimation à 50 m, regroupement à 25 m et émotes après élimination. |
 | 💰 **Farm & loot** | **Valeur des armes** (rareté, dégâts par seconde, type) pour choisir les échanges et les pickups à privilégier, **ouverture des coffres** tant qu'une arme est sous légendaire, et **farm actif** : le bot marche jusqu'à un arbre, une roche ou un mur proche pour récolter ses matériaux. |
@@ -67,9 +67,11 @@ Placez `bots_config.json` à côté de `Core.dll` (ou indiquez son chemin avec l
     "buildFightAggression": 8,
     "buildFightTriggerDistance": 4500.0,
     "buildFightMinMaterials": 30,
-    "buildFightTurtleHealth": 35.0,
-    "buildFightStartPhase": 4,
-    "earlyGameBuildChance": 0.0,
+    "buildFightTurtleHealth": 25.0,
+    "buildFightBoxChance": 0.12,
+    "buildSeed": 0,
+    "buildPhaseLightAlive": 50,
+    "buildPhaseFullAlive": 20,
     "shotReactionRadius": 2500.0,
     "meleeJump": true,
     "bossHuntingEnabled": true,
@@ -132,7 +134,7 @@ Tests des modules CustomBots (Linux/WSL, g++, sans le jeu) : `bash tools/tests/c
 | System | Details |
 | --- | --- |
 | 🧠 **CustomBots brain** | 9 states (`None`, `Storm`, `Regroup`, `Hunt`, `Search`, `Loot`, `Harvest`, `TravelToPOI`, `Wander`), decisions every 0.20 s, 15 ms per-frame budget, up to 99 bots and 3 difficulty tiers (40% medium, 40% good, 20% elite). |
-| 🏗️ **Build fight** | **1000 unique patterns per bot** (10 archetypes × 100 variants) and 4 styles: `rusher`, `high-ground`, `turtle`, `editor`. The bot reads health, shield, distance, height, target visibility, recent damage, weapon and materials, then picks its build, high ground, box play or rush. **No build at the start** (`earlyGameBuildChance` 0.0 by default) and **real build fights mid/late game** from `buildFightStartPhase` (default 4). |
+| 🏗️ **Build fight** | **Each bot builds its own way**: a seed at creation and a book of **12 patterns** drawn from a computed grammar of **more than a billion combinations** (walls, ramps, floors, roofs, cones; order, offsets, height, orientation, timing). Families: ramp then wall with high ground and fire, rare box under 25 HP, first-hit wall replaced fast, ramp while firing, far ramp and wall, **jump fight most frequent** with missed shots, **posted sniper**. **Living-player phases** (none at the start, light under 50 alive, full under 20), no timer. Every construction logs pattern, family, seed and phase. |
 | ⚔️ **Combat & survival** | **Reaction to players, gunfire and noise**: shots caught as they fire (native delegates, no engine hook), footsteps and nearby noises read from the game's hearing queue, reaction inside 25 m with a short log, defensive wall on the first hit and replaced when it breaks, close-quarters jump, shield healing after some kills. **MANG boss and henchman hunting** (12.00+) for their legendary/mythic weapons, boss weapon priority, defensive turbo-build, enemy box taking, wall editing into a triangle or window (`boxEditEnabled`, on by default), pump → SMG combo, covered healing, critical retreat below 35 HP and endgame tarp. |
 | 🚌 **Navigation & team** | Optimal bus jump, dive and glide, vehicles, storm rotation, revive at 50 m, regroup at 25 m and safe emotes after eliminations. |
 | 💰 **Farming & loot** | **Weapon value** (rarity, damage per second, kind) to pick swaps and the best pickups, **chest opening** while any gun is below legendary, and **active farming**: the bot walks to a nearby tree, rock or wall to harvest materials. |
@@ -159,9 +161,11 @@ Place `bots_config.json` next to `Core.dll` (or point to it with the `BOTS_CONFI
     "buildFightAggression": 8,
     "buildFightTriggerDistance": 4500.0,
     "buildFightMinMaterials": 30,
-    "buildFightTurtleHealth": 35.0,
-    "buildFightStartPhase": 4,
-    "earlyGameBuildChance": 0.0,
+    "buildFightTurtleHealth": 25.0,
+    "buildFightBoxChance": 0.12,
+    "buildSeed": 0,
+    "buildPhaseLightAlive": 50,
+    "buildPhaseFullAlive": 20,
     "shotReactionRadius": 2500.0,
     "meleeJump": true,
     "bossHuntingEnabled": true,

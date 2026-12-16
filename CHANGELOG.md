@@ -1,5 +1,67 @@
 # Changelog — Evx (EvolutionX)
 
+## [v1.9.0] — 16 décembre 2026
+
+### CustomBots — Chaque bot construit à sa façon
+
+- **Graine et connaissance partielle** : chaque bot reçoit à sa création une
+  graine dérivée du seed de match et de son emplacement (`BuildSeedForBot`,
+  octet bas = voie du bot). Il ne connaît qu'un carnet de **12 patterns**
+  générés depuis cette graine (`BuildPatternBook`) ; deux bots d'un même
+  lobby ont des voies et des signatures de patterns distinctes, et une même
+  graine redonne exactement les mêmes patterns pendant toute la manche.
+- **Grammaire de patterns** : un pattern se décrit par ses pièces (mur,
+  rampe, plancher, toit, cône), leur ordre, leurs offsets avant/droite, le
+  niveau, la hauteur visée, l'orientation et le timing. Le nombre de
+  combinaisons est **calculé** (`BuildGrammarCombinationCount` =
+  1 382 400 000, plus d'un milliard) et non écrit pattern par pattern. Les
+  pièces restent posées par le placement natif du contrôleur
+  (`StartBuildingQueue` / `TickBuildingQueue`), coûtent des matériaux et sont
+  destructibles.
+- **Familles couvertes** : `ramp-wall-high-ground` (rampe puis mur, montée et
+  tir du haut sur l'ennemi lointain), `low-health-box` (boîte seulement sous
+  `buildFightTurtleHealth` = 25 PV, tirage rare `buildFightBoxChance` = 0,12
+  et cooldown de 15 s), `first-hit-wall` (mur au premier tir reçu, remplacé
+  quand il casse avec un cooldown ramené à 0,15 s), `ramp-height-fire`
+  (prise de hauteur en rampe en tirant), `far-ramp-wall` (rampe et mur
+  visibles de loin), `jump-fight` (combat en saut, famille la plus fréquente
+  avec un poids de 45 et une erreur de visée en l'air pour des balles
+  ratées), `sniper-posted` (bot sniper posté qui reste en place et tire à
+  distance), plus `simple-wall`, `short-ramp` et `wall-replace` en phase
+  légère.
+- **Phases par vivants** : plus de chrono ni de phase de tempête. Les seuils
+  `buildPhaseLightAlive` (50) et `buildPhaseFullAlive` (20) comptent les
+  joueurs et les bots vivants (`PlayersLeft()`) : rien au début, patterns
+  légers au milieu (mur simple, rampe courte, remplacement), patterns
+  complets en fin. Le libellé `TURBO-BUILD` et les constructions défensives
+  suivent les mêmes seuils.
+- **Logs de construction** : chaque construction loggue le pattern, la
+  famille, la graine et la phase (`build pattern %d family %s seed %u phase
+  %s`), avec les métadonnées stockées dans la file de construction ; le
+  démarrage d'un pattern loggue aussi sa hauteur, son orientation et son
+  timing.
+- **Test de charge 99 bots** : scénario portable ajouté à
+  `tools/tests/custombots/test_custombots.cpp` (99 bots, 1800 ticks,
+  178 200 mises à jour du cerveau) : temps moyen du cerveau par bot et par
+  tick, tick moyen, tick max et reports par rapport au budget de 15 ms. Les
+  chiffres mesurés sont dans la réponse de livraison et dans le journal du
+  test ; le budget n'est pas dépassé, aucune optimisation n'a été nécessaire.
+- **Tests et documentation** : tests portables étendus (grammaire > 1
+  milliard, carnet de 12 patterns, 99 bots aux signatures uniques, familles,
+  boîte rare, saut majoritaire, phases par vivants, saut de combat, nouvelles
+  signatures combat/mur, charge 99 bots) et validation JSON mise à jour
+  (`buildSeed`, `buildPhaseLightAlive`, `buildPhaseFullAlive`,
+  `buildFightBoxChance`, `buildFightTurtleHealth` = 25, suppression de
+  `earlyGameBuildChance` et `buildFightStartPhase`). Docs 01, 03, 05, 06,
+  plan d'intégration, README FR/EN et `bots_config.example.json` mis à jour.
+  CI et release v1.9.0 publiées par le workflow.
+- **Non vérifié en jeu** : la pose réelle des cinq types de pièces (dont
+  plancher et toit plat), la montée sur rampe, le mur au premier tir et son
+  remplacement rapide, la boîte rare, le sniper posté, les balles ratées en
+  saut et les seuils par vivants demandent un boot Windows/Fortnite.
+
+Evx ❤️
+
 ## [v1.8.0] — 16 décembre 2026
 
 ### CustomBots — Réaction aux joueurs, aux tirs et au bruit

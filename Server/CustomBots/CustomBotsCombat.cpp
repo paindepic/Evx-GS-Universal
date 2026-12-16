@@ -2,6 +2,7 @@
 
 #include "CustomBots/CustomBotsCombat.h"
 
+#include "CustomBots/CustomBotsBuildFight.h"
 #include "Athena/FortPlayerPawnAthena.h"
 #include "Kismet/KismetSystemLibrary.h"
 #include "Math/UnrealMathUtility.h"
@@ -132,17 +133,16 @@ namespace CustomBots
         return true;
     }
 
-    bool ShouldBuildDefensiveWall(int32_t Materials, bool bConfigEnabled, bool bEditEnabled, int32_t StormPhase, int32_t BuildFightStartPhase,
-        float EarlyGameBuildChance, float Roll)
+    bool ShouldBuildDefensiveWall(int32_t Materials, bool bConfigEnabled, bool bEditEnabled, int32_t AlivePlayers, int32_t LightAlive, int32_t FullAlive)
     {
-        return bConfigEnabled && bEditEnabled && Materials > 0 && ShouldAllowBuild(StormPhase, BuildFightStartPhase, EarlyGameBuildChance, Roll);
+        return bConfigEnabled && bEditEnabled && Materials > 0 && ShouldAllowBuild(AlivePlayers, LightAlive, FullAlive);
     }
 
     bool ShouldReplaceDefensiveWall(bool bHadWall, bool bWallAlive, float Now, float NextRebuildAt, int32_t Materials, bool bConfigEnabled, bool bEditEnabled,
-        int32_t StormPhase, int32_t BuildFightStartPhase, float EarlyGameBuildChance, float Roll)
+        int32_t AlivePlayers, int32_t LightAlive, int32_t FullAlive)
     {
         return bHadWall && !bWallAlive && Now >= NextRebuildAt
-            && ShouldBuildDefensiveWall(Materials, bConfigEnabled, bEditEnabled, StormPhase, BuildFightStartPhase, EarlyGameBuildChance, Roll);
+            && ShouldBuildDefensiveWall(Materials, bConfigEnabled, bEditEnabled, AlivePlayers, LightAlive, FullAlive);
     }
 
     bool ShouldMeleeJump(float Distance, bool bTargetVisible, float Now, float NextJumpAt, bool bConfigEnabled)
@@ -150,23 +150,24 @@ namespace CustomBots
         return bConfigEnabled && bTargetVisible && Distance >= 0.0f && Distance <= 350.0f && Now >= NextJumpAt;
     }
 
+    bool ShouldCombatJump(float Distance, bool bTargetVisible, float Now, float NextJumpAt, bool bConfigEnabled)
+    {
+        return bConfigEnabled && bTargetVisible && Distance >= 0.0f && Distance <= 1800.0f && Now >= NextJumpAt;
+    }
+
     bool CanAddRampFloor(const FCombatMemory& Memory, int32_t MaxFloors)
     {
         return Memory.RampFloors < FMath::Clamp(MaxFloors, 1, 3);
     }
 
-    bool ShouldAllowBuild(int32_t StormPhase, int32_t BuildFightStartPhase, float EarlyGameBuildChance, float Roll)
+    bool ShouldAllowBuild(int32_t AlivePlayers, int32_t LightAlive, int32_t FullAlive)
     {
-        if (StormPhase >= BuildFightStartPhase)
-        {
-            return true;
-        }
-        return Roll < FMath::Clamp(EarlyGameBuildChance, 0.0f, 1.0f);
+        return BuildPhaseForAlive(AlivePlayers, LightAlive, FullAlive) != EBuildPhase::None;
     }
 
-    bool ShouldStartBuildFight(int32_t StormPhase, int32_t BuildFightStartPhase)
+    bool ShouldStartBuildFight(int32_t AlivePlayers, int32_t LightAlive, int32_t FullAlive)
     {
-        return StormPhase >= BuildFightStartPhase;
+        return BuildPhaseForAlive(AlivePlayers, LightAlive, FullAlive) != EBuildPhase::None;
     }
 
     bool ShouldSwapToSmg(const FCombatMemory& Memory, float Distance, float ShotgunRange, bool bHasShotgun, bool bHasSmg, float Now)

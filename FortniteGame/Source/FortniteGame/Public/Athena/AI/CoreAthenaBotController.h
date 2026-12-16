@@ -223,6 +223,10 @@ enum class ECoreOrientedConstructionBuildingType : uint8_t
     RampForward,
     // A cone roof on the cell (BR's cone, PBWA_*1_RoofC), a level up.
     Roof,
+    // A flat floor on the cell (PBWA_*1_Floor).
+    Floor,
+    // A flat roof on the cell (PBWA_*1_RoofS, falling back to the cone where the build has no flat roof).
+    FlatRoof,
 };
 
 // 21.40's FFortAthenaAIBotBuildDescriptor: a piece and its grid cell (Location), here relative to the build's origin cell
@@ -254,6 +258,11 @@ struct FCoreAthenaBotBuildingQueue
     // 0 wood, 1 stone, 2 metal.
     int32_t MaterialKind = 0;
     const wchar_t* Reason = L"";
+    // CustomBots build log fields: pattern, family, seed and living-player phase of this construction.
+    const wchar_t* Family = L"";
+    int32_t PatternId = -1;
+    uint32_t Seed = 0;
+    uint8_t Phase = 0;
     // A way out for a stuck bot (TryToUnstuck's ramps up a hill or out of a basement): its pieces may sit in the
     // landscape, as a player's ramp up a slope does, but not in anyone's piece or a house, and the storm doesn't end it.
     bool bToUnstick = false;
@@ -456,6 +465,8 @@ public:
         AFortPawn* InHeardTarget = nullptr);
     // Ramp floors in the current turbo-build burst (CustomBotsTurboBuild), mirrored by CustomBotsRuntime.
     int32_t GetCustomRampFloors() const { return CustomRampFloors; }
+    // The bot's build seed, fixed at creation (CustomBots::BuildSeedForBot).
+    uint32_t GetCustomBotsSeed() const { return CustomBotsSeed; }
     void InitializeSkills(int32_t Level);
     // Spawns the warmup pawn at Location and possesses it.
     bool SpawnPawnAt(const FVector& Location, float Yaw, bool bSkydive);
@@ -721,6 +732,8 @@ private:
     void TakeStormDamage(float Now);
 
     bool HasUsableWeapon() const;
+    // Whether the bot carries a sniper with ammo (posted sniper family).
+    bool HasSniperWeapon() const;
     // Whether the bot holds a legendary or mythic gun (rarity 4+), boss drops included.
     bool HasLegendaryOrBetterWeapon() const;
     bool HasAmmoFor(const FCoreAthenaBotWeapon& Weapon) const;
@@ -874,15 +887,17 @@ private:
     // CustomBots traps (survival.trapsEnabled): places a carried floor, wall or ceiling trap near a known enemy inside
     // survival.trapPlaceDistance, with the BlueprintClass of the trap item definition.
     bool CustomBotsTrapTick(float Now, bool bHeadingForSafeZone);
-    // CustomBots build fight (combat.buildFightEnabled): runs the bot's 1000-pattern rotation, starts the current beat's
-    // queue (true) and lets RangeAttack rush during the move beat (CustomBotsBuildFightPushActive).
+    // CustomBots build fight (combat.buildFightEnabled): runs the bot's seeded pattern book for the living-player
+    // phase, starts the current beat's queue (true) and lets RangeAttack rush during the move beat.
     bool CustomBotsBuildFightTick(float Now, bool bHeadingForSafeZone);
     bool CustomBotsBuildFightPushActive(float Now, const AFortPawn* Target) const;
     void CustomBotsResetBuildFight();
     // Starts a build: the origin cell is the bot's, forward the grid axis nearest the way to Towards. Pieces the bot can't
-    // afford or whose place isn't clear are left out; false when none is left.
+    // afford or whose place isn't clear are left out; false when none is left. Family, PatternId, Seed and Phase are
+    // logged with the construction (defaults use the reason, pattern -1, the bot's seed and the current phase).
     bool StartBuildingQueue(float Now, const FVector& Towards, const TArray<FCoreAthenaBotBuildDescriptor>& Descriptors, float InitialDelay, float SameDelay, float SameDeviation,
-        float DifferentDelay, float DifferentDeviation, const wchar_t* Reason, bool bToUnstick = false);
+        float DifferentDelay, float DifferentDeviation, const wchar_t* Reason, bool bToUnstick = false, const wchar_t* Family = nullptr, int32_t PatternId = -1,
+        uint32_t Seed = 0, uint8_t Phase = 0);
     // UFortAthenaAIBotBuildingComponent's tick: the next piece once its delay is up. True while a build is under way (the
     // bot stands and holds fire: UFortAthenaBTTask_Build's BlockWeaponActions).
     bool TickBuildingQueue(float Now);
@@ -1112,23 +1127,28 @@ private:
     // CustomBots utilities: cooldown between two uses, and trap placement cooldown.
     float NextCustomUtilityAt = 0.0f;
     float NextCustomTrapAt = 0.0f;
-    // CustomBots build fight: active pattern, step, target, rush timers and the bot's resolved skill level.
+    // CustomBots build fight: seed fixed at creation, active pattern, family, phase, step, target, rush timers and
+    // the bot's resolved skill level.
     TWeakObjectPtr<AFortPawn> CustomBuildFightTarget;
+    uint32_t CustomBotsSeed = 0;
+    uint32_t CustomBuildFightSeed = 0;
     int32_t CustomBotsSkillLevel = 1;
     int32_t CustomBuildFightPatternId = -1;
     int32_t CustomBuildFightPatternCounter = 0;
     uint8_t CustomBuildFightNumSteps = 0;
     uint8_t CustomBuildFightStepIndex = 0;
-    uint8_t CustomBuildFightArchetype = 0;
-    uint8_t CustomBuildFightStyle = 0;
+    uint8_t CustomBuildFightFamily = 0;
+    uint8_t CustomBuildFightPhase = 0;
     bool bCustomBuildFightStepQueued = false;
     bool bCustomBuildFightMoveStarted = false;
     bool bCustomBuildFightPush = false;
+    bool bCustomSniperPosted = false;
     float CustomBuildFightPatternCooldown = 0.25f;
     float CustomBuildFightMoveUntil = 0.0f;
     float CustomBuildFightPushUntil = 0.0f;
     float NextCustomBuildFightDecisionAt = 0.0f;
     float NextCustomBuildFightJumpAt = 0.0f;
+    float NextCustomBuildFightBoxAt = 0.0f;
     // CustomBots Lot A/D: sprint-jump cadence, and Lot B close-range combo state (pump shot then SMG, crouch jiggle).
     float NextCustomSprintJumpTime = 0.0f;
     bool bCustomComboUsingSmg = false;

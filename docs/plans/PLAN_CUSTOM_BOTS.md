@@ -8,6 +8,21 @@ Référence technique : `docs/custom-bots/01_BRAIN_AND_STATES.md` à
 
 ## 0. Statut d'intégration (mis à jour)
 
+- **Construction par bot (v1.9.0)** : graine à la création
+  (`BuildSeedForBot`), carnet de 12 patterns par bot (`BuildPatternBook`),
+  grammaire calculée de **1 382 400 000** combinaisons (5 types de pièces,
+  ordre, offsets, niveau, hauteur, orientation, timing), 10 familles
+  (`simple-wall`, `short-ramp`, `wall-replace`, `ramp-wall-high-ground`,
+  `low-health-box` rare sous 25 PV, `first-hit-wall`, `ramp-height-fire`,
+  `far-ramp-wall`, `jump-fight` majoritaire, `sniper-posted`), phases par
+  vivants (`buildPhaseLightAlive` 50, `buildPhaseFullAlive` 20) sans chrono,
+  logs pattern/famille/graine/phase à chaque construction, saut de combat
+  jusqu'à 18 m avec balles ratées en l'air, mur au premier tir remplacé avec
+  cooldown 0,15 s, boîte rare et sniper posté. Test portable de charge 99 bots
+  (1800 ticks, 178 200 mises à jour du cerveau) : budget de 15 ms non
+  dépassé, 0 report. Tests portables et JSON verts, compilation CI et release
+  v1.9.0 ; pose réelle des pièces, montée, mur, boîte, sniper et seuils par
+  vivants non vérifiés en boot.
 - **Réaction aux joueurs, tirs et bruit (v1.8.0)** : tirs des joueurs, bots
   natifs et sbires captés dès le tir par les délégués
   `OnWeaponEquippedDelegate` / `OnLocalAmmoChanged` via des natifs
@@ -71,9 +86,11 @@ Référence technique : `docs/custom-bots/01_BRAIN_AND_STATES.md` à
   partie ; `earlyGameBuildChance` (0,05 en v1.4.0, **0.0 depuis la v1.8.0**)
   gate `DefensiveBuilding`, `Bunker`, `CustomBotsTurboBuild`, le remplacement
   du mur défensif et la boîte de retraite critique au début
-  (`ShouldAllowBuild`, `ShouldStartBuildFight`). Vérifié localement (g++ sur
-  `CustomBotsCombat.cpp`, JSON valide) et compilation CI OK (v1.4.0) ; boot
-  restant à faire.
+  (`ShouldAllowBuild`, `ShouldStartBuildFight`). **Depuis la v1.9.0**, ces
+  seuils de phase de tempête sont remplacés par les seuils de vivants
+  (`buildPhaseLightAlive` 50, `buildPhaseFullAlive` 20) : plus de chrono.
+  Vérifié localement (g++ sur `CustomBotsCombat.cpp`, JSON valide) et
+  compilation CI OK (v1.4.0) ; boot restant à faire.
 - **Bulle protectrice et pose de pièges (v1.3.0)** : `UseShieldBubble` lit
   `UFortGadgetItemDefinition::AbilitySet`, donne ses aptitudes au pawn et
   active l'aptitude `Bubble`/`Shield` (sinon la première), avec repli de
@@ -84,9 +101,10 @@ Référence technique : `docs/custom-bots/01_BRAIN_AND_STATES.md` à
   marque joueur, règle son équipe et consomme le piège (`survival.trapsEnabled`,
   `trapPlaceDistance`, `trapCooldown`). Vérifié localement sur le module pur
   (`ShouldPlaceTrap`, `ChooseUtility`) ; compilation CI et boot restent à faire.
-- **Build fight (v1.2.0)** : `CustomBotsBuildFight.h/.cpp` (10 archétypes ×
-  100 variantes = 1000 patterns aux layouts de pièces uniques, choix par
-  situation, 4 styles de bot, permutation propre à chaque bot) et
+- **Build fight (v1.2.0, remplacé par la grammaire v1.9.0)** :
+  `CustomBotsBuildFight.h/.cpp` (10 archétypes × 100 variantes = 1000 patterns
+  aux layouts de pièces uniques, choix par situation, 4 styles de bot,
+  permutation propre à chaque bot) et
   `CustomBotsBuildFightTick` branché dans `Tick` avant `RangeAttack` : analyse
   santé/distance/hauteur/cible encaissée/dégâts/arme/matériaux, files
   `StartBuildingQueue` rapides, fenêtres `Push`/`PushJump` honorées par

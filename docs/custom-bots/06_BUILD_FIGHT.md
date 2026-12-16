@@ -1,23 +1,28 @@
-# 06 — Build fight : cerveau, rush et 1000 patterns
+# 06 — Build fight : graine, grammaire et familles (v1.9.0)
 
-Code : `CustomBotsBuildFight.h/.cpp` (décisions et bibliothèque de patterns) et
+Code : `CustomBotsBuildFight.h/.cpp` (grammaire, carnet et décisions) et
 l'exécuteur `CustomBotsBuildFightTick` du contrôleur
 (`CoreAthenaBotController.cpp`). Paramètres : section `combat` de
 `bots_config.json`.
 
 ## 1. Principe
 
-Un bot en combat analyse la situation (santé, bouclier, distance, hauteur de
-l'ennemi, cible visible ou encaissée, dégâts récents, arme, matériaux), choisit
-un **archétype** de build fight et joue un **pattern** parmi 1000. Chaque beat
-du pattern est une file de construction du contrôleur de base
-(`StartBuildingQueue` / `TickBuildingQueue`), suivie d'une fenêtre de
-déplacement (`Push` ou `PushJump`) pendant laquelle `RangeAttack` continue de
-tirer et pousse le bot vers l'ennemi.
+Chaque bot reçoit une **graine à sa création** (`BuildSeedForBot(BotIndex,
+BuildSeed)` : l'octet bas est l'emplacement du bot, le reste vient du seed de
+match). Il ne connaît qu'un **carnet de 12 patterns** générés depuis cette
+graine (`BuildPatternBook`) : deux bots d'un même lobby ne partagent jamais la
+même voie, et une même graine redonne exactement les mêmes patterns pendant
+toute la manche.
 
-Le bot ne fait donc pas que construire : il monte, pousse, saute, encaisse et
-tire entre les beats. Une fois l'ennemi nettement en dessous (plus de 2,6 m)
-et en vue, il arrête de construire et prend le tir depuis son point haut.
+Un pattern se décrit par ses **pièces** (mur, rampe, plancher, toit, cône),
+leur **ordre**, leurs **offsets** avant/droite, leur **niveau**, la **hauteur
+visée**, l'**orientation** et le **timing**. Les combinaisons sont **calculées**
+(`BuildGrammarCombinationCount` = 5 × 4 × 5 × 5 × 3 × 4 × 16 × 10 × 24 × 4 × 3
+× 5 = **1 382 400 000**, plus d'un milliard) et non écrites une par une.
+
+Les pièces restent posées par le **placement natif** du contrôleur
+(`StartBuildingQueue` / `TickBuildingQueue`), coûtent des **matériaux** et
+peuvent être **détruites** comme celles des joueurs.
 
 ## 2. Paramètres (`bots_config.json`, section `combat`)
 
@@ -27,153 +32,134 @@ et en vue, il arrête de construire et prend le tir depuis son point haut.
 | `buildFightAggression` | `8` | 1 à 10 : portée d'engagement et détermination (pause plus courte entre patterns, portée plus large). |
 | `buildFightTriggerDistance` | `4500` | Distance de déclenchement (uu, plan horizontal), multipliée par `0,55 + 0,045 × agression` et par `1,25` si le bot est touché. |
 | `buildFightMinMaterials` | `30` | Matériaux minimums (tous types confondus) pour lancer un build fight. |
-| `buildFightTurtleHealth` | `35` | Sous ce seuil de vie, un bot touché ou proche bascule sur une boîte de défense. |
-| `buildFightStartPhase` | `4` | Phase de tempête (`SafeZonePhase`) à partir de laquelle les build fights démarrent : `0` = dès le début, `4` = cinquième cercle et après (fin de partie), plafonné à 32. |
-| `earlyGameBuildChance` | `0.0` | Avant `buildFightStartPhase`, probabilité (0 à 1) qu'une construction défensive soit quand même autorisée ; `0` = aucune (défaut, jamais au début), `0.05` = presque aucune. |
+| `buildFightTurtleHealth` | `25.0` | Seuil de **vie très basse** pour la boîte rare. |
+| `buildFightBoxChance` | `0.12` | Probabilité de choisir la boîte quand la vie est sous le seuil. |
+| `buildSeed` | `0` | Graine de match mélangée à chaque bot ; l'octet bas reste l'emplacement du bot. |
+| `buildPhaseLightAlive` | `50` | Seuil de vivants (joueurs + bots) sous lequel les patterns légers commencent. |
+| `buildPhaseFullAlive` | `20` | Seuil de vivants sous lequel tous les patterns sont ouverts. |
 
-**Rythme de partie** : tant que `SafeZonePhase < buildFightStartPhase`,
-`CustomBotsBuildFightTick` se réinitialise et ne lance aucun pattern. Les
-constructions défensives du contrôleur (`DefensiveBuilding`, `Bunker`,
-`CustomBotsTurboBuild`, remplacement du mur défensif et boîte de
-`CustomBotsCriticalRetreat`) ne passent que si le tirage
-`earlyGameBuildChance` les autorise : avec le défaut `0.0` (v1.8.0), les bots
-ne construisent **jamais** au début de partie. À partir de
-`buildFightStartPhase`, les build fights et les constructions défensives sont
-ouverts sans tirage. Mettre `buildFightStartPhase: 0` rétablit les build
-fights dès le début.
+**Phases par vivants** : `PlayersLeft()` compte les joueurs et les bots
+vivants. Au-dessus de `buildPhaseLightAlive` : **rien** (aucun build, aucun
+build fight). Sous `buildPhaseLightAlive` : patterns **légers** (mur simple,
+rampe courte, remplacement de mur). Sous `buildPhaseFullAlive` : patterns
+**complets** (toutes les familles). Aucun chrono ni phase de tempête n'est
+utilisé. Les constructions défensives (`DefensiveBuilding`, `Bunker`,
+`CustomBotsTurboBuild`, remplacement du mur, boîte de retraite) suivent les
+mêmes seuils.
 
 Une cible non visible et qui ne tire pas n'est chassée que jusqu'à 18 m
 (`Reach` plafonné) : le bot garde ses matériaux pour un combat qu'il voit.
-Sans arme, il ne construit que des boîtes défensives (ou s'il est touché).
+Sans arme, il ne construit que s'il est touché.
 
 ## 3. Décision (`CustomBots::ChooseBuildFight`)
 
 Ordre des tests :
 
-1. matériaux < `buildFightMinMaterials`, ou ni arme ni dégâts récents -> pas
+1. phase `None` -> pas d'engagement ;
+2. matériaux < `buildFightMinMaterials`, ou ni arme ni dégâts récents -> pas
    d'engagement (`NextDecisionDelay = 0,30 s`) ;
-2. distance > portée -> pas d'engagement (`0,20 s`) ;
-3. sans arme -> `BoxTurtle`, `BoxPeek` ;
-4. vie <= `buildFightTurtleHealth` et (touché ou ennemi <= 12 m) ->
-   `BoxTurtle`, `BoxPeek`, `ProtectedRush` ;
-5. ennemi au-dessus de +1,4 m -> `HighGroundRetake` puis candidats du style ;
-6. ennemi encaissé dans une boîte à <= 14 m -> `BoxPeek`, `ProtectedRush`,
-   `JumpPressure` ;
-7. distance > 18 m -> candidats du style (rush, double rampe, tower rush,
-   protection selon le style) ;
-8. distance > 7,5 m -> pression/jump, et boîte si touché ;
-9. corps à corps -> jump pressure, side pressure, ramp wall cover ; boîte si
-   style Turtle ou agression <= 4 et touché.
+3. distance > portée -> pas d'engagement (`0,20 s`) ;
+4. **phase légère** : touché -> `wall-replace` ; ennemi <= 12 m ->
+   `simple-wall` ; sinon `short-ramp` ;
+5. **phase complète** : sniper avec munitions + ennemi visible >= 20 m ->
+   `sniper-posted` ; sinon vie <= `buildFightTurtleHealth` et tirage <
+   `buildFightBoxChance` -> `low-health-box` (rare, cooldown 15 s côté
+   contrôleur) ; sinon tirage pondéré :
+   - `jump-fight` : 45 (le plus fréquent) ;
+   - `ramp-height-fire` : 15 ;
+   - `ramp-wall-high-ground` : 12 ;
+   - `far-ramp-wall` : 10 (si ennemi >= 18 m ou visible) ;
+   - `first-hit-wall` : 8 (si le bot est touché).
 
-Le candidat est choisi par `PatternCounter + BotIndex` modulo le nombre de
-candidats : les bots varient leurs enchaînements au lieu de répéter le même.
+Le pattern est ensuite choisi dans le carnet du bot pour la famille et
+l'index `PatternCounter + (Seed & 1)` : les bots varient leurs enchaînements
+au lieu de répéter le même.
 
-### Styles
+## 4. Grammaire et carnet
 
-`BuildFightStyleForBot(BotIndex, SkillLevel)` répartit les bots
-déterministement entre 4 styles, affichés dans les logs :
+`BuildPatternForSeed(Seed, Index)` est déterministe et sans allocation.
+Chaque voie (`Seed & 0xFF`) est répartie sur les champs de la grammaire
+(orientation 4, offset droite 5, offset avant 2, timing 8, hauteur 4, ordre
+4) par un pas premier avec 5120 : les 99 voies d'un lobby donnent des
+signatures distinctes, et deux bots voisins ne partagent jamais un pattern au
+même index.
 
-- **rusher** : ramp rush, double rampe, rush protégé, jump pressure ;
-- **high-ground** : tower rush, high ground retake, double rampe ;
-- **turtle** : boîtes, couvert, ramp wall cover ;
-- **editor** : box peek, side pressure, ramp wall cover.
-
-## 4. Bibliothèque : 10 archétypes × 100 variantes = 1000 patterns
-
-`BuildFightPattern(Id)` est déterministe et sans allocation. `Id = archétype
-× 100 + variante`.
-
-| # | Archétype | Comportement |
+| # | Famille | Comportement |
 | --- | --- | --- |
-| 0 | `ramp-rush` | Chaîne de rampes, push puis push-jump. |
-| 1 | `double-ramp` | Rampes doubles (droite puis gauche au dernier beat). |
-| 2 | `tower-rush` | Rampes puis couvert murs + cône au sommet. |
-| 3 | `box-turtle` | Boîte 3–4 murs + cône (mur avant filtré si édition coupée), rampe intérieure. |
-| 4 | `high-ground-retake` | Rampes avec push-jump et murs de flanc au dernier beat. |
-| 5 | `side-pressure` | Rampes courtes, pression latérale, mur arrière. |
-| 6 | `protected-rush` | Rampes puis boîte complète + cône. |
-| 7 | `box-peek` | Couvert léger 2 murs + cône, rampe et flancs. |
-| 8 | `jump-pressure` | Tous les beats en push-jump, murs de flanc au dernier beat. |
-| 9 | `ramp-wall-cover` | Rampes puis couvert murs + cône sans un flanc. |
+| 0 | `simple-wall` | Mur simple (phase légère). |
+| 1 | `short-ramp` | Rampe courte avec poussée (phase légère). |
+| 2 | `wall-replace` | Mur puis remplacement + plancher (phase légère). |
+| 3 | `ramp-wall-high-ground` | Rampes enchaînées puis mur + toit au sommet ; le bot monte et tire du haut sur l'ennemi lointain. |
+| 4 | `low-health-box` | Boîte 4 murs + cône (hauteur et ordre selon la voie), seulement sous 25 PV et tirage rare. |
+| 5 | `first-hit-wall` | Mur posé dès le premier tir reçu, puis remplacement rapide. |
+| 6 | `ramp-height-fire` | Trois rampes en poussée avec mur et plancher : prise de hauteur en tirant. |
+| 7 | `far-ramp-wall` | Trois rampes puis mur, cône et plancher : rampe et mur visibles de loin. |
+| 8-9 | `jump-fight` | Rampes, murs et planchers en `PushJump` : combat en saut, famille la plus fréquente. |
+| 10 | `sniper-posted` | Rampe puis mur + toit + plancher : le bot sniper reste posté et tire à distance. |
+| 11 | `ramp-height-fire` | Variante supplémentaire de prise de hauteur en tirant. |
 
-Variante (0 à 99) : `5 choix sur le beat 0 × 5 choix sur le beat 1 × 4 choix
-sur le beat 2`. Chaque choix ajoute un ensemble de murs distinct
-(`aucun`, `gauche`, `droite`, `gauche+droite`, `arrière`) ou une largeur de
-rampe (`simple`, `droite`, `gauche`, `triple`) ; les boîtes choisissent en plus
-leur coque (5 ensembles de murs disjoints entre `box-turtle` et `box-peek`).
-Résultat vérifié : **1000 dispositions de pièces uniques** sur les 1000
-patterns. Le tempo ajoute 5 délais (0,060 à 0,092 s par pièce, plus une
-variation par beat) et l'ordre des pièces tourne (le cône reste toujours en
-dernier pour que le grille structurelle le soutienne).
-
-Rotation par bot : `variante = (graine(bot, skill) + compteur × 37) % 100`
-(37 est premier avec 100), donc chaque bot peut jouer les 100 variantes de
-chaque archétype, soit les 1000 patterns, dans un ordre qui lui est propre.
+Chaque pattern a 1 à 4 beats, 1 à 8 pièces par beat, des délais de pièce de
+0,04 à 0,14 s et des fenêtres de déplacement de 0,15 à 0,90 s. Le cône reste
+toujours en dernier pour que la grille structurelle le soutienne.
 
 ## 5. Exécution dans le contrôleur
 
 - `CustomBotsBuildFightTick(Now, bHeadingForSafeZone)` est appelé dans `Tick`
   après `CustomBotsCriticalRetreat` et avant `RangeAttack` :
-  - avant `buildFightStartPhase`, il se réinitialise et retourne `false`
-    (aucun build fight en début de partie) ;
-  - si une file de construction est active, il attend (c'est
-    `TickBuildingQueue` du contrôleur de base qui pose les pièces) ;
+  - phase `None` : il se réinitialise et retourne `false` ;
   - si le beat courant n'est pas encore construit, il convertit les pièces du
-    pattern en `FCoreAthenaBotBuildDescriptor` (relatifs à la cellule du bot
-    et à la direction de l'ennemi) et appelle `StartBuildingQueue` avec un
-    délai court (0,05–0,12 s). Il retourne `true` pour que `Tick` stoppe le tir
-    et affiche l'intention `build fight` le temps de la file ;
-  - file vide : il démarre la fenêtre de déplacement du beat (`Push` 0,44–0,64 s,
+    pattern en `FCoreAthenaBotBuildDescriptor` (mur avec orientation, rampe,
+    plancher, toit plat, cône) et appelle `StartBuildingQueue` avec les
+    métadonnées famille, pattern, graine et phase ;
+  - file vide : il démarre la fenêtre de déplacement du beat (`Push` ou
     `PushJump` avec saut via `Character->Jump()`). Pendant cette fenêtre il
     retourne `false`, `RangeAttack` tire et `CustomBotsBuildFightPushActive`
-    fait pousser le bot de 4,5 m au-delà de la cible (même à courte distance ou
-    quand l'ennemi est au-dessus) ;
+    fait pousser le bot de 4,5 m au-delà de la cible ;
   - à la fin du beat, il passe au suivant ; le pattern se termine quand tous
     les beats sont joués ou dès que l'ennemi est bien en dessous et visible ;
-  - un beat dont aucune pièce n'a pu être posée (case occupée, matériaux
-    insuffisants, blocage) devient un beat de déplacement : le bot avance vers
-    la cellule suivante et le beat suivant réessaie.
-- Priorités : la tempête (`bHeadingForSafeZone`), les soins, la retraite
-  critique, les utilitaires et les véhicules passent avant ; le build fight
-  s'arrête et se réinitialise quand la cible meurt, disparaît ou change.
-- **Mur défensif au premier tir (v1.8.0)** : hors build fight, sur le premier
-  tir reçu, `CustomBotsTurboBuild` passe avant `DefensiveBuilding` et `Bunker`
-  et pose un mur (avec rampe optionnelle) si `boxEditEnabled` + édition
-  disponible, matériaux et phase (`buildFightStartPhase`) le permettent
-  (`ShouldBuildDefensiveWall`). Le mur est suivi (`CustomDefensiveWall`) et
-  remplacé quand il casse (`CustomBotsDefensiveWallTick`,
-  `ShouldReplaceDefensiveWall`).
-- **Sécurité du mur avant** : depuis la v1.7.0, `combat.boxEditEnabled` est
-  vrai par défaut et les pièces `WallForward` des patterns sont posées quand
-  l'édition des murs est disponible sur le build (`AllPlayerBuildableClasses`
-  et slot natif `ReplaceBuildingActor` présents). Les boîtes complètes sont
-  alors construites et `CustomBotsWallEditTick` ouvre un triangle ou une
-  fenêtre. Si `boxEditEnabled` est faux ou si l'édition manque sur le build,
-  les pièces `WallForward` sont ignorées : le bot garde une couverture à trois
-  murs + cône ouverte vers l'ennemi et continue de voir et de tirer sans rester
-  enfermé.
+  - un beat dont aucune pièce n'a pu être posée devient un beat de déplacement.
+- **Combat en saut** : `ShouldCombatJump` autorise un saut jusqu'à 18 m
+  (`CustomBotsMeleeJump`, cooldown 0,8 s) ; en l'air, `RangeAttack` ajoute une
+  erreur latérale à la visée pour que certaines balles ratent.
+- **Sniper posté** : quand la famille `sniper-posted` est active et que la
+  cible est visible à au moins 12 m, `RangeAttack` reste en place et tire au
+  lieu de poursuivre.
+- **Mur au premier tir** : hors build fight, `CustomBotsTurboBuild` pose un mur
+  dès le premier tir reçu (édition + matériaux + phase ouverte) et le remplace
+  quand il casse avec un cooldown ramené à 0,15 s.
+- **Boîte rare** : `CustomBotsCriticalRetreat` ne boxe que sous
+  `buildFightTurtleHealth` (25 PV) et en phase complète ; sinon il fuit.
+- **Sécurité du mur avant** : `boxEditEnabled` vrai par défaut ; si l'édition
+  manque sur le build, les murs avant sont ignorés pour ne pas enfermer le bot.
 - **Aucun hook ni polling** : l'exécuteur est appelé depuis le `Tick` existant
   du contrôleur, sur les mêmes files et le même tick cadencié que le reste de
   CustomBots.
 
 ## 6. Logs et vérification
 
-Chaque bot loggue ses 36 premiers patterns :
+Chaque construction loggue une ligne avec le pattern, la famille, la graine et
+la phase :
 
 ```text
-Battle Royale bots: Bot_12 starts build-fight pattern 487/1000
-(high-ground-retake, rusher style, 4 steps, 12.0 m away, enemy height +180)
+Battle Royale bots: Bot_12 build pattern 8 family jump-fight seed 2882400012 phase full (a build-fight pattern, 3 pieces)
 ```
 
-Vérifié localement (g++ sur le module pur) : 1000 patterns générés,
-`UniquePieces = 1000`, `UniqueFull = 1000`, 100/100 variantes uniques par
-archétype, bornes et cônes en dernier valides, décisions de boîte à basse vie
-et de high-ground retake conformes. Rythme de build vérifié aussi localement
-(g++ sur `CustomBotsCombat.cpp`) : `ShouldAllowBuild` (phase 0 → refus avec le
-défaut `0.0`, phase 4+ → vrai), `ShouldBuildDefensiveWall` /
-`ShouldReplaceDefensiveWall` (mur au premier tir et remplacement seulement au
-milieu/fin de partie, avec édition et matériaux) et `ShouldStartBuildFight`
-(phase 3 → faux, phase 4+ → vrai). Non vérifié en jeu : la pose réelle des
-rampes enchaînées, la montée sur rampe, le saut de ruée, la pose/remplacement
-du mur défensif et le déclenchement au bon cercle demandent un boot de
-contrôle.
+Le démarrage d'un pattern loggue aussi sa hauteur, son orientation et son
+timing :
+
+```text
+Battle Royale bots: Bot_12 starts build pattern 8 family jump-fight seed 2882400012 phase full (2 steps, target height 2, orientation 1, timing 0.088 s, 12.0 m away, enemy height +180)
+```
+
+Vérifié localement (g++ sur le module pur) : grammaire > 1 milliard
+(1 382 400 000), carnet de 12 patterns, 99 bots aux 99 graines et aux
+1 188 signatures uniques, familles couvertes, boîte rare sous 25 PV avec
+tirage 0,12, `jump-fight` majoritaire (> 40 % des tirages), phases par
+vivants (50 / 20), `ShouldCombatJump` jusqu'à 1800 uu, nouvelles signatures
+combat/mur et scénario de charge 99 bots (1800 ticks, 178 200 mises à jour du
+cerveau) : temps moyen du cerveau par bot et par tick, tick moyen, tick max et
+reports sous le budget de 15 ms (chiffres dans le journal du test et la
+réponse de livraison). Non vérifié en jeu : la pose réelle des cinq types de
+pièces (dont plancher et toit plat), la montée sur rampe, le mur au premier
+tir et son remplacement rapide, la boîte rare, le sniper posté, les balles
+ratées en saut et les seuils par vivants demandent un boot Windows/Fortnite.

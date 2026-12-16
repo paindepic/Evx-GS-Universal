@@ -75,27 +75,27 @@ namespace CustomBots
     // CooldownSeconds, with at least one material, and the config allows it.
     bool ShouldTurboBuild(const FCombatMemory& Memory, float Now, float WindowSeconds, float CooldownSeconds, int32_t Materials, bool bConfigEnabled);
 
-    // First-hit defensive wall: config, wall edit and materials allow it and the build pacing is open
-    // (never at the start of the match with earlyGameBuildChance = 0).
-    bool ShouldBuildDefensiveWall(int32_t Materials, bool bConfigEnabled, bool bEditEnabled, int32_t StormPhase, int32_t BuildFightStartPhase,
-        float EarlyGameBuildChance, float Roll);
+    // First-hit defensive wall: config, wall edit and materials allow it and the living-player build phase is open.
+    bool ShouldBuildDefensiveWall(int32_t Materials, bool bConfigEnabled, bool bEditEnabled, int32_t AlivePlayers, int32_t LightAlive, int32_t FullAlive);
 
     // Wall replacement: a wall was built, it is gone or broken, the rebuild cooldown has passed and the wall may be built.
     bool ShouldReplaceDefensiveWall(bool bHadWall, bool bWallAlive, float Now, float NextRebuildAt, int32_t Materials, bool bConfigEnabled, bool bEditEnabled,
-        int32_t StormPhase, int32_t BuildFightStartPhase, float EarlyGameBuildChance, float Roll);
+        int32_t AlivePlayers, int32_t LightAlive, int32_t FullAlive);
 
     // Close-quarters jump: target in sight within 350 uu (melee range) and the jump cooldown has passed.
     bool ShouldMeleeJump(float Distance, bool bTargetVisible, float Now, float NextJumpAt, bool bConfigEnabled);
 
+    // Jump combat: target in sight within 1800 uu and the jump cooldown has passed (the most frequent combat family).
+    bool ShouldCombatJump(float Distance, bool bTargetVisible, float Now, float NextJumpAt, bool bConfigEnabled);
+
     // Infinite stairs ban: the number of ramp floors may never pass MaxFloors (2 to 3).
     bool CanAddRampFloor(const FCombatMemory& Memory, int32_t MaxFloors);
 
-    // Build pacing: before BuildFightStartPhase only Roll < EarlyGameBuildChance allows a build
-    // (0 = no early build, 0.05 = almost none); from BuildFightStartPhase on, builds are open.
-    bool ShouldAllowBuild(int32_t StormPhase, int32_t BuildFightStartPhase, float EarlyGameBuildChance, float Roll);
+    // Build pacing by living players: nothing above LightAlive, light at or under LightAlive, full at or under FullAlive.
+    bool ShouldAllowBuild(int32_t AlivePlayers, int32_t LightAlive, int32_t FullAlive);
 
-    // Offensive build fights (1000 patterns) start at BuildFightStartPhase and later.
-    bool ShouldStartBuildFight(int32_t StormPhase, int32_t BuildFightStartPhase);
+    // Offensive build fights follow the same living-player phases (none / light / full).
+    bool ShouldStartBuildFight(int32_t AlivePlayers, int32_t LightAlive, int32_t FullAlive);
 
     // Close-range (under ShotgunRange) weapon rule: shotgun first, switch to the SMG
     // after the pump shot; returns true when the SMG should be in hand.

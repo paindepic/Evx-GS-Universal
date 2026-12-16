@@ -42,7 +42,17 @@ if config["combat"].get("shotReactionRadius") != 2500.0:
     raise SystemExit("bots_config.example.json: shotReactionRadius must be 2500.0")
 if config["combat"].get("meleeJump") is not True:
     raise SystemExit("bots_config.example.json: meleeJump must be true")
-if config["combat"].get("earlyGameBuildChance") != 0.0:
-    raise SystemExit("bots_config.example.json: earlyGameBuildChance must be 0.0 (no build at the start of the match)")
+if config["combat"].get("buildFightTurtleHealth") != 25.0:
+    raise SystemExit("bots_config.example.json: buildFightTurtleHealth must be 25.0")
+if config["combat"].get("buildFightBoxChance") != 0.12:
+    raise SystemExit("bots_config.example.json: buildFightBoxChance must be 0.12")
+if config["combat"].get("buildSeed") != 0:
+    raise SystemExit("bots_config.example.json: buildSeed must be 0")
+if config["combat"].get("buildPhaseLightAlive") != 50:
+    raise SystemExit("bots_config.example.json: buildPhaseLightAlive must be 50")
+if config["combat"].get("buildPhaseFullAlive") != 20:
+    raise SystemExit("bots_config.example.json: buildPhaseFullAlive must be 20")
+if "earlyGameBuildChance" in config["combat"]:
+    raise SystemExit("bots_config.example.json: earlyGameBuildChance was removed (phases use living players)")
 print("bots_config.example.json OK")
 PY

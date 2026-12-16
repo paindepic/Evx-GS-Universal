@@ -341,7 +341,7 @@ cerveau choisit un libellé live pour chaque bot :
 | Libellé | Condition |
 | --- | --- |
 | `NONE` | bot mort ou en échauffement |
-| `TURBO-BUILD` | `turboBuildDefensive` actif, `SafeZonePhase >= buildFightStartPhase`, matériaux > 0 et le bot a été touché depuis ≤ `turboBuildWindow` (1,5 s par défaut) |
+| `TURBO-BUILD` | `turboBuildDefensive` actif, phase de build par vivants ouverte (`PlayersLeft() <= buildPhaseLightAlive`), matériaux > 0 et le bot a été touché depuis ≤ `turboBuildWindow` (1,5 s par défaut) |
 | `HEAL` | `bNeedsHeal` (santé < `healBandageThreshold`) et aucun ennemi visible |
 | `TRAVELTOPOI`, `LOOT`, `HARVEST`, `SEARCH`, `HUNT`, `STORM`, `REGROUP`, `WANDER` | état courant du cerveau |
 
@@ -467,9 +467,11 @@ Structure JSON complète (toutes les clés, valeur = défaut) :
     "buildFightAggression": 8,
     "buildFightTriggerDistance": 4500.0,
     "buildFightMinMaterials": 30,
-    "buildFightTurtleHealth": 35.0,
-    "buildFightStartPhase": 4,
-    "earlyGameBuildChance": 0.0,
+    "buildFightTurtleHealth": 25.0,
+    "buildFightBoxChance": 0.12,
+    "buildSeed": 0,
+    "buildPhaseLightAlive": 50,
+    "buildPhaseFullAlive": 20,
     "bossHuntingEnabled": true,
     "bossHuntRange": 35000.0,
     "bossMaxHunters": 4
@@ -513,8 +515,11 @@ Clés principales :
 | `brain.maxBots` | `99` | Nombre maximum de contextes suivis (1-256). |
 | `difficulty.*` | 40 / 40 / 20, niveaux 4 / 7 / 9 | Mix de difficulté par partie ; `enabled: false` conserve le niveau du panneau. |
 | `team.testBotCommandEnabled` | `true` | Autorise la commande `testbot`. |
-| `combat.buildFightStartPhase` | `4` | Phase de tempête (`SafeZonePhase`) à partir de laquelle les build fights démarrent (0 = dès le début). |
-| `combat.earlyGameBuildChance` | `0.0` | Probabilité (0-1) de construction défensive avant `buildFightStartPhase` ; `0` = aucune (jamais de build au début). |
+| `combat.buildPhaseLightAlive` | `50` | Seuil de vivants (joueurs + bots) sous lequel les patterns légers commencent ; au-dessus, aucun build. |
+| `combat.buildPhaseFullAlive` | `20` | Seuil de vivants sous lequel tous les patterns (familles complètes) sont ouverts. |
+| `combat.buildSeed` | `0` | Graine de match mélangée à chaque bot ; l'octet bas reste l'emplacement du bot. |
+| `combat.buildFightTurtleHealth` | `25.0` | Seuil de vie très basse pour la boîte rare. |
+| `combat.buildFightBoxChance` | `0.12` | Probabilité de choisir la boîte quand la vie est sous le seuil. |
 | `combat.shotReactionRadius` | `2500.0` | Rayon de réaction aux tirs (uu, 25 m) : un bot sans cible active va vers la source. |
 | `combat.meleeJump` | `true` | Saut au corps-à-corps (≤ 350 uu) contre une cible visible. |
 | `combat.bossHuntingEnabled` | `true` | Active la chasse aux boss et sbires MANG (12.00+). |
@@ -588,7 +593,8 @@ nouvelles valeurs sont lues sans redémarrer le serveur ni recompiler :
 
 - fichier valide → confirmation dans le chat
   (`bots_config.json reloaded: enabled|disabled, shotReactionRadius ...,
-  meleeJump ..., earlyGameBuildChance ...`) et nouvelles valeurs actives ;
+  meleeJump ..., buildSeed ..., buildPhaseLightAlive ...,
+  buildPhaseFullAlive ...`) et nouvelles valeurs actives ;
 - fichier absent ou JSON invalide → l'ancienne configuration reste active,
   message explicite et avertissement dans le journal du serveur.
 
@@ -670,6 +676,12 @@ Intégration des exécuteurs (mise à jour) :
   Tremplin, Grappin, **Bulle protectrice** via l'`AbilitySet` du gadget) et
   `CustomBotsTrapTick` pose les pièges au sol, sur un mur entre le bot et
   l'ennemi ou sous un plafond (`TrapKindOf`, doc 04) ;
+- **construction par bot (v1.9.0)** : graine à la création, carnet de 12
+  patterns par bot, grammaire calculée de plus d'un milliard de combinaisons,
+  familles (rampe puis mur, boîte rare, mur au premier tir, rampe en tirant,
+  rampe et mur de loin, combat en saut majoritaire, sniper posté), phases par
+  vivants (`buildPhaseLightAlive` 50, `buildPhaseFullAlive` 20), logs
+  pattern/famille/graine/phase et test de charge 99 bots (doc 06) ;
 - **réaction aux joueurs, tirs et bruit (v1.8.0)** : tirs captés par les
   délégués natifs `OnWeaponEquippedDelegate` / `OnLocalAmmoChanged` et par le
   balayage `AmmoCount` de secours, bruits de pas lus dans `NoiseEvents`,

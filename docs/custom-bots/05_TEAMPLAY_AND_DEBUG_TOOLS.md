@@ -127,7 +127,8 @@ Comportement :
 - fichier valide → les nouvelles valeurs remplacent la configuration active
   sans redémarrer le serveur ; réponse chat
   `bots_config.json reloaded: enabled|disabled, shotReactionRadius ...,
-  meleeJump ..., earlyGameBuildChance ...` et ligne de journal
+  meleeJump ..., buildSeed ..., buildPhaseLightAlive ...,
+  buildPhaseFullAlive ...` et ligne de journal
   `CustomBots: loaded <chemin> (...)` ;
 - fichier absent ou JSON invalide → l'ancienne configuration reste active ;
   réponse `bots_config.json not reloaded (missing or invalid); previous
@@ -147,8 +148,9 @@ prochains ticks cérébraux et événements utilisent les nouveaux réglages.
 - Libellés live calculés par `DebugStateLabel` (doc 01) :
   - `[HUNT] Bot_1`, `[HEAL] Bot_1`, `[TURBO-BUILD] Bot_1`, `[LOOT] Bot_1`,
     `[TRAVELTOPOI] Bot_1`… (libellés en majuscules, comme `StateName`) ;
-  - `TURBO-BUILD` : le bot a des matériaux et vient d'être touché depuis ≤
-    `combat.turboBuildWindow` (1,5 s) ;
+  - `TURBO-BUILD` : le bot a des matériaux, la phase de build par vivants est
+    ouverte (`PlayersLeft() <= combat.buildPhaseLightAlive`) et il vient d'être
+    touché depuis ≤ `combat.turboBuildWindow` (1,5 s) ;
   - `HEAL` : santé < `survival.healBandageThreshold` (50 PV) et aucun ennemi
     visible ;
   - `NONE` : mort ou en échauffement.
@@ -217,9 +219,10 @@ Tests de logique :
   `MatchSummaryAverageMs` → 0 sans mise à jour, sinon `TotalMs / BrainUpdates`.
 - Réaction et combat (v1.8.0) : `NoteGunfireNoise`, `HasRecentGunfire`,
   `ShouldReactToGunfire`, `ShouldBuildDefensiveWall`,
-  `ShouldReplaceDefensiveWall`, `ShouldMeleeJump`, `ShouldShieldAfterKill`,
-  `ChooseShieldAfterKill`, défauts `shotReactionRadius = 2500`,
-  `meleeJump = true`, `earlyGameBuildChance = 0` (voir doc 03).
+  `ShouldReplaceDefensiveWall`, `ShouldMeleeJump`, `ShouldCombatJump`,
+  `ShouldShieldAfterKill`, `ChooseShieldAfterKill`, défauts
+  `shotReactionRadius = 2500`, `meleeJump = true`, `buildSeed = 0`,
+  `buildPhaseLightAlive = 50`, `buildPhaseFullAlive = 20` (voir doc 03).
 
 En match (Windows, après compilation) :
 

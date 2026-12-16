@@ -32,12 +32,63 @@ namespace
         return Remainder < 0 ? Remainder + Divisor : Remainder;
     }
 
-    bool HasPiece(const FBuildFightStep& Step, EBuildFightPiece Piece, int8_t Forward = 0, int8_t Right = 0, int8_t Level = 0)
+    // The low byte of the seed is the bot's lane. Every pattern carries this lane in its orientation, offsets,
+    // target height, timing and order, so two different lanes never produce the same piece layout.
+    struct FLane
+    {
+        uint8_t Orientation = 0;
+        int8_t RightOffset = 0;
+        int8_t ForwardOffset = 0;
+        int32_t TimingIndex = 0;
+        int32_t TargetHeight = 1;
+        int32_t Order = 0;
+    };
+
+    FLane LaneOf(uint32_t Seed)
+    {
+        // 4 x 5 x 2 x 8 x 4 x 4 = 5120 lanes; 53 is coprime to 5120, so lanes 0-255 spread over every field.
+        uint32_t Code = ((Seed & 0xFFu) * 53u) % 5120u;
+        FLane Result;
+        Result.Orientation = static_cast<uint8_t>(Code % 4u);
+        Code /= 4u;
+        Result.RightOffset = static_cast<int8_t>(static_cast<int32_t>(Code % 5u) - 2);
+        Code /= 5u;
+        Result.ForwardOffset = static_cast<int8_t>(Code % 2u);
+        Code /= 2u;
+        Result.TimingIndex = static_cast<int32_t>(Code % 8u) + 8 * static_cast<int32_t>((Seed >> 8) & 1u);
+        Code /= 8u;
+        Result.TargetHeight = 1 + static_cast<int32_t>(Code % 4u);
+        Code /= 4u;
+        Result.Order = static_cast<int32_t>(Code % 4u);
+        return Result;
+    }
+
+    EBuildFamily FamilyForBookIndex(int32_t Index)
+    {
+        static const EBuildFamily Families[BuildPatternBookSize] = {
+            EBuildFamily::SimpleWall,
+            EBuildFamily::ShortRamp,
+            EBuildFamily::WallReplace,
+            EBuildFamily::RampWallHighGround,
+            EBuildFamily::LowHealthBox,
+            EBuildFamily::FirstHitWall,
+            EBuildFamily::RampHeightFire,
+            EBuildFamily::FarRampWall,
+            EBuildFamily::JumpFight,
+            EBuildFamily::JumpFight,
+            EBuildFamily::SniperPosted,
+            EBuildFamily::RampHeightFire,
+        };
+        return Families[ClampInt(Index, 0, BuildPatternBookSize - 1)];
+    }
+
+    bool HasPiece(const FBuildStep& Step, EBuildPieceKind Kind, int32_t Forward, int32_t Right, int32_t Level, uint8_t Orientation)
     {
         for (int32_t Index = 0; Index < Step.NumPieces; ++Index)
         {
-            const FBuildFightPiece& Existing = Step.Pieces[Index];
-            if (Existing.Piece == Piece && Existing.Forward == Forward && Existing.Right == Right && Existing.Level == Level)
+            const FBuildPieceSpec& Existing = Step.Pieces[Index];
+            if (Existing.Kind == Kind && Existing.Forward == Forward && Existing.Right == Right && Existing.Level == Level
+                && Existing.Orientation == Orientation)
             {
                 return true;
             }
@@ -45,40 +96,45 @@ namespace
         return false;
     }
 
-    void AddPiece(FBuildFightStep& Step, EBuildFightPiece Piece, int8_t Forward = 0, int8_t Right = 0, int8_t Level = 0)
+    void AddPiece(FBuildStep& Step, EBuildPieceKind Kind, int32_t Forward, int32_t Right, int32_t Level, uint8_t Orientation)
     {
-        if (Step.NumPieces >= FBuildFightStep::MaxPieces || HasPiece(Step, Piece, Forward, Right, Level))
+        const int32_t SafeForward = ClampInt(Forward, -1, 3);
+        const int32_t SafeRight = ClampInt(Right, -2, 2);
+        const int32_t SafeLevel = ClampInt(Level, 0, 4);
+        const uint8_t SafeOrientation = static_cast<uint8_t>(Orientation % 4u);
+        if (Step.NumPieces >= BuildPatternMaxPieces || HasPiece(Step, Kind, SafeForward, SafeRight, SafeLevel, SafeOrientation))
         {
             return;
         }
-        FBuildFightPiece& Added = Step.Pieces[Step.NumPieces++];
-        Added.Piece = Piece;
-        Added.Forward = Forward;
-        Added.Right = Right;
-        Added.Level = Level;
+        FBuildPieceSpec& Added = Step.Pieces[Step.NumPieces++];
+        Added.Kind = Kind;
+        Added.Forward = static_cast<int8_t>(SafeForward);
+        Added.Right = static_cast<int8_t>(SafeRight);
+        Added.Level = static_cast<int8_t>(SafeLevel);
+        Added.Orientation = SafeOrientation;
     }
 
-    void SetMove(FBuildFightStep& Step, EBuildFightMove Move, float Seconds)
+    void SetMove(FBuildStep& Step, EBuildMove Move, float Seconds)
     {
         Step.Move = Move;
         Step.MoveSeconds = Seconds;
     }
 
     // Keeps the cone last: a cone needs the walls below it when BuildPiece asks the structural grid.
-    void RotateNonCone(FBuildFightStep& Step, int32_t Order)
+    void RotateNonCone(FBuildStep& Step, int32_t Order)
     {
         if (Step.NumPieces <= 1)
         {
             return;
         }
-        FBuildFightPiece NonCone[FBuildFightStep::MaxPieces];
-        FBuildFightPiece Cones[FBuildFightStep::MaxPieces];
+        FBuildPieceSpec NonCone[BuildPatternMaxPieces];
+        FBuildPieceSpec Cones[BuildPatternMaxPieces];
         int32_t NumNonCone = 0;
         int32_t NumCones = 0;
         for (int32_t Index = 0; Index < Step.NumPieces; ++Index)
         {
-            const FBuildFightPiece& Piece = Step.Pieces[Index];
-            if (Piece.Piece == EBuildFightPiece::Cone)
+            const FBuildPieceSpec& Piece = Step.Pieces[Index];
+            if (Piece.Kind == EBuildPieceKind::Cone)
             {
                 Cones[NumCones++] = Piece;
             }
@@ -99,323 +155,379 @@ namespace
         }
     }
 
-    void BuildBasePattern(FBuildFightPattern& Pattern)
+    void BuildFamilyPattern(FBuildPattern& Pattern, const FLane& Lane)
     {
-        const auto Ramp = [&Pattern](int32_t StepIndex, EBuildFightMove Move, float Seconds)
+        const int32_t Fwd = Lane.ForwardOffset;
+        const int32_t Right = Lane.RightOffset;
+        const uint8_t Orientation = Lane.Orientation;
+        const int32_t Height = Lane.TargetHeight;
+        switch (Pattern.Family)
         {
-            FBuildFightStep& Step = Pattern.Steps[StepIndex];
-            AddPiece(Step, EBuildFightPiece::RampForward);
-            SetMove(Step, Move, Seconds);
-        };
-        switch (Pattern.Archetype)
+        case EBuildFamily::SimpleWall:
         {
-        case EBuildFightArchetype::RampRush:
-            Ramp(0, EBuildFightMove::Push, 0.64f);
-            Ramp(1, EBuildFightMove::Push, 0.58f);
-            Ramp(2, EBuildFightMove::PushJump, 0.58f);
-            Ramp(3, EBuildFightMove::Push, 0.46f);
-            Pattern.NumSteps = 4;
+            FBuildStep& Step = Pattern.Steps[0];
+            AddPiece(Step, EBuildPieceKind::Wall, Fwd, Right, 0, Orientation);
+            SetMove(Step, EBuildMove::Hold, 0.15f);
+            Pattern.NumSteps = 1;
             break;
-        case EBuildFightArchetype::DoubleRamp:
-            for (int32_t StepIndex = 0; StepIndex < 3; ++StepIndex)
+        }
+        case EBuildFamily::ShortRamp:
+        {
+            FBuildStep& Step = Pattern.Steps[0];
+            AddPiece(Step, EBuildPieceKind::Ramp, Fwd, Right, 0, Orientation);
+            SetMove(Step, EBuildMove::Push, 0.35f);
+            Pattern.NumSteps = 1;
+            break;
+        }
+        case EBuildFamily::WallReplace:
+        {
+            AddPiece(Pattern.Steps[0], EBuildPieceKind::Wall, 0, Right, 0, Orientation);
+            SetMove(Pattern.Steps[0], EBuildMove::Hold, 0.12f);
+            AddPiece(Pattern.Steps[1], EBuildPieceKind::Wall, 0, Right, 0, Orientation);
+            AddPiece(Pattern.Steps[1], EBuildPieceKind::Floor, 0, Right, 0, Orientation);
+            SetMove(Pattern.Steps[1], EBuildMove::Hold, 0.12f);
+            Pattern.NumSteps = 2;
+            break;
+        }
+        case EBuildFamily::RampWallHighGround:
+        {
+            const int32_t Steps = 2 + (Height % 2);
+            for (int32_t Index = 0; Index < Steps; ++Index)
             {
-                FBuildFightStep& Step = Pattern.Steps[StepIndex];
-                AddPiece(Step, EBuildFightPiece::RampForward);
-                AddPiece(Step, EBuildFightPiece::RampForward, 0, 1, 0);
-                SetMove(Step, StepIndex == 2 ? EBuildFightMove::PushJump : EBuildFightMove::Push, StepIndex == 0 ? 0.64f : 0.58f);
+                AddPiece(Pattern.Steps[Index], EBuildPieceKind::Ramp, Index, Right, Index, Orientation);
+                SetMove(Pattern.Steps[Index], EBuildMove::Push, 0.42f);
             }
-            AddPiece(Pattern.Steps[3], EBuildFightPiece::RampForward);
-            AddPiece(Pattern.Steps[3], EBuildFightPiece::RampForward, 0, -1, 0);
-            SetMove(Pattern.Steps[3], EBuildFightMove::Push, 0.46f);
-            Pattern.NumSteps = 4;
+            FBuildStep& Top = Pattern.Steps[Steps];
+            AddPiece(Top, EBuildPieceKind::Wall, Steps, Right, Steps, Orientation);
+            AddPiece(Top, EBuildPieceKind::Roof, Steps, Right, Steps + 1, Orientation);
+            SetMove(Top, EBuildMove::Hold, 0.20f);
+            Pattern.NumSteps = Steps + 1;
+            Pattern.TargetHeight = Steps;
             break;
-        case EBuildFightArchetype::TowerRush:
-            Ramp(0, EBuildFightMove::Push, 0.56f);
-            Ramp(1, EBuildFightMove::Push, 0.56f);
-            Ramp(2, EBuildFightMove::PushJump, 0.56f);
-            AddPiece(Pattern.Steps[3], EBuildFightPiece::WallForward);
-            AddPiece(Pattern.Steps[3], EBuildFightPiece::WallLeft);
-            AddPiece(Pattern.Steps[3], EBuildFightPiece::WallRight);
-            AddPiece(Pattern.Steps[3], EBuildFightPiece::Cone, 0, 0, 1);
-            SetMove(Pattern.Steps[3], EBuildFightMove::Hold, 0.18f);
-            Pattern.NumSteps = 4;
+        }
+        case EBuildFamily::LowHealthBox:
+        {
+            // The box still surrounds the bot, but its wall order, height and floor follow the bot's lane, so two
+            // bots boxing at the same moment do not place the same pieces in the same order.
+            const uint8_t StartOrientation = static_cast<uint8_t>((static_cast<int32_t>(Orientation) + static_cast<int32_t>(Right) + 2) % 4);
+            const int32_t Levels = 1 + (Height % 2);
+            FBuildStep& Shell = Pattern.Steps[0];
+            for (int32_t Index = 0; Index < 4; ++Index)
+            {
+                AddPiece(Shell, EBuildPieceKind::Wall, 0, 0, 0, static_cast<uint8_t>((StartOrientation + Index) % 4));
+            }
+            if (Fwd > 0)
+            {
+                AddPiece(Shell, EBuildPieceKind::Floor, 0, 0, 0, StartOrientation);
+            }
+            SetMove(Shell, EBuildMove::Hold, 0.12f);
+            int32_t StepIndex = 1;
+            if (Levels > 1)
+            {
+                FBuildStep& Upper = Pattern.Steps[StepIndex++];
+                for (int32_t Index = 0; Index < 4; ++Index)
+                {
+                    AddPiece(Upper, EBuildPieceKind::Wall, 0, 0, 1, static_cast<uint8_t>((StartOrientation + Index) % 4));
+                }
+                SetMove(Upper, EBuildMove::Hold, 0.12f);
+            }
+            FBuildStep& Top = Pattern.Steps[StepIndex++];
+            AddPiece(Top, EBuildPieceKind::Cone, 0, 0, Levels, StartOrientation);
+            SetMove(Top, EBuildMove::Hold, 0.12f);
+            Pattern.NumSteps = StepIndex;
+            Pattern.TargetHeight = Levels;
+            Pattern.Orientation = StartOrientation;
             break;
-        case EBuildFightArchetype::BoxTurtle:
-            AddPiece(Pattern.Steps[1], EBuildFightPiece::RampForward);
-            SetMove(Pattern.Steps[0], EBuildFightMove::Hold, 0.20f);
-            SetMove(Pattern.Steps[1], EBuildFightMove::Hold, 0.12f);
+        }
+        case EBuildFamily::FirstHitWall:
+        {
+            AddPiece(Pattern.Steps[0], EBuildPieceKind::Wall, 0, Right, 0, Orientation);
+            SetMove(Pattern.Steps[0], EBuildMove::Hold, 0.10f);
+            AddPiece(Pattern.Steps[1], EBuildPieceKind::Wall, 0, Right, 0, Orientation);
+            SetMove(Pattern.Steps[1], EBuildMove::Hold, 0.10f);
             Pattern.NumSteps = 2;
             break;
-        case EBuildFightArchetype::HighGroundRetake:
-            Ramp(0, EBuildFightMove::Push, 0.56f);
-            Ramp(1, EBuildFightMove::PushJump, 0.56f);
-            Ramp(2, EBuildFightMove::Push, 0.56f);
-            AddPiece(Pattern.Steps[3], EBuildFightPiece::RampForward);
-            AddPiece(Pattern.Steps[3], EBuildFightPiece::WallLeft);
-            AddPiece(Pattern.Steps[3], EBuildFightPiece::WallRight);
-            SetMove(Pattern.Steps[3], EBuildFightMove::PushJump, 0.50f);
-            Pattern.NumSteps = 4;
+        }
+        case EBuildFamily::RampHeightFire:
+        {
+            for (int32_t Index = 0; Index < 3; ++Index)
+            {
+                AddPiece(Pattern.Steps[Index], EBuildPieceKind::Ramp, Index, Right, Index, Orientation);
+                if (Index == 1)
+                {
+                    AddPiece(Pattern.Steps[Index], EBuildPieceKind::Wall, Index, Right, Index, static_cast<uint8_t>((Orientation + 1u) % 4u));
+                }
+                if (Index == 2)
+                {
+                    AddPiece(Pattern.Steps[Index], EBuildPieceKind::Floor, Index, Right, Index, Orientation);
+                }
+                SetMove(Pattern.Steps[Index], EBuildMove::Push, 0.34f);
+            }
+            Pattern.NumSteps = 3;
+            Pattern.TargetHeight = 3;
             break;
-        case EBuildFightArchetype::SidePressure:
-            Ramp(0, EBuildFightMove::Push, 0.52f);
-            Ramp(1, EBuildFightMove::Push, 0.46f);
-            Ramp(2, EBuildFightMove::PushJump, 0.48f);
-            AddPiece(Pattern.Steps[3], EBuildFightPiece::RampForward);
-            AddPiece(Pattern.Steps[3], EBuildFightPiece::WallBack);
-            SetMove(Pattern.Steps[3], EBuildFightMove::Push, 0.44f);
+        }
+        case EBuildFamily::FarRampWall:
+        {
+            for (int32_t Index = 0; Index < 3; ++Index)
+            {
+                AddPiece(Pattern.Steps[Index], EBuildPieceKind::Ramp, Index, Right, Index, Orientation);
+                SetMove(Pattern.Steps[Index], EBuildMove::Push, 0.40f);
+            }
+            FBuildStep& Top = Pattern.Steps[3];
+            AddPiece(Top, EBuildPieceKind::Wall, 3, Right, 3, Orientation);
+            AddPiece(Top, EBuildPieceKind::Cone, 3, Right, 4, 0);
+            AddPiece(Top, EBuildPieceKind::Floor, 3, Right, 3, Orientation);
+            SetMove(Top, EBuildMove::Hold, 0.18f);
             Pattern.NumSteps = 4;
+            Pattern.TargetHeight = 4;
             break;
-        case EBuildFightArchetype::ProtectedRush:
-            Ramp(0, EBuildFightMove::Push, 0.54f);
-            Ramp(1, EBuildFightMove::Push, 0.54f);
-            Ramp(2, EBuildFightMove::PushJump, 0.54f);
-            AddPiece(Pattern.Steps[3], EBuildFightPiece::WallForward);
-            AddPiece(Pattern.Steps[3], EBuildFightPiece::WallLeft);
-            AddPiece(Pattern.Steps[3], EBuildFightPiece::WallRight);
-            AddPiece(Pattern.Steps[3], EBuildFightPiece::WallBack);
-            AddPiece(Pattern.Steps[3], EBuildFightPiece::Cone, 0, 0, 1);
-            SetMove(Pattern.Steps[3], EBuildFightMove::Hold, 0.16f);
-            Pattern.NumSteps = 4;
-            break;
-        case EBuildFightArchetype::BoxPeek:
-            AddPiece(Pattern.Steps[1], EBuildFightPiece::RampForward);
-            SetMove(Pattern.Steps[0], EBuildFightMove::Hold, 0.16f);
-            SetMove(Pattern.Steps[1], EBuildFightMove::Hold, 0.12f);
+        }
+        case EBuildFamily::JumpFight:
+        {
+            FBuildStep& First = Pattern.Steps[0];
+            AddPiece(First, EBuildPieceKind::Ramp, 0, Right, 0, Orientation);
+            AddPiece(First, EBuildPieceKind::Wall, 0, Right, 0, static_cast<uint8_t>((Orientation + 1u) % 4u));
+            SetMove(First, EBuildMove::PushJump, 0.32f);
+            FBuildStep& Second = Pattern.Steps[1];
+            AddPiece(Second, EBuildPieceKind::Ramp, 1, Right, 1, Orientation);
+            AddPiece(Second, EBuildPieceKind::Floor, 1, Right, 1, Orientation);
+            AddPiece(Second, EBuildPieceKind::Wall, 1, Right, 1, static_cast<uint8_t>((Orientation + 3u) % 4u));
+            SetMove(Second, EBuildMove::PushJump, 0.32f);
             Pattern.NumSteps = 2;
+            Pattern.TargetHeight = 2;
             break;
-        case EBuildFightArchetype::JumpPressure:
-            Ramp(0, EBuildFightMove::PushJump, 0.50f);
-            Ramp(1, EBuildFightMove::PushJump, 0.50f);
-            Ramp(2, EBuildFightMove::PushJump, 0.50f);
-            AddPiece(Pattern.Steps[3], EBuildFightPiece::RampForward);
-            AddPiece(Pattern.Steps[3], EBuildFightPiece::WallLeft);
-            AddPiece(Pattern.Steps[3], EBuildFightPiece::WallBack);
-            SetMove(Pattern.Steps[3], EBuildFightMove::PushJump, 0.46f);
-            Pattern.NumSteps = 4;
+        }
+        case EBuildFamily::SniperPosted:
+        {
+            FBuildStep& First = Pattern.Steps[0];
+            AddPiece(First, EBuildPieceKind::Ramp, 0, Right, 0, Orientation);
+            SetMove(First, EBuildMove::Push, 0.35f);
+            FBuildStep& Second = Pattern.Steps[1];
+            AddPiece(Second, EBuildPieceKind::Wall, 1, Right, 1, Orientation);
+            AddPiece(Second, EBuildPieceKind::Roof, 1, Right, 2, Orientation);
+            AddPiece(Second, EBuildPieceKind::Floor, 1, Right, 1, Orientation);
+            SetMove(Second, EBuildMove::Hold, 0.18f);
+            Pattern.NumSteps = 2;
+            Pattern.TargetHeight = 2;
             break;
-        case EBuildFightArchetype::RampWallCover:
-            Ramp(0, EBuildFightMove::Push, 0.55f);
-            Ramp(1, EBuildFightMove::Push, 0.52f);
-            Ramp(2, EBuildFightMove::Push, 0.55f);
-            AddPiece(Pattern.Steps[3], EBuildFightPiece::WallForward);
-            AddPiece(Pattern.Steps[3], EBuildFightPiece::WallLeft);
-            AddPiece(Pattern.Steps[3], EBuildFightPiece::WallBack);
-            AddPiece(Pattern.Steps[3], EBuildFightPiece::Cone, 0, 0, 1);
-            SetMove(Pattern.Steps[3], EBuildFightMove::Hold, 0.16f);
-            Pattern.NumSteps = 4;
-            break;
+        }
         default:
-            Ramp(0, EBuildFightMove::Push, 0.56f);
+            AddPiece(Pattern.Steps[0], EBuildPieceKind::Wall, Fwd, Right, 0, Orientation);
+            SetMove(Pattern.Steps[0], EBuildMove::Hold, 0.15f);
             Pattern.NumSteps = 1;
             break;
         }
     }
 
-    // Five distinct wall sets on a beat: none, left, right, both flanks, back.
-    void AddWallModule5(FBuildFightStep& Step, int32_t Option)
+    int32_t FindPatternIndex(uint32_t Seed, EBuildFamily Family, int32_t Variant)
     {
-        if (Option == 1 || Option == 3)
+        int32_t Matches[BuildPatternBookSize];
+        int32_t Count = 0;
+        for (int32_t Index = 0; Index < BuildPatternBookSize; ++Index)
         {
-            AddPiece(Step, EBuildFightPiece::WallLeft);
-        }
-        if (Option == 2 || Option == 3)
-        {
-            AddPiece(Step, EBuildFightPiece::WallRight);
-        }
-        if (Option == 4)
-        {
-            AddPiece(Step, EBuildFightPiece::WallBack);
-        }
-    }
-
-    // Four distinct wall sets on a beat: none, left, right, back.
-    void AddWallModule4(FBuildFightStep& Step, int32_t Option)
-    {
-        if (Option == 1)
-        {
-            AddPiece(Step, EBuildFightPiece::WallLeft);
-        }
-        else if (Option == 2)
-        {
-            AddPiece(Step, EBuildFightPiece::WallRight);
-        }
-        else if (Option == 3)
-        {
-            AddPiece(Step, EBuildFightPiece::WallBack);
-        }
-    }
-
-    // Four distinct ramp widths on a beat: single, wide right, wide left, triple wide.
-    void AddWideRampModule4(FBuildFightStep& Step, int32_t Option)
-    {
-        if (Option == 1 || Option == 3)
-        {
-            AddPiece(Step, EBuildFightPiece::RampForward, 0, 1, 0);
-        }
-        if (Option == 2 || Option == 3)
-        {
-            AddPiece(Step, EBuildFightPiece::RampForward, 0, -1, 0);
-        }
-    }
-
-    // Wall sets of the two box archetypes are disjoint: BoxTurtle holds 3-4 walls, BoxPeek a lighter 2-wall cover.
-    void BuildBoxShell(FBuildFightStep& Step, bool bPeek, int32_t Option)
-    {
-        static constexpr bool TurtleWalls[5][4] = {
-            { true, true, true, true },
-            { true, true, true, false },
-            { false, true, true, true },
-            { true, true, false, true },
-            { true, false, true, true },
-        };
-        static constexpr bool PeekWalls[5][4] = {
-            { true, true, false, false },
-            { true, false, true, false },
-            { false, true, true, false },
-            { true, false, false, true },
-            { false, true, false, true },
-        };
-        const int32_t SafeOption = ClampInt(Option, 0, 4);
-        const bool* Walls = bPeek ? PeekWalls[SafeOption] : TurtleWalls[SafeOption];
-        if (Walls[0])
-        {
-            AddPiece(Step, EBuildFightPiece::WallForward);
-        }
-        if (Walls[1])
-        {
-            AddPiece(Step, EBuildFightPiece::WallLeft);
-        }
-        if (Walls[2])
-        {
-            AddPiece(Step, EBuildFightPiece::WallRight);
-        }
-        if (Walls[3])
-        {
-            AddPiece(Step, EBuildFightPiece::WallBack);
-        }
-        AddPiece(Step, EBuildFightPiece::Cone, 0, 0, 1);
-    }
-
-    // 100 variants = 5 choices on beat 0 x 5 on beat 1 x 4 on beat 2, so every variant of an archetype has its
-    // own piece layout. Box variants also pick their shell walls from beat 0.
-    void ApplyVariant(FBuildFightPattern& Pattern)
-    {
-        const int32_t Variant = Pattern.Variant;
-        const int32_t FirstOption = Variant % 5;
-        const int32_t SecondOption = (Variant / 5) % 5;
-        const int32_t ThirdOption = (Variant / 25) % 4;
-        Pattern.Side = FirstOption;
-        Pattern.Extra = SecondOption;
-        Pattern.Order = ThirdOption;
-        const bool bBox = Pattern.Archetype == EBuildFightArchetype::BoxTurtle || Pattern.Archetype == EBuildFightArchetype::BoxPeek;
-        if (bBox)
-        {
-            FBuildFightStep& Shell = Pattern.Steps[0];
-            BuildBoxShell(Shell, Pattern.Archetype == EBuildFightArchetype::BoxPeek, FirstOption);
-            if (FirstOption <= 1 || FirstOption == 4)
+            if (FamilyForBookIndex(Index) == Family)
             {
-                SetMove(Shell, EBuildFightMove::Hold, Pattern.Archetype == EBuildFightArchetype::BoxTurtle ? 0.20f : 0.16f);
+                Matches[Count++] = Index;
             }
-            AddWallModule5(Pattern.Steps[1], SecondOption);
-            AddWideRampModule4(Pattern.Steps[1], ThirdOption);
-            return;
         }
-        AddWallModule5(Pattern.Steps[0], FirstOption);
-        AddWallModule5(Pattern.Steps[1], SecondOption);
-        AddWallModule4(Pattern.Steps[2], ThirdOption);
+        if (Count == 0)
+        {
+            return -1;
+        }
+        return Matches[ModPositive(Variant, Count)];
     }
 }
 
 namespace CustomBots
 {
-    const wchar_t* BuildFightStyleName(EBuildFightStyle Style)
+    const wchar_t* BuildPhaseName(EBuildPhase Phase)
     {
-        switch (Style)
+        switch (Phase)
         {
-        case EBuildFightStyle::Rusher:
-            return L"rusher";
-        case EBuildFightStyle::HighGround:
-            return L"high-ground";
-        case EBuildFightStyle::Turtle:
-            return L"turtle";
-        case EBuildFightStyle::Editor:
-            return L"editor";
+        case EBuildPhase::None:
+            return L"none";
+        case EBuildPhase::Light:
+            return L"light";
+        case EBuildPhase::Full:
+            return L"full";
         default:
-            return L"rusher";
+            return L"none";
         }
     }
 
-    const wchar_t* BuildFightArchetypeName(EBuildFightArchetype Archetype)
+    EBuildPhase BuildPhaseForAlive(int32_t AlivePlayers, int32_t LightAlive, int32_t FullAlive)
     {
-        switch (Archetype)
+        const int32_t Full = FullAlive < 0 ? 0 : FullAlive;
+        int32_t Light = LightAlive < 0 ? 0 : LightAlive;
+        if (Light <= Full)
         {
-        case EBuildFightArchetype::RampRush:
-            return L"ramp-rush";
-        case EBuildFightArchetype::DoubleRamp:
-            return L"double-ramp";
-        case EBuildFightArchetype::TowerRush:
-            return L"tower-rush";
-        case EBuildFightArchetype::BoxTurtle:
-            return L"box-turtle";
-        case EBuildFightArchetype::HighGroundRetake:
-            return L"high-ground-retake";
-        case EBuildFightArchetype::SidePressure:
-            return L"side-pressure";
-        case EBuildFightArchetype::ProtectedRush:
-            return L"protected-rush";
-        case EBuildFightArchetype::BoxPeek:
-            return L"box-peek";
-        case EBuildFightArchetype::JumpPressure:
-            return L"jump-pressure";
-        case EBuildFightArchetype::RampWallCover:
-            return L"ramp-wall-cover";
+            Light = Full + 1;
+        }
+        if (AlivePlayers <= 0)
+        {
+            return EBuildPhase::None;
+        }
+        if (AlivePlayers <= Full)
+        {
+            return EBuildPhase::Full;
+        }
+        if (AlivePlayers <= Light)
+        {
+            return EBuildPhase::Light;
+        }
+        return EBuildPhase::None;
+    }
+
+    const wchar_t* BuildFamilyName(EBuildFamily Family)
+    {
+        switch (Family)
+        {
+        case EBuildFamily::SimpleWall:
+            return L"simple-wall";
+        case EBuildFamily::ShortRamp:
+            return L"short-ramp";
+        case EBuildFamily::WallReplace:
+            return L"wall-replace";
+        case EBuildFamily::RampWallHighGround:
+            return L"ramp-wall-high-ground";
+        case EBuildFamily::LowHealthBox:
+            return L"low-health-box";
+        case EBuildFamily::FirstHitWall:
+            return L"first-hit-wall";
+        case EBuildFamily::RampHeightFire:
+            return L"ramp-height-fire";
+        case EBuildFamily::FarRampWall:
+            return L"far-ramp-wall";
+        case EBuildFamily::JumpFight:
+            return L"jump-fight";
+        case EBuildFamily::SniperPosted:
+            return L"sniper-posted";
         default:
-            return L"ramp-rush";
+            return L"simple-wall";
         }
     }
 
-    FBuildFightPattern BuildFightPattern(int32_t PatternId)
+    const wchar_t* BuildPieceKindName(EBuildPieceKind Kind)
     {
-        const int32_t SafeId = ClampInt(PatternId, 0, BuildFightPatternCount - 1);
-        FBuildFightPattern Pattern;
-        Pattern.Id = SafeId;
-        Pattern.Archetype = static_cast<EBuildFightArchetype>(SafeId / BuildFightPatternsPerArchetype);
-        Pattern.Variant = SafeId % BuildFightPatternsPerArchetype;
-        BuildBasePattern(Pattern);
-        ApplyVariant(Pattern);
-        const bool bBox = Pattern.Archetype == EBuildFightArchetype::BoxTurtle || Pattern.Archetype == EBuildFightArchetype::BoxPeek;
-        // Five tempos (0.060 to 0.092 s per piece, plus a small in-step variation) and the piece order of each step.
-        const float BaseDelay = (bBox ? 0.060f : 0.068f) + 0.008f * static_cast<float>(Pattern.Variant % 5);
-        for (int32_t StepIndex = 0; StepIndex < Pattern.NumSteps && StepIndex < FBuildFightPattern::MaxSteps; ++StepIndex)
+        switch (Kind)
         {
-            FBuildFightStep& Step = Pattern.Steps[StepIndex];
-            RotateNonCone(Step, Pattern.Order);
-            Step.PieceDelay = BaseDelay + 0.006f * static_cast<float>((StepIndex + Pattern.Order) % 3);
-            if (Step.Move != EBuildFightMove::Hold)
+        case EBuildPieceKind::Wall:
+            return L"wall";
+        case EBuildPieceKind::Ramp:
+            return L"ramp";
+        case EBuildPieceKind::Floor:
+            return L"floor";
+        case EBuildPieceKind::Roof:
+            return L"roof";
+        case EBuildPieceKind::Cone:
+            return L"cone";
+        default:
+            return L"wall";
+        }
+    }
+
+    uint32_t BuildSeedForBot(int32_t BotIndex, uint32_t MatchSeed)
+    {
+        const uint32_t Lane = static_cast<uint32_t>(BotIndex) & 0xFFu;
+        return (MatchSeed & 0xFFFFFF00u) | Lane;
+    }
+
+    uint64_t BuildGrammarCombinationCount()
+    {
+        // 5 piece kinds x 4 orientations x 5 forward offsets x 5 right offsets x 3 levels x 4 target heights x
+        // 16 timings x 10 families x 24 orders x 4 step counts x 3 move modes x 5 piece counts.
+        return 5ull * 4ull * 5ull * 5ull * 3ull * 4ull * 16ull * 10ull * 24ull * 4ull * 3ull * 5ull;
+    }
+
+    FBuildPattern BuildPatternForSeed(uint32_t Seed, int32_t Index)
+    {
+        const int32_t SafeIndex = ClampInt(Index, 0, BuildPatternBookSize - 1);
+        FBuildPattern Pattern;
+        Pattern.Id = SafeIndex;
+        Pattern.Seed = Seed;
+        Pattern.Family = FamilyForBookIndex(SafeIndex);
+        Pattern.MinPhase = SafeIndex < 3 ? EBuildPhase::Light : EBuildPhase::Full;
+        const FLane Lane = LaneOf(Seed);
+        Pattern.Orientation = Lane.Orientation;
+        Pattern.TargetHeight = Lane.TargetHeight;
+        Pattern.Order = Lane.Order;
+        Pattern.TimingIndex = Lane.TimingIndex;
+        Pattern.Timing = 0.040f + 0.006f * static_cast<float>(Lane.TimingIndex);
+        BuildFamilyPattern(Pattern, Lane);
+        for (int32_t StepIndex = 0; StepIndex < Pattern.NumSteps && StepIndex < BuildPatternMaxSteps; ++StepIndex)
+        {
+            FBuildStep& Step = Pattern.Steps[StepIndex];
+            RotateNonCone(Step, Lane.Order);
+            Step.PieceDelay = ClampFloat(Pattern.Timing + 0.004f * static_cast<float>((StepIndex + Lane.Order) % 3), 0.04f, 0.14f);
+            if (Step.Move != EBuildMove::Hold)
             {
-                Step.MoveSeconds = ClampFloat(Step.MoveSeconds + 0.015f * static_cast<float>(Pattern.Order), 0.20f, 0.90f);
+                Step.MoveSeconds = ClampFloat(Step.MoveSeconds + 0.012f * static_cast<float>(Lane.TimingIndex % 4), 0.15f, 0.90f);
             }
         }
         return Pattern;
     }
 
-    EBuildFightStyle BuildFightStyleForBot(int32_t BotIndex, int32_t SkillLevel)
+    FBuildPatternBook BuildPatternBook(uint32_t Seed)
     {
-        static constexpr EBuildFightStyle Styles[4] = {
-            EBuildFightStyle::Rusher,
-            EBuildFightStyle::HighGround,
-            EBuildFightStyle::Editor,
-            EBuildFightStyle::Turtle,
-        };
-        const int32_t Index = ModPositive(BotIndex * 7 + SkillLevel * 3 + 1, 4);
-        return Styles[Index];
+        FBuildPatternBook Book;
+        Book.Seed = Seed;
+        Book.Count = BuildPatternBookSize;
+        for (int32_t Index = 0; Index < BuildPatternBookSize; ++Index)
+        {
+            Book.Patterns[Index] = BuildPatternForSeed(Seed, Index);
+        }
+        return Book;
     }
 
-    FBuildFightDecision ChooseBuildFight(const FBuildFightSituation& Situation, int32_t BotIndex, int32_t SkillLevel, int32_t PatternCounter,
-        int32_t Aggression, float TriggerDistance, int32_t MinMaterials, float TurtleHealth)
+    uint64_t BuildPatternSignature(const FBuildPattern& Pattern)
+    {
+        uint64_t Hash = 1469598103934665603ull;
+        const auto Mix = [&Hash](uint64_t Value)
+        {
+            Hash ^= Value;
+            Hash *= 1099511628211ull;
+        };
+        Mix(static_cast<uint64_t>(Pattern.Id));
+        Mix(static_cast<uint64_t>(Pattern.Family));
+        Mix(static_cast<uint64_t>(Pattern.MinPhase));
+        Mix(static_cast<uint64_t>(Pattern.TargetHeight));
+        Mix(static_cast<uint64_t>(Pattern.Orientation));
+        Mix(static_cast<uint64_t>(Pattern.Order));
+        Mix(static_cast<uint64_t>(Pattern.TimingIndex));
+        Mix(static_cast<uint64_t>(Pattern.Timing * 10000.0f));
+        Mix(static_cast<uint64_t>(Pattern.NumSteps));
+        for (int32_t StepIndex = 0; StepIndex < Pattern.NumSteps && StepIndex < BuildPatternMaxSteps; ++StepIndex)
+        {
+            const FBuildStep& Step = Pattern.Steps[StepIndex];
+            Mix(static_cast<uint64_t>(Step.Move));
+            Mix(static_cast<uint64_t>(Step.MoveSeconds * 1000.0f));
+            Mix(static_cast<uint64_t>(Step.PieceDelay * 10000.0f));
+            Mix(static_cast<uint64_t>(Step.NumPieces));
+            for (int32_t PieceIndex = 0; PieceIndex < Step.NumPieces && PieceIndex < BuildPatternMaxPieces; ++PieceIndex)
+            {
+                const FBuildPieceSpec& Piece = Step.Pieces[PieceIndex];
+                Mix(static_cast<uint64_t>(Piece.Kind));
+                Mix(static_cast<uint64_t>(static_cast<int64_t>(Piece.Forward) + 16));
+                Mix(static_cast<uint64_t>(static_cast<int64_t>(Piece.Right) + 16));
+                Mix(static_cast<uint64_t>(static_cast<int64_t>(Piece.Level) + 16));
+                Mix(static_cast<uint64_t>(Piece.Orientation));
+            }
+        }
+        return Hash;
+    }
+
+    FBuildFightDecision ChooseBuildFight(const FBuildFightSituation& Situation, uint32_t Seed, int32_t PatternCounter, EBuildPhase Phase,
+        int32_t Aggression, float TriggerDistance, int32_t MinMaterials, float BoxHealth, float BoxChance, float Roll)
     {
         FBuildFightDecision Decision;
-        Decision.Style = BuildFightStyleForBot(BotIndex, SkillLevel);
+        Decision.Seed = Seed;
+        Decision.Phase = Phase;
+        if (Phase == EBuildPhase::None)
+        {
+            Decision.NextDecisionDelay = 0.30f;
+            return Decision;
+        }
         const int32_t EffAggression = ClampInt(Aggression, 1, 10);
         const int32_t NeededMaterials = ClampInt(MinMaterials, 10, 300);
         if (Situation.Materials < NeededMaterials || (!Situation.bHasWeapon && !Situation.bBeingShot))
@@ -423,8 +535,6 @@ namespace CustomBots
             Decision.NextDecisionDelay = 0.30f;
             return Decision;
         }
-        // Aggression widens the reach; an enemy firing at the bot is chased further. A hidden enemy is not chased
-        // across the whole reach: the bot pushes it normally and keeps its materials for a fight it can see.
         float Reach = MaxFloat(TriggerDistance, 0.0f) * (0.55f + 0.045f * static_cast<float>(EffAggression));
         if (Situation.bBeingShot)
         {
@@ -440,170 +550,90 @@ namespace CustomBots
             return Decision;
         }
 
-        EBuildFightArchetype Candidates[6];
-        int32_t NumCandidates = 0;
-        const auto Add = [&Candidates, &NumCandidates](EBuildFightArchetype Archetype)
-        {
-            for (int32_t Index = 0; Index < NumCandidates; ++Index)
-            {
-                if (Candidates[Index] == Archetype)
-                {
-                    return;
-                }
-            }
-            if (NumCandidates < static_cast<int32_t>(sizeof(Candidates) / sizeof(Candidates[0])))
-            {
-                Candidates[NumCandidates++] = Archetype;
-            }
-        };
-        const float LowHealth = ClampFloat(TurtleHealth, 1.0f, 100.0f);
-        if (!Situation.bHasWeapon)
-        {
-            Add(EBuildFightArchetype::BoxTurtle);
-            Add(EBuildFightArchetype::BoxPeek);
-        }
-        else if (Situation.Health <= LowHealth && (Situation.bBeingShot || Situation.EnemyDistance <= 1200.0f))
-        {
-            Add(EBuildFightArchetype::BoxTurtle);
-            Add(EBuildFightArchetype::BoxPeek);
-            Add(EBuildFightArchetype::ProtectedRush);
-        }
-        else if (Situation.EnemyHeight > 140.0f)
-        {
-            Add(EBuildFightArchetype::HighGroundRetake);
-            switch (Decision.Style)
-            {
-            case EBuildFightStyle::Rusher:
-                Add(EBuildFightArchetype::RampRush);
-                Add(EBuildFightArchetype::ProtectedRush);
-                break;
-            case EBuildFightStyle::HighGround:
-                Add(EBuildFightArchetype::TowerRush);
-                Add(EBuildFightArchetype::DoubleRamp);
-                break;
-            case EBuildFightStyle::Turtle:
-                Add(EBuildFightArchetype::TowerRush);
-                Add(EBuildFightArchetype::BoxPeek);
-                break;
-            default:
-                Add(EBuildFightArchetype::RampRush);
-                Add(EBuildFightArchetype::JumpPressure);
-                break;
-            }
-        }
-        else if (Situation.bEnemyBoxedIn && Situation.EnemyDistance <= 1400.0f)
-        {
-            Add(EBuildFightArchetype::BoxPeek);
-            Add(EBuildFightArchetype::ProtectedRush);
-            Add(EBuildFightArchetype::JumpPressure);
-        }
-        else if (Situation.EnemyDistance > 1800.0f)
-        {
-            switch (Decision.Style)
-            {
-            case EBuildFightStyle::Rusher:
-                Add(EBuildFightArchetype::RampRush);
-                Add(EBuildFightArchetype::DoubleRamp);
-                Add(EBuildFightArchetype::ProtectedRush);
-                break;
-            case EBuildFightStyle::HighGround:
-                Add(EBuildFightArchetype::TowerRush);
-                Add(EBuildFightArchetype::DoubleRamp);
-                Add(EBuildFightArchetype::ProtectedRush);
-                break;
-            case EBuildFightStyle::Turtle:
-                Add(EBuildFightArchetype::ProtectedRush);
-                Add(EBuildFightArchetype::TowerRush);
-                Add(EBuildFightArchetype::RampWallCover);
-                break;
-            default:
-                Add(EBuildFightArchetype::ProtectedRush);
-                Add(EBuildFightArchetype::RampWallCover);
-                Add(EBuildFightArchetype::RampRush);
-                break;
-            }
-        }
-        else if (Situation.EnemyDistance > 750.0f)
+        EBuildFamily Family = EBuildFamily::JumpFight;
+        if (Phase == EBuildPhase::Light)
         {
             if (Situation.bBeingShot)
             {
-                Add(EBuildFightArchetype::BoxPeek);
-                Add(EBuildFightArchetype::ProtectedRush);
+                Family = EBuildFamily::WallReplace;
             }
-            switch (Decision.Style)
+            else if (Situation.EnemyDistance <= 1200.0f)
             {
-            case EBuildFightStyle::Rusher:
-                Add(EBuildFightArchetype::JumpPressure);
-                Add(EBuildFightArchetype::RampRush);
-                Add(EBuildFightArchetype::ProtectedRush);
-                Add(EBuildFightArchetype::SidePressure);
-                break;
-            case EBuildFightStyle::HighGround:
-                Add(EBuildFightArchetype::DoubleRamp);
-                Add(EBuildFightArchetype::TowerRush);
-                Add(EBuildFightArchetype::JumpPressure);
-                break;
-            case EBuildFightStyle::Turtle:
-                Add(EBuildFightArchetype::ProtectedRush);
-                Add(EBuildFightArchetype::BoxPeek);
-                Add(EBuildFightArchetype::RampWallCover);
-                break;
-            default:
-                Add(EBuildFightArchetype::BoxPeek);
-                Add(EBuildFightArchetype::ProtectedRush);
-                Add(EBuildFightArchetype::SidePressure);
-                break;
+                Family = EBuildFamily::SimpleWall;
             }
+            else
+            {
+                Family = EBuildFamily::ShortRamp;
+            }
+            Decision.PatternCooldown = 0.35f;
+            Decision.NextDecisionDelay = 0.20f;
         }
         else
         {
-            if (Situation.bBeingShot && (Decision.Style == EBuildFightStyle::Turtle || EffAggression <= 4))
+            const float SafeBoxHealth = ClampFloat(BoxHealth, 1.0f, 100.0f);
+            const float SafeBoxChance = ClampFloat(BoxChance, 0.0f, 1.0f);
+            if (Situation.bHasSniper && Situation.bEnemyVisible && Situation.EnemyDistance >= 2000.0f)
             {
-                Add(EBuildFightArchetype::BoxTurtle);
-                Add(EBuildFightArchetype::BoxPeek);
+                Family = EBuildFamily::SniperPosted;
             }
-            switch (Decision.Style)
+            else if (Situation.Health <= SafeBoxHealth && Roll < SafeBoxChance)
             {
-            case EBuildFightStyle::Rusher:
-                Add(EBuildFightArchetype::JumpPressure);
-                Add(EBuildFightArchetype::ProtectedRush);
-                Add(EBuildFightArchetype::SidePressure);
-                Add(EBuildFightArchetype::RampWallCover);
-                break;
-            case EBuildFightStyle::HighGround:
-                Add(EBuildFightArchetype::HighGroundRetake);
-                Add(EBuildFightArchetype::JumpPressure);
-                Add(EBuildFightArchetype::DoubleRamp);
-                break;
-            case EBuildFightStyle::Turtle:
-                Add(EBuildFightArchetype::BoxPeek);
-                Add(EBuildFightArchetype::BoxTurtle);
-                Add(EBuildFightArchetype::ProtectedRush);
-                break;
-            default:
-                Add(EBuildFightArchetype::BoxPeek);
-                Add(EBuildFightArchetype::SidePressure);
-                Add(EBuildFightArchetype::JumpPressure);
-                Add(EBuildFightArchetype::RampWallCover);
-                break;
+                Family = EBuildFamily::LowHealthBox;
             }
-        }
-        if (NumCandidates == 0)
-        {
-            Add(EBuildFightArchetype::ProtectedRush);
+            else
+            {
+                struct FWeight
+                {
+                    EBuildFamily Family;
+                    float Weight;
+                };
+                FWeight Weights[5];
+                int32_t NumWeights = 0;
+                Weights[NumWeights++] = { EBuildFamily::JumpFight, 45.0f };
+                Weights[NumWeights++] = { EBuildFamily::RampHeightFire, 15.0f };
+                Weights[NumWeights++] = { EBuildFamily::RampWallHighGround, 12.0f };
+                if (Situation.EnemyDistance >= 1800.0f || Situation.bEnemyVisible)
+                {
+                    Weights[NumWeights++] = { EBuildFamily::FarRampWall, 10.0f };
+                }
+                if (Situation.bBeingShot)
+                {
+                    Weights[NumWeights++] = { EBuildFamily::FirstHitWall, 8.0f };
+                }
+                float Total = 0.0f;
+                for (int32_t Index = 0; Index < NumWeights; ++Index)
+                {
+                    Total += Weights[Index].Weight;
+                }
+                float Pick = ClampFloat(Roll, 0.0f, 0.9999f) * Total;
+                Family = Weights[NumWeights - 1].Family;
+                for (int32_t Index = 0; Index < NumWeights; ++Index)
+                {
+                    if (Pick < Weights[Index].Weight)
+                    {
+                        Family = Weights[Index].Family;
+                        break;
+                    }
+                    Pick -= Weights[Index].Weight;
+                }
+            }
+            Decision.PatternCooldown = ClampFloat(0.50f - 0.035f * static_cast<float>(EffAggression), 0.12f, 0.45f);
+            Decision.NextDecisionDelay = 0.20f;
         }
 
-        // Each bot has its own seed and permutation over the 100 variants of an archetype (37 is coprime with 100),
-        // so over 10 archetypes every bot can play all 1000 patterns, in a different order from the others.
-        const int32_t Seed = ModPositive(BotIndex * 37 + SkillLevel * 11 + 13, BuildFightPatternsPerArchetype);
-        const int32_t Counter = ModPositive(PatternCounter, BuildFightPatternsPerArchetype);
-        const int32_t Variant = ModPositive(Seed + Counter * 37, BuildFightPatternsPerArchetype);
-        const int32_t CandidateIndex = ModPositive(PatternCounter + BotIndex, NumCandidates);
-        Decision.Archetype = Candidates[CandidateIndex];
-        Decision.PatternId = static_cast<int32_t>(Decision.Archetype) * BuildFightPatternsPerArchetype + Variant;
+        int32_t Index = FindPatternIndex(Seed, Family, PatternCounter + static_cast<int32_t>(Seed & 1u));
+        if (Index < 0)
+        {
+            Family = EBuildFamily::JumpFight;
+            Index = FindPatternIndex(Seed, Family, PatternCounter);
+        }
+        if (Index < 0)
+        {
+            Index = 0;
+        }
+        Decision.Family = Family;
+        Decision.PatternIndex = Index;
         Decision.bEngage = true;
-        Decision.PatternCooldown = ClampFloat(0.50f - 0.035f * static_cast<float>(EffAggression), 0.12f, 0.45f);
-        Decision.NextDecisionDelay = 0.20f;
         return Decision;
     }
 }

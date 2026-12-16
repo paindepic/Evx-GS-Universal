@@ -184,15 +184,15 @@ Le contrôleur de base contient déjà `DefensiveBuilding` (mur ou mur + rampe)
 et `Bunker` (boîte 1x1 + plafond + rampe intérieure). Le module fournit le
 déclenchement et le suivi du mur ; il ne remplace pas ces fonctions.
 
-**Rythme de début de partie (v1.8.0)** : tant que `SafeZonePhase <
-combat.buildFightStartPhase` (défaut 4), ces constructions
-(`DefensiveBuilding`, `Bunker`, `CustomBotsTurboBuild`), le remplacement du
-mur défensif et la boîte de `CustomBotsCriticalRetreat` ne passent que si
-`ShouldAllowBuild(phase, startPhase, earlyGameBuildChance, tirage)` est vrai.
-Depuis la v1.8.0, `earlyGameBuildChance` vaut `0.0` par défaut : **aucun
-build au début de partie**, ils sont réservés au milieu et à la fin
-(`buildFightStartPhase` et au-delà). Mettre une valeur > 0 réautorise un tirage
-rare avant cette phase (0.05 = presque jamais).
+**Phases par vivants (v1.9.0)** : plus de chrono ni de `SafeZonePhase`. Les
+constructions (`DefensiveBuilding`, `Bunker`, `CustomBotsTurboBuild`), le
+remplacement du mur défensif et la boîte de `CustomBotsCriticalRetreat`
+passent par `ShouldAllowBuild(AlivePlayers, LightAlive, FullAlive)` :
+**aucun build au-dessus de `buildPhaseLightAlive` (50)**, patterns légers
+sous 50 vivants, patterns complets sous `buildPhaseFullAlive` (20).
+`PlayersLeft()` compte les joueurs et les bots vivants. Le mur au premier tir
+reste prioritaire et son remplacement utilise un cooldown ramené à 0,15 s
+(`CustomBotsTurboBuild`).
 
 ## 6. Prise de boîte, édition et remise à zéro
 
@@ -314,8 +314,11 @@ infinie ni de bot perché hors de portée.
 | `combat.boxEditMaxDistance` | 4000.0 | distance max de l'ennemi pour éditer le mur (uu) |
 | `combat.boxEditEnemyWalls` | true | édite aussi le mur plein de l'équipe ennemie (équipe conservée) |
 | `combat.boxEditTriangle` | true | essaie une classe triangle avant la fenêtre |
-| `combat.buildFightStartPhase` | 4 | phase de tempête (`SafeZonePhase`) où commencent les build fights (0 = dès le début) |
-| `combat.earlyGameBuildChance` | 0.0 | probabilité (0-1) de construction défensive avant `buildFightStartPhase` ; `0` = aucune (jamais de build au début) |
+| `combat.buildPhaseLightAlive` | 50 | seuil de vivants (joueurs + bots) sous lequel les patterns légers commencent |
+| `combat.buildPhaseFullAlive` | 20 | seuil de vivants sous lequel les patterns complets sont ouverts |
+| `combat.buildSeed` | 0 | graine de match mélangée à chaque bot (l'octet bas reste l'emplacement) |
+| `combat.buildFightTurtleHealth` | 25.0 | seuil de vie très basse pour la boîte rare |
+| `combat.buildFightBoxChance` | 0.12 | probabilité de boîte sous le seuil de vie |
 | `combat.bossHuntingEnabled` | true | active la chasse aux boss et sbires MANG (12.00+) |
 | `combat.bossHuntRange` | 35000.0 | portée de chasse d'un garde (uu, 350 m ; bornée 2000-100000) |
 | `combat.bossMaxHunters` | 4 | nombre max de bots qui poursuivent le même garde (1-12) |
@@ -339,11 +342,13 @@ Tests unitaires de logique (à faire sur Windows ou par un harness) :
   mémorisée à 1000 uu, ignorée à 2501 uu, réaction seulement sans cible
   active, source morte ignorée, tir hors `hearingRadius` refusé ;
 - `ShouldBuildDefensiveWall` / `ShouldReplaceDefensiveWall` : mur possible
-  en phase 4, jamais en phase 0/3 avec `earlyGameBuildChance = 0`, refusé sans
+  sous 50 vivants et sous 20 vivants, jamais au-dessus de 50, refusé sans
   matériaux, sans édition ou sans config ; remplacement seulement si le mur
   est cassé, hors cooldown et dans la bonne phase ;
 - `ShouldMeleeJump` : ≤ 350 uu visible → vrai, 351 uu ou sans vue → faux,
   respect du cooldown et de `meleeJump` ;
+- `ShouldCombatJump` : ≤ 1800 uu visible → vrai, 1801 uu ou sans vue → faux,
+  respect du cooldown et de `meleeJump` (combat en saut) ;
 - `ShouldShieldAfterKill` / `ChooseShieldAfterKill` : soin après 2e/4e kill
   seulement, petit bouclier sous 50 puis potion sous 100 ;
 - `FMatchSummary` : comptage des états (None/invalide ignorés), format
@@ -409,23 +414,29 @@ mettre `boxEditEnabled: false` pour la désactiver. `BoxEditPoint` reste le
 helper de point de visée de la prise de boîte. La compilation et les tests
 portables sont faits par la CI ; aucun boot en match n'a été réalisé ici.
 
-## 6. Build fight (1000 patterns par bot)
+## 6. Build fight (grammaire par graine, v1.9.0)
 
 Module `CustomBotsBuildFight.h/.cpp` et exécuteur `CustomBotsBuildFightTick`
 dans le contrôleur de base, détaillés dans
-[`06_BUILD_FIGHT.md`](06_BUILD_FIGHT.md). En résumé : `ChooseBuildFight`
+[`06_BUILD_FIGHT.md`](06_BUILD_FIGHT.md). En résumé : chaque bot reçoit une
+graine à la création et un carnet de 12 patterns tirés d'une grammaire
+calculée de plus d'un milliard de combinaisons (murs, rampes, planchers,
+toits, cônes ; ordre, offsets, hauteur, orientation, timing). `ChooseBuildFight`
 analyse santé, distance, hauteur de l'ennemi, cible visible ou encaissée,
-dégâts récents, arme et matériaux ; le bot choisit un archétype parmi 10 et
-joue sa rotation personnelle des 1000 patterns (10 × 100 variantes aux
-layouts de pièces uniques). Chaque beat est une file `StartBuildingQueue`
-aux délais courts (0,05–0,12 s) suivie d'une fenêtre `Push`/`PushJump`
-honorée par `RangeAttack`, qui continue de tirer et pousse le bot vers
-l'ennemi. Les murs avant sont gardés quand `boxEditEnabled` est vrai et que
-l'édition est disponible sur le build ; sinon ils sont ignorés.
+dégâts récents, arme, sniper et matériaux, puis choisit une famille selon la
+phase par vivants : légère (mur simple, rampe courte, remplacement) ou
+complète (rampe puis mur, boîte rare sous 25 PV, mur au premier tir, rampe en
+tirant, rampe et mur de loin, combat en saut majoritaire, sniper posté).
+Chaque beat est une file `StartBuildingQueue` aux délais courts suivie d'une
+fenêtre `Push`/`PushJump` honorée par `RangeAttack`, qui continue de tirer et
+pousse le bot vers l'ennemi ; en saut, une erreur de visée en l'air fait
+rater des balles. Les murs avant sont gardés quand `boxEditEnabled` est vrai
+et que l'édition est disponible sur le build ; sinon ils sont ignorés.
+Chaque construction loggue pattern, famille, graine et phase.
 Paramètres : `buildFightEnabled`, `buildFightAggression`,
 `buildFightTriggerDistance`, `buildFightMinMaterials`,
-`buildFightTurtleHealth`, `buildFightStartPhase`, `earlyGameBuildChance`
-(section `combat`).
+`buildFightTurtleHealth`, `buildFightBoxChance`, `buildSeed`,
+`buildPhaseLightAlive`, `buildPhaseFullAlive` (section `combat`).
 
 ## 12. Chasse aux boss et sbires MANG (v1.4.0)
 

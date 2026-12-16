@@ -491,8 +491,10 @@ namespace
             Config.BuildFightTriggerDistance = FMath::Clamp(ReadFloat(Combat, L"buildFightTriggerDistance", Config.BuildFightTriggerDistance), 500.0f, 10000.0f);
             Config.BuildFightMinMaterials = FMath::Clamp(ReadInt(Combat, L"buildFightMinMaterials", Config.BuildFightMinMaterials), 10, 300);
             Config.BuildFightTurtleHealth = FMath::Clamp(ReadFloat(Combat, L"buildFightTurtleHealth", Config.BuildFightTurtleHealth), 1.0f, 100.0f);
-            Config.BuildFightStartPhase = FMath::Clamp(ReadInt(Combat, L"buildFightStartPhase", Config.BuildFightStartPhase), 0, 32);
-            Config.EarlyGameBuildChance = FMath::Clamp(ReadFloat(Combat, L"earlyGameBuildChance", Config.EarlyGameBuildChance), 0.0f, 1.0f);
+            Config.BuildFightBoxChance = FMath::Clamp(ReadFloat(Combat, L"buildFightBoxChance", Config.BuildFightBoxChance), 0.0f, 1.0f);
+            Config.BuildSeed = static_cast<uint32_t>(FMath::Max(ReadInt(Combat, L"buildSeed", static_cast<int32_t>(Config.BuildSeed)), 0));
+            Config.BuildPhaseFullAlive = FMath::Clamp(ReadInt(Combat, L"buildPhaseFullAlive", Config.BuildPhaseFullAlive), 0, 255);
+            Config.BuildPhaseLightAlive = FMath::Clamp(ReadInt(Combat, L"buildPhaseLightAlive", Config.BuildPhaseLightAlive), Config.BuildPhaseFullAlive + 1, 256);
             Config.bBossHuntingEnabled = ReadBool(Combat, L"bossHuntingEnabled", Config.bBossHuntingEnabled);
             Config.BossHuntRange = FMath::Clamp(ReadFloat(Combat, L"bossHuntRange", Config.BossHuntRange), 2000.0f, 100000.0f);
             Config.BossMaxHunters = FMath::Clamp(ReadInt(Combat, L"bossMaxHunters", Config.BossMaxHunters), 1, 12);

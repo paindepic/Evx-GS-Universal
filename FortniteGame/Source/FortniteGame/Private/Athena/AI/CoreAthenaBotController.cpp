@@ -2552,6 +2552,7 @@ void FCoreAthenaBotController::InitializeSkills(int32_t Level)
     EffectiveLevel = CustomBots::ResolveSkillLevel(BotIndex, Level);
 #endif
     CustomBotsSkillLevel = EffectiveLevel;
+    CustomBotsSeed = CustomBots::BuildSeedForBot(BotIndex, CustomBots::GetConfig().BuildSeed);
     AIBotSkills = FCoreAthenaBotManager::SkillsForLevel(EffectiveLevel);
     AIBotSkills.Perception = PerceptionSkillsAt(AIBotSkills.SkillLevel);
     AIBotSkills.Aiming = AimingSkillsAt(AIBotSkills.SkillLevel);
@@ -5002,6 +5003,14 @@ bool FCoreAthenaBotController::HasUsableWeapon() const
     return Algo::AnyOf(WeaponList, [this](const FCoreAthenaBotWeapon& Weapon) { return HasAmmoFor(Weapon); });
 }
 
+bool FCoreAthenaBotController::HasSniperWeapon() const
+{
+    return Algo::AnyOf(WeaponList, [this](const FCoreAthenaBotWeapon& Weapon)
+    {
+        return Weapon.Type == ECoreAthenaBotWeaponType::Sniper && HasAmmoFor(Weapon);
+    });
+}
+
 bool FCoreAthenaBotController::HasLegendaryOrBetterWeapon() const
 {
     return Algo::AnyOf(WeaponList, [](const FCoreAthenaBotWeapon& Weapon) { return Weapon.Rarity >= 4; });
@@ -6693,6 +6702,18 @@ bool FCoreAthenaBotController::RangeAttack(float Now)
         const FVector Toward = Direction2D(Location, TrackedTargetLocation);
         AimError = FVector(-Toward.Y * Offset, Toward.X * Offset, 0.0f);
     }
+    // CustomBots: a bot in the air (jump fights) shoots with a wider side error, so some rounds miss.
+    if (CustomBots::IsEnabled())
+    {
+        const ACharacter* const Character = static_cast<const ACharacter*>(reinterpret_cast<const APawn*>(Pawn));
+        const UCharacterMovementComponent* const Movement = Character ? Character->CharacterMovement : nullptr;
+        if (Movement && Movement->MovementMode == MOVE_Falling)
+        {
+            const FVector Toward = Direction2D(Location, TrackedTargetLocation);
+            const float Miss = FMath::Clamp(Distance * 0.035f, 18.0f, 90.0f);
+            AimError += FVector(-Toward.Y * Miss, Toward.X * Miss, 0.0f);
+        }
+    }
     // CustomBots Lot B: on a box take, aim at the wall between the two at chest height (BoxEditPoint).
     const FVector AimPoint = bCustomBoxTake
         ? CustomBots::BoxEditPoint(TargetLocation, Location)
@@ -6713,6 +6734,8 @@ bool FCoreAthenaBotController::RangeAttack(float Now)
     const bool bOutOfReach = bArmed && Equipped && Dist2D(Location, TargetLocation) > Equipped->MaxAttackRange;
     const float IdealAttackRange = Equipped ? (bTargeting ? Equipped->TargetingIdealAttackRange : Equipped->IdealAttackRange) : 2500.0f;
     const bool bBuildFightPush = CustomBotsBuildFightPushActive(Now, Target);
+    // CustomBots sniper family: a posted sniper holds its spot and keeps shooting a visible target at range.
+    const bool bSniperPosted = CustomBots::IsEnabled() && bCustomSniperPosted && bHasVisualLineOfSightOnTarget && Distance >= 1200.0f;
     if (bRunningIn)
     {
         if (!bArmed && !bPickaxeEquipped)
@@ -6734,7 +6757,7 @@ bool FCoreAthenaBotController::RangeAttack(float Now)
         }
         MoveTowards(TargetLocation, Now, 80.0f);
     }
-    else if (Distance > IdealAttackRange || bBuildFightPush)
+    else if ((Distance > IdealAttackRange && !bSniperPosted) || bBuildFightPush)
     {
         // 12.30's evaluator (sub_FFFF80091FDCE120) only sets MoveToDestination while the target is past IdealAttackRange,
         // and BT_Phoebe_MoveToRange's "Range Move To" walks to the target with AcceptableRadius 50 until its decorator
@@ -6751,26 +6774,29 @@ bool FCoreAthenaBotController::RangeAttack(float Now)
     else
     {
         StopMoving();
-        if (Distance < 600.0f)
+        if (!bSniperPosted)
         {
-            Pawn->AddMovementInput(Direction2D(TargetLocation, Location), 0.6f, false);
-        }
-        // Strafing (the community list: bots strafe in fights): side to side across the line of fire, changing
-        // direction every second or so.
-        // The input eases from one side to the other (about a third of a second) instead of flipping in a frame.
-        if (Now >= NextStrafeChange)
-        {
-            NextStrafeChange = Now + RandomRange(0.9f, 2.2f);
-            StrafeSign = FMath::FRand() < 0.6f ? -StrafeSign : StrafeSign;
-        }
-        const float Step = FMath::Min(FMath::Max(Now - LastStrafeTime, 0.0f), 0.1f) * 3.0f;
-        LastStrafeTime = Now;
-        StrafeAmount = StrafeAmount < StrafeSign ? FMath::Min(StrafeAmount + Step, StrafeSign) : FMath::Max(StrafeAmount - Step, StrafeSign);
-        const FVector Toward = Direction2D(Location, TargetLocation);
-        SetMovementStyle(false, Now);
-        if (FMath::Abs(StrafeAmount) > 0.05f)
-        {
-            Pawn->AddMovementInput(FVector(-Toward.Y * StrafeAmount, Toward.X * StrafeAmount, 0.0f), 0.8f, false);
+            if (Distance < 600.0f)
+            {
+                Pawn->AddMovementInput(Direction2D(TargetLocation, Location), 0.6f, false);
+            }
+            // Strafing (the community list: bots strafe in fights): side to side across the line of fire, changing
+            // direction every second or so.
+            // The input eases from one side to the other (about a third of a second) instead of flipping in a frame.
+            if (Now >= NextStrafeChange)
+            {
+                NextStrafeChange = Now + RandomRange(0.9f, 2.2f);
+                StrafeSign = FMath::FRand() < 0.6f ? -StrafeSign : StrafeSign;
+            }
+            const float Step = FMath::Min(FMath::Max(Now - LastStrafeTime, 0.0f), 0.1f) * 3.0f;
+            LastStrafeTime = Now;
+            StrafeAmount = StrafeAmount < StrafeSign ? FMath::Min(StrafeAmount + Step, StrafeSign) : FMath::Max(StrafeAmount - Step, StrafeSign);
+            const FVector Toward = Direction2D(Location, TargetLocation);
+            SetMovementStyle(false, Now);
+            if (FMath::Abs(StrafeAmount) > 0.05f)
+            {
+                Pawn->AddMovementInput(FVector(-Toward.Y * StrafeAmount, Toward.X * StrafeAmount, 0.0f), 0.8f, false);
+            }
         }
     }
 
@@ -9652,14 +9678,28 @@ static int32_t PieceAxisOffset(ECoreOrientedConstructionBuildingType Type)
 
 static const wchar_t* PieceName(ECoreOrientedConstructionBuildingType Type)
 {
-    return IsWallPiece(Type) ? L"wall" : Type == ECoreOrientedConstructionBuildingType::RampForward ? L"ramp" : L"cone";
+    if (IsWallPiece(Type))
+    {
+        return L"wall";
+    }
+    switch (Type)
+    {
+    case ECoreOrientedConstructionBuildingType::RampForward:
+        return L"ramp";
+    case ECoreOrientedConstructionBuildingType::Floor:
+        return L"floor";
+    case ECoreOrientedConstructionBuildingType::FlatRoof:
+        return L"roof";
+    default:
+        return L"cone";
+    }
 }
 
-// The Battle Royale build tool's pieces (its BuildingItemData_Wall, _Stair_W and _RoofS place these): 0 wall, 1 ramp,
-// 2 cone; by material, 0 wood, 1 stone, 2 metal.
+// The Battle Royale build tool's pieces: 0 wall, 1 ramp, 2 cone, 3 floor, 4 flat roof; by material, 0 wood, 1 stone,
+// 2 metal.
 static UClass* PlayerBuildingClass(int32_t Piece, int32_t MaterialKind)
 {
-    static const wchar_t* const Paths[3][3] = {
+    static const wchar_t* const Paths[5][3] = {
         {
             L"/Game/Building/ActorBlueprints/Player/Wood/L1/PBWA_W1_Solid.PBWA_W1_Solid_C",
             L"/Game/Building/ActorBlueprints/Player/Stone/L1/PBWA_S1_Solid.PBWA_S1_Solid_C",
@@ -9675,10 +9715,20 @@ static UClass* PlayerBuildingClass(int32_t Piece, int32_t MaterialKind)
             L"/Game/Building/ActorBlueprints/Player/Stone/L1/PBWA_S1_RoofC.PBWA_S1_RoofC_C",
             L"/Game/Building/ActorBlueprints/Player/Metal/L1/PBWA_M1_RoofC.PBWA_M1_RoofC_C",
         },
+        {
+            L"/Game/Building/ActorBlueprints/Player/Wood/L1/PBWA_W1_Floor.PBWA_W1_Floor_C",
+            L"/Game/Building/ActorBlueprints/Player/Stone/L1/PBWA_S1_Floor.PBWA_S1_Floor_C",
+            L"/Game/Building/ActorBlueprints/Player/Metal/L1/PBWA_M1_Floor.PBWA_M1_Floor_C",
+        },
+        {
+            L"/Game/Building/ActorBlueprints/Player/Wood/L1/PBWA_W1_RoofS.PBWA_W1_RoofS_C",
+            L"/Game/Building/ActorBlueprints/Player/Stone/L1/PBWA_S1_RoofS.PBWA_S1_RoofS_C",
+            L"/Game/Building/ActorBlueprints/Player/Metal/L1/PBWA_M1_RoofS.PBWA_M1_RoofS_C",
+        },
     };
-    static UClass* Classes[3][3] = {};
-    static bool bLoaded[3][3] = {};
-    if (Piece < 0 || Piece > 2 || MaterialKind < 0 || MaterialKind > 2)
+    static UClass* Classes[5][3] = {};
+    static bool bLoaded[5][3] = {};
+    if (Piece < 0 || Piece > 4 || MaterialKind < 0 || MaterialKind > 2)
     {
         return nullptr;
     }
@@ -9885,7 +9935,24 @@ static int32_t BuildingPieceCostOf(int32_t MaterialKind)
 
 static UClass* PieceClassFor(ECoreOrientedConstructionBuildingType Type, int32_t MaterialKind)
 {
-    return PlayerBuildingClass(IsWallPiece(Type) ? 0 : Type == ECoreOrientedConstructionBuildingType::RampForward ? 1 : 2, MaterialKind);
+    if (IsWallPiece(Type))
+    {
+        return PlayerBuildingClass(0, MaterialKind);
+    }
+    switch (Type)
+    {
+    case ECoreOrientedConstructionBuildingType::RampForward:
+        return PlayerBuildingClass(1, MaterialKind);
+    case ECoreOrientedConstructionBuildingType::Floor:
+        return PlayerBuildingClass(3, MaterialKind);
+    case ECoreOrientedConstructionBuildingType::FlatRoof:
+    {
+        UClass* const RoofClass = PlayerBuildingClass(4, MaterialKind);
+        return RoofClass ? RoofClass : PlayerBuildingClass(2, MaterialKind);
+    }
+    default:
+        return PlayerBuildingClass(2, MaterialKind);
+    }
 }
 
 bool FCoreAthenaBotController::IsTeamRamp(ABuildingSMActor* Building) const
@@ -10058,18 +10125,24 @@ bool FCoreAthenaBotController::BreakUpThroughCeiling(float Now, const FVector& L
 }
 
 #if WITH_SERVER_CODE
-// CustomBots build pacing: build fights start at combat.buildFightStartPhase (SafeZonePhase); before it, a
-// defensive build only passes with earlyGameBuildChance (0 = none, 0.05 = almost none).
+// CustomBots build pacing by living players (players + bots): none above LightAlive, light at or under LightAlive,
+// full at or under FullAlive. No timer is used.
+static CustomBots::EBuildPhase CustomBotsBuildPhase(const FCoreAthenaBotManager* InManager)
+{
+    const CustomBots::FConfig& Config = CustomBots::GetConfig();
+    const int32_t Alive = InManager ? InManager->PlayersLeft() : 0;
+    return CustomBots::BuildPhaseForAlive(Alive, Config.BuildPhaseLightAlive, Config.BuildPhaseFullAlive);
+}
+
 static bool CustomBotsBuildAllowed(const FCoreAthenaBotManager* InManager, bool bBuildFight)
 {
     const CustomBots::FConfig& Config = CustomBots::GetConfig();
-    AFortGameModeAthena* GameMode = InManager ? InManager->GetGameMode() : nullptr;
-    const int32_t StormPhase = GameMode ? static_cast<int32_t>(GameMode->SafeZonePhase) : 0;
+    const int32_t Alive = InManager ? InManager->PlayersLeft() : 0;
     if (bBuildFight)
     {
-        return CustomBots::ShouldStartBuildFight(StormPhase, Config.BuildFightStartPhase);
+        return CustomBots::ShouldStartBuildFight(Alive, Config.BuildPhaseLightAlive, Config.BuildPhaseFullAlive);
     }
-    return CustomBots::ShouldAllowBuild(StormPhase, Config.BuildFightStartPhase, Config.EarlyGameBuildChance, FMath::FRand());
+    return CustomBots::ShouldAllowBuild(Alive, Config.BuildPhaseLightAlive, Config.BuildPhaseFullAlive);
 }
 #endif
 
@@ -10245,13 +10318,12 @@ bool FCoreAthenaBotController::CustomBotsTurboBuild(float Now, AFortPawn* Threat
         return true;
     }
     const bool bEdit = Config.bBoxEditEnabled && CustomWallEditAvailable(Manager);
-    AFortGameModeAthena* const GameMode = Manager ? Manager->GetGameMode() : nullptr;
-    const int32_t StormPhase = GameMode ? static_cast<int32_t>(GameMode->SafeZonePhase) : 0;
+    const int32_t Alive = Manager ? Manager->PlayersLeft() : 0;
     const bool bAllowed = bCustomDefensiveWallWanted
         ? CustomBots::ShouldReplaceDefensiveWall(true, false, Now, NextCustomDefensiveRebuildAt, GetMaterialCount(), Config.bTurboBuildDefensive, bEdit,
-            StormPhase, Config.BuildFightStartPhase, Config.EarlyGameBuildChance, FMath::FRand())
-        : CustomBots::ShouldBuildDefensiveWall(GetMaterialCount(), Config.bTurboBuildDefensive, bEdit, StormPhase, Config.BuildFightStartPhase,
-            Config.EarlyGameBuildChance, FMath::FRand());
+            Alive, Config.BuildPhaseLightAlive, Config.BuildPhaseFullAlive)
+        : CustomBots::ShouldBuildDefensiveWall(GetMaterialCount(), Config.bTurboBuildDefensive, bEdit, Alive, Config.BuildPhaseLightAlive,
+            Config.BuildPhaseFullAlive);
     if (!bAllowed)
     {
         return false;
@@ -10261,7 +10333,8 @@ bool FCoreAthenaBotController::CustomBotsTurboBuild(float Now, AFortPawn* Threat
     {
         return false;
     }
-    const float Cooldown = FMath::Max(Config.TurboBuildCooldown, 0.1f);
+    const float BaseCooldown = FMath::Max(Config.TurboBuildCooldown, 0.1f);
+    const float Cooldown = bCustomDefensiveWallWanted ? FMath::Min(BaseCooldown, 0.15f) : BaseCooldown;
     NextCustomTurboBuildAt = Now + Cooldown;
     const FVector Location = LocationOf(Pawn);
     const FVector Shooter = LocationOf(Threat);
@@ -10284,7 +10357,8 @@ bool FCoreAthenaBotController::CustomBotsTurboBuild(float Now, AFortPawn* Threat
     {
         Descriptors.Add({ { 0, 0, 0 }, ECoreOrientedConstructionBuildingType::RampForward });
     }
-    if (!StartBuildingQueue(Now, Shooter, Descriptors, 0.0f, Cooldown, 0.0f, Cooldown, 0.0f, bRamp ? L"a defensive wall and ramp" : L"a defensive wall"))
+    if (!StartBuildingQueue(Now, Shooter, Descriptors, 0.0f, Cooldown, 0.0f, Cooldown, 0.0f, bRamp ? L"a defensive wall and ramp" : L"a defensive wall", false,
+            L"first-hit-wall", 0, CustomBotsSeed, static_cast<uint8_t>(CustomBotsBuildPhase(Manager))))
     {
         return false;
     }
@@ -10377,16 +10451,21 @@ void FCoreAthenaBotController::CustomBotsMeleeJump(float Now)
         return;
     }
     const float Distance = (LocationOf(Target) - LocationOf(Pawn)).Size();
-    if (!CustomBots::ShouldMeleeJump(Distance, bHasVisualLineOfSightOnTarget, Now, NextCustomMeleeJumpAt, Config.bMeleeJump))
+    const bool bMelee = Distance <= 350.0f;
+    const bool bShouldJump = bMelee
+        ? CustomBots::ShouldMeleeJump(Distance, bHasVisualLineOfSightOnTarget, Now, NextCustomMeleeJumpAt, Config.bMeleeJump)
+        : CustomBots::ShouldCombatJump(Distance, bHasVisualLineOfSightOnTarget, Now, NextCustomMeleeJumpAt, Config.bMeleeJump);
+    if (!bShouldJump)
     {
         return;
     }
     Character->Jump();
-    NextCustomMeleeJumpAt = Now + 1.1f;
+    NextCustomMeleeJumpAt = Now + (bMelee ? 1.1f : 0.8f);
     static int32_t LoggedMeleeJump = 0;
-    if (LoggedMeleeJump++ < 20)
+    if (LoggedMeleeJump++ < 30)
     {
-        UE_LOG(LogAthenaBots, Log, TEXT("Battle Royale bots: %s jumps at %s in melee range (%.0f uu)"), *BotName, *NameOf(reinterpret_cast<UObject*>(Target)), Distance);
+        UE_LOG(LogAthenaBots, Log, TEXT("Battle Royale bots: %s jumps in combat at %s (%.0f uu, %s)"), *BotName, *NameOf(reinterpret_cast<UObject*>(Target)), Distance,
+            bMelee ? L"melee" : L"ranged");
     }
 #else
     (void)Now;
@@ -10399,11 +10478,12 @@ void FCoreAthenaBotController::CustomBotsResetBuildFight()
     CustomBuildFightPatternId = -1;
     CustomBuildFightNumSteps = 0;
     CustomBuildFightStepIndex = 0;
-    CustomBuildFightArchetype = 0;
-    CustomBuildFightStyle = 0;
+    CustomBuildFightFamily = 0;
+    CustomBuildFightPhase = 0;
     bCustomBuildFightStepQueued = false;
     bCustomBuildFightMoveStarted = false;
     bCustomBuildFightPush = false;
+    bCustomSniperPosted = false;
     CustomBuildFightMoveUntil = 0.0f;
     CustomBuildFightPushUntil = 0.0f;
     NextCustomBuildFightDecisionAt = 0.0f;
@@ -10430,7 +10510,8 @@ bool FCoreAthenaBotController::CustomBotsBuildFightTick(float Now, bool bHeading
         CustomBotsResetBuildFight();
         return false;
     }
-    if (!CustomBotsBuildAllowed(Manager, true))
+    const CustomBots::EBuildPhase Phase = CustomBotsBuildPhase(Manager);
+    if (Phase == CustomBots::EBuildPhase::None)
     {
         CustomBotsResetBuildFight();
         return false;
@@ -10465,18 +10546,18 @@ bool FCoreAthenaBotController::CustomBotsBuildFightTick(float Now, bool bHeading
     // The beat's pieces are up: move for its window. RangeAttack keeps shooting and follows the push flag.
     if (CustomBuildFightPatternId >= 0 && bCustomBuildFightStepQueued && !bCustomBuildFightMoveStarted)
     {
-        const CustomBots::FBuildFightPattern Pattern = CustomBots::BuildFightPattern(CustomBuildFightPatternId);
+        const CustomBots::FBuildPattern Pattern = CustomBots::BuildPatternForSeed(CustomBuildFightSeed, CustomBuildFightPatternId);
         const int32_t StepIndex = FMath::Clamp(static_cast<int32_t>(CustomBuildFightStepIndex), 0, FMath::Max(Pattern.NumSteps - 1, 0));
-        const CustomBots::FBuildFightStep& Step = Pattern.Steps[StepIndex];
+        const CustomBots::FBuildStep& Step = Pattern.Steps[StepIndex];
         bCustomBuildFightMoveStarted = true;
         const float MoveSeconds = FMath::Clamp(Step.MoveSeconds, 0.05f, 0.90f);
         CustomBuildFightMoveUntil = Now + MoveSeconds;
-        if (Step.Move == CustomBots::EBuildFightMove::Push || Step.Move == CustomBots::EBuildFightMove::PushJump)
+        if (Step.Move == CustomBots::EBuildMove::Push || Step.Move == CustomBots::EBuildMove::PushJump)
         {
             bCustomBuildFightPush = true;
             CustomBuildFightPushUntil = CustomBuildFightMoveUntil;
         }
-        if (Step.Move == CustomBots::EBuildFightMove::PushJump && Now >= NextCustomBuildFightJumpAt)
+        if (Step.Move == CustomBots::EBuildMove::PushJump && Now >= NextCustomBuildFightJumpAt)
         {
             if (ACharacter* const Character = static_cast<ACharacter*>(reinterpret_cast<APawn*>(Pawn)))
             {
@@ -10541,46 +10622,56 @@ bool FCoreAthenaBotController::CustomBotsBuildFightTick(float Now, bool bHeading
         Situation.bBeingShot = Now - LastHurtTime <= 2.0f;
         Situation.bEnemyBoxedIn = !Situation.bEnemyVisible && IsTargetBoxedIn(Target);
         Situation.bHasWeapon = HasUsableWeapon();
+        Situation.bHasSniper = HasSniperWeapon();
         Situation.Materials = GetMaterialCount();
-        const CustomBots::FBuildFightDecision Decision = CustomBots::ChooseBuildFight(Situation, BotIndex, CustomBotsSkillLevel, CustomBuildFightPatternCounter,
-            Config.BuildFightAggression, Config.BuildFightTriggerDistance, Config.BuildFightMinMaterials, Config.BuildFightTurtleHealth);
+        const float Roll = FMath::FRand();
+        const CustomBots::FBuildFightDecision Decision = CustomBots::ChooseBuildFight(Situation, CustomBotsSeed, CustomBuildFightPatternCounter, Phase,
+            Config.BuildFightAggression, Config.BuildFightTriggerDistance, Config.BuildFightMinMaterials, Config.BuildFightTurtleHealth,
+            Config.BuildFightBoxChance, Roll);
         if (!Decision.bEngage)
         {
             NextCustomBuildFightDecisionAt = Now + FMath::Clamp(Decision.NextDecisionDelay, 0.10f, 1.0f);
             return false;
         }
+        if (Decision.Family == CustomBots::EBuildFamily::LowHealthBox)
+        {
+            if (Now < NextCustomBuildFightBoxAt)
+            {
+                NextCustomBuildFightDecisionAt = Now + 0.35f;
+                return false;
+            }
+            NextCustomBuildFightBoxAt = Now + 15.0f;
+        }
         ++CustomBuildFightPatternCounter;
-        CustomBuildFightPatternId = Decision.PatternId;
-        CustomBuildFightArchetype = static_cast<uint8_t>(Decision.Archetype);
-        CustomBuildFightStyle = static_cast<uint8_t>(Decision.Style);
+        CustomBuildFightPatternId = Decision.PatternIndex;
+        CustomBuildFightSeed = Decision.Seed;
+        CustomBuildFightFamily = static_cast<uint8_t>(Decision.Family);
+        CustomBuildFightPhase = static_cast<uint8_t>(Decision.Phase);
+        bCustomSniperPosted = Decision.Family == CustomBots::EBuildFamily::SniperPosted;
         CustomBuildFightPatternCooldown = FMath::Clamp(Decision.PatternCooldown, 0.10f, 0.60f);
-        const CustomBots::FBuildFightPattern Pattern = CustomBots::BuildFightPattern(CustomBuildFightPatternId);
-        CustomBuildFightNumSteps = static_cast<uint8_t>(FMath::Clamp(Pattern.NumSteps, 1, CustomBots::FBuildFightPattern::MaxSteps));
+        const CustomBots::FBuildPattern Pattern = CustomBots::BuildPatternForSeed(CustomBuildFightSeed, CustomBuildFightPatternId);
+        CustomBuildFightNumSteps = static_cast<uint8_t>(FMath::Clamp(Pattern.NumSteps, 1, CustomBots::BuildPatternMaxSteps));
         CustomBuildFightStepIndex = 0;
         bCustomBuildFightStepQueued = false;
         bCustomBuildFightMoveStarted = false;
         bCustomBuildFightPush = false;
         CustomBuildFightMoveUntil = 0.0f;
         CustomBuildFightPushUntil = 0.0f;
-        static int32_t LoggedBuildFightPatterns = 0;
-        if (LoggedBuildFightPatterns++ < 36)
-        {
-            UE_LOG(LogAthenaBots, Log, TEXT("Battle Royale bots: %s starts build-fight pattern %d/1000 (%s, %s style, %d steps, %.0f m away, enemy height %+.0f)"),
-                *BotName, CustomBuildFightPatternId, CustomBots::BuildFightArchetypeName(Decision.Archetype), CustomBots::BuildFightStyleName(Decision.Style),
-                Pattern.NumSteps, Situation.EnemyDistance / 100.0f, Situation.EnemyHeight);
-        }
+        UE_LOG(LogAthenaBots, Log, TEXT("Battle Royale bots: %s starts build pattern %d family %s seed %u phase %s (%d steps, target height %d, orientation %u, timing %.3f s, %.0f m away, enemy height %+.0f)"),
+            *BotName, CustomBuildFightPatternId, CustomBots::BuildFamilyName(Decision.Family), CustomBuildFightSeed, CustomBots::BuildPhaseName(Decision.Phase),
+            Pattern.NumSteps, Pattern.TargetHeight, static_cast<uint32_t>(Pattern.Orientation), Pattern.Timing, Situation.EnemyDistance / 100.0f, Situation.EnemyHeight);
     }
-    const CustomBots::FBuildFightPattern Pattern = CustomBots::BuildFightPattern(CustomBuildFightPatternId);
+    const CustomBots::FBuildPattern Pattern = CustomBots::BuildPatternForSeed(CustomBuildFightSeed, CustomBuildFightPatternId);
     const int32_t StepIndex = FMath::Clamp(static_cast<int32_t>(CustomBuildFightStepIndex), 0, FMath::Max(Pattern.NumSteps - 1, 0));
-    const CustomBots::FBuildFightStep& Step = Pattern.Steps[StepIndex];
+    const CustomBots::FBuildStep& Step = Pattern.Steps[StepIndex];
     const bool bEditWalls = Config.bBoxEditEnabled && CustomWallEditAvailable(Manager);
     TArray<FCoreAthenaBotBuildDescriptor> Descriptors;
     for (int32_t Index = 0; Index < Step.NumPieces; ++Index)
     {
-        const CustomBots::FBuildFightPiece& Piece = Step.Pieces[Index];
+        const CustomBots::FBuildPieceSpec& Piece = Step.Pieces[Index];
         // Without the box edit (or on a build that lacks its native calls) the front wall is left out: it would blind
         // and trap the bot in a closed box.
-        if (Piece.Piece == CustomBots::EBuildFightPiece::WallForward && !bEditWalls)
+        if (Piece.Kind == CustomBots::EBuildPieceKind::Wall && Piece.Orientation == 0 && !bEditWalls)
         {
             continue;
         }
@@ -10588,24 +10679,35 @@ bool FCoreAthenaBotController::CustomBotsBuildFightTick(float Now, bool bHeading
         Descriptor.Location[0] = Piece.Forward;
         Descriptor.Location[1] = Piece.Right;
         Descriptor.Location[2] = Piece.Level;
-        switch (Piece.Piece)
+        switch (Piece.Kind)
         {
-        case CustomBots::EBuildFightPiece::WallForward:
-            Descriptor.BuildingType = ECoreOrientedConstructionBuildingType::WallForward;
+        case CustomBots::EBuildPieceKind::Wall:
+            switch (Piece.Orientation % 4u)
+            {
+            case 1:
+                Descriptor.BuildingType = ECoreOrientedConstructionBuildingType::WallRight;
+                break;
+            case 2:
+                Descriptor.BuildingType = ECoreOrientedConstructionBuildingType::WallBack;
+                break;
+            case 3:
+                Descriptor.BuildingType = ECoreOrientedConstructionBuildingType::WallLeft;
+                break;
+            default:
+                Descriptor.BuildingType = ECoreOrientedConstructionBuildingType::WallForward;
+                break;
+            }
             break;
-        case CustomBots::EBuildFightPiece::WallRight:
-            Descriptor.BuildingType = ECoreOrientedConstructionBuildingType::WallRight;
-            break;
-        case CustomBots::EBuildFightPiece::WallBack:
-            Descriptor.BuildingType = ECoreOrientedConstructionBuildingType::WallBack;
-            break;
-        case CustomBots::EBuildFightPiece::WallLeft:
-            Descriptor.BuildingType = ECoreOrientedConstructionBuildingType::WallLeft;
-            break;
-        case CustomBots::EBuildFightPiece::RampForward:
+        case CustomBots::EBuildPieceKind::Ramp:
             Descriptor.BuildingType = ECoreOrientedConstructionBuildingType::RampForward;
             break;
-        case CustomBots::EBuildFightPiece::Cone:
+        case CustomBots::EBuildPieceKind::Floor:
+            Descriptor.BuildingType = ECoreOrientedConstructionBuildingType::Floor;
+            break;
+        case CustomBots::EBuildPieceKind::Roof:
+            Descriptor.BuildingType = ECoreOrientedConstructionBuildingType::FlatRoof;
+            break;
+        case CustomBots::EBuildPieceKind::Cone:
             Descriptor.BuildingType = ECoreOrientedConstructionBuildingType::Roof;
             break;
         default:
@@ -10614,7 +10716,9 @@ bool FCoreAthenaBotController::CustomBotsBuildFightTick(float Now, bool bHeading
         Descriptors.Add(Descriptor);
     }
     const float PieceDelay = FMath::Clamp(Step.PieceDelay, 0.04f, 0.25f);
-    if (Descriptors.Num() > 0 && StartBuildingQueue(Now, LocationOf(Target), Descriptors, 0.0f, PieceDelay, 0.0f, PieceDelay, 0.0f, L"a build-fight pattern"))
+    const wchar_t* const FamilyName = CustomBots::BuildFamilyName(static_cast<CustomBots::EBuildFamily>(CustomBuildFightFamily));
+    if (Descriptors.Num() > 0 && StartBuildingQueue(Now, LocationOf(Target), Descriptors, 0.0f, PieceDelay, 0.0f, PieceDelay, 0.0f, L"a build-fight pattern", false,
+            FamilyName, CustomBuildFightPatternId, CustomBuildFightSeed, CustomBuildFightPhase))
     {
         bCustomBuildFightStepQueued = true;
         bCustomBuildFightMoveStarted = false;
@@ -10763,9 +10867,11 @@ bool FCoreAthenaBotController::CustomBotsCriticalRetreat(float Now)
         return false;
     }
     const FVector ThreatLocation = LocationOf(Threat);
-    // Box up first when materials allow it: four walls and a roof through the base queue, no random roll. Early game
-    // (before buildFightStartPhase) it is almost never allowed (earlyGameBuildChance); the bot runs away instead.
-    if (Now >= NextCustomRetreatBoxAt && CustomBots::IsEnabled() && !CustomBotsBuildAllowed(Manager, false))
+    // Box up only at very low health and in the full living-player phase (rare): four walls and a cone through the
+    // base queue. Otherwise the bot runs away instead.
+    const CustomBots::EBuildPhase Phase = CustomBotsBuildPhase(Manager);
+    if (Now >= NextCustomRetreatBoxAt && CustomBots::IsEnabled()
+        && (Phase != CustomBots::EBuildPhase::Full || Health > FMath::Clamp(Config.BuildFightTurtleHealth, 1.0f, 100.0f)))
     {
         NextCustomRetreatBoxAt = Now + 1.5f;
     }
@@ -10786,7 +10892,8 @@ bool FCoreAthenaBotController::CustomBotsCriticalRetreat(float Now)
             };
             const FCoreAthenaBotBuildingSkills& Skills = AIBotSkills.Building;
             if (StartBuildingQueue(Now, ThreatLocation, Descriptors, Skills.InitialBuildDelay, Skills.SamePieceBuildDelay, Skills.SamePieceBuildDelayRandomDeviation,
-                    Skills.DifferentPieceBuildDelay, Skills.DifferentPieceBuildDelayRandomDeviation, L"a critical-health box"))
+                    Skills.DifferentPieceBuildDelay, Skills.DifferentPieceBuildDelayRandomDeviation, L"a critical-health box", false, L"low-health-box", 0,
+                    CustomBotsSeed, static_cast<uint8_t>(Phase)))
             {
                 const int32_t Walls = static_cast<int32_t>(Algo::CountIf(BuildQueue.Descriptors, [](const FCoreAthenaBotBuildDescriptor& Descriptor) { return IsWallPiece(Descriptor.BuildingType); }));
                 if (Walls >= 3)
@@ -10870,7 +10977,8 @@ bool FCoreAthenaBotController::CustomBotsEndgameTarp(float Now)
         { { 0, 0, 0 }, ECoreOrientedConstructionBuildingType::WallRight },
         { { 0, 0, 1 }, ECoreOrientedConstructionBuildingType::Roof },
     };
-    if (!StartBuildingQueue(Now, Towards, Descriptors, 0.1f, Cooldown, 0.05f, Cooldown, 0.05f, L"an endgame tarp"))
+    if (!StartBuildingQueue(Now, Towards, Descriptors, 0.1f, Cooldown, 0.05f, Cooldown, 0.05f, L"an endgame tarp", false, L"endgame-tarp", 0, CustomBotsSeed,
+            static_cast<uint8_t>(CustomBotsBuildPhase(Manager))))
     {
         return false;
     }
@@ -11779,7 +11887,8 @@ void FCoreAthenaBotController::CustomBotsResetVehicle()
 }
 
 bool FCoreAthenaBotController::StartBuildingQueue(float Now, const FVector& Towards, const TArray<FCoreAthenaBotBuildDescriptor>& Descriptors, float InitialDelay, float SameDelay,
-    float SameDeviation, float DifferentDelay, float DifferentDeviation, const wchar_t* Reason, bool bToUnstick)
+    float SameDeviation, float DifferentDelay, float DifferentDeviation, const wchar_t* Reason, bool bToUnstick, const wchar_t* Family, int32_t PatternId,
+    uint32_t Seed, uint8_t Phase)
 {
 #if WITH_SERVER_CODE
     AFortPlayerPawnAthena* Pawn = GetPawn();
@@ -11822,6 +11931,10 @@ bool FCoreAthenaBotController::StartBuildingQueue(float Now, const FVector& Towa
     Queue.DifferentPieceBuildDelay = DifferentDelay;
     Queue.DifferentPieceBuildDelayRandomDeviation = DifferentDeviation;
     Queue.Reason = Reason;
+    Queue.Family = Family ? Family : Reason;
+    Queue.PatternId = PatternId;
+    Queue.Seed = (PatternId >= 0 || Seed != 0) ? Seed : CustomBotsSeed;
+    Queue.Phase = Phase != 0 ? Phase : static_cast<uint8_t>(CustomBotsBuildPhase(Manager));
     Queue.bToUnstick = bToUnstick;
     // The pieces whose place is clear now, as many as it can pay for (the placement reads the queue's frame).
     BuildQueue = MoveTemp(Queue);
@@ -11848,6 +11961,11 @@ bool FCoreAthenaBotController::StartBuildingQueue(float Now, const FVector& Towa
     DelayBeforeNextBuildPiece = InitialDelay;
     ++BuildsStarted;
     StopMoving();
+    if (CustomBots::IsEnabled())
+    {
+        UE_LOG(LogAthenaBots, Log, TEXT("Battle Royale bots: %s build pattern %d family %s seed %u phase %s (%s, %d pieces)"), *BotName, BuildQueue.PatternId,
+            BuildQueue.Family, BuildQueue.Seed, CustomBots::BuildPhaseName(static_cast<CustomBots::EBuildPhase>(BuildQueue.Phase)), Reason, BuildQueue.Descriptors.Num());
+    }
     return true;
 #else
     return false;
@@ -11966,7 +12084,8 @@ bool FCoreAthenaBotController::GetPiecePlacement(const FCoreAthenaBotBuildDescri
     // The pieces' meshes (3.x's PBW_W1_*): a wall spans 512 along its X, its origin the bottom middle; a ramp (StairW) and
     // a cone (RoofC) span 512 along X and along +Y from their origin, the middle of one edge. The ramp is high at its
     // origin's edge (392) and meets the ground at the far one.
-    if (Descriptor.BuildingType == ECoreOrientedConstructionBuildingType::Roof)
+    if (Descriptor.BuildingType == ECoreOrientedConstructionBuildingType::Roof || Descriptor.BuildingType == ECoreOrientedConstructionBuildingType::Floor
+        || Descriptor.BuildingType == ECoreOrientedConstructionBuildingType::FlatRoof)
     {
         OutLocation = FVector((static_cast<float>(CellX) + 0.5f) * BuildingCellSize, static_cast<float>(CellY) * BuildingCellSize, Z);
         OutYaw = 0.0f;
@@ -12019,7 +12138,8 @@ bool FCoreAthenaBotController::IsPiecePlaceClear(const FCoreAthenaBotBuildDescri
     // or a cone's cell centre (half a cell along their +Y from the origin's edge). The grid's level can be partly in
     // the ground (as a player's piece is on a slope), so it is looked for from the level's top down.
     const FVector Probe = IsWallPiece(Descriptor.BuildingType) ? Origin : Origin + RotateYaw(FVector(0.0f, 1.0f, 0.0f), Yaw) * (BuildingCellSize * 0.5f);
-    if (Descriptor.BuildingType != ECoreOrientedConstructionBuildingType::Roof)
+    if (Descriptor.BuildingType != ECoreOrientedConstructionBuildingType::Roof && Descriptor.BuildingType != ECoreOrientedConstructionBuildingType::Floor
+        && Descriptor.BuildingType != ECoreOrientedConstructionBuildingType::FlatRoof)
     {
         FVector Ground;
         UObject* GroundActor = nullptr;

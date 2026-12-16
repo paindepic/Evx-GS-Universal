@@ -66,7 +66,7 @@ namespace CustomBots
         float ShotgunRange = 1500.0f;
         // Close-range combo: crouch/uncrouch jiggle while the pump and SMG are both in hand under shotgunRange.
         bool bComboCrouch = true;
-        // Jump at close range (melee range) while fighting a target in sight.
+        // Jump in combat (melee and ranged) while fighting a target in sight.
         bool bMeleeJump = true;
         bool bBoxTakeEnabled = true;
         bool bResetEdits = true;
@@ -80,19 +80,24 @@ namespace CustomBots
         bool bBoxEditEnemyWalls = true;
         // Edits a triangle when the build has a triangle class, else falls back to the window edit.
         bool bBoxEditTriangle = true;
-        // Build fight: bots analyse the fight and play a rotating 1000-pattern library (10 archetypes x 100 variants):
-        // ramp rush, double ramp, high-ground retake, side pressure, turtle boxes and jump pressure.
+        // Build fight: each bot gets a seed at creation and knows a small book of 12 patterns generated from a
+        // computed grammar (more than a billion combinations). Families: ramp+wall high ground, rare low-health box,
+        // first-hit wall, ramp height while firing, far ramp+wall, jump fight (most frequent), posted sniper.
         bool bBuildFightEnabled = true;
         // 1 to 10: reach and determination (higher widens the engage distance and shortens the pause between patterns).
         int32_t BuildFightAggression = 8;
         float BuildFightTriggerDistance = 4500.0f;
         int32_t BuildFightMinMaterials = 30;
-        float BuildFightTurtleHealth = 35.0f;
-        // Build pacing: the storm phase (AFortGameModeAthena::SafeZonePhase) from which build fights start.
-        // 0 = from the start, 4 = late game (5th circle and later).
-        int32_t BuildFightStartPhase = 4;
-        // Chance (0 to 1) that an early defensive build is still allowed before BuildFightStartPhase; 0 = never.
-        float EarlyGameBuildChance = 0.0f;
+        // Very low health threshold for the rare box family (not a general turtle threshold).
+        float BuildFightTurtleHealth = 25.0f;
+        // Chance (0 to 1) that the low-health box family is picked when health is at or under the threshold.
+        float BuildFightBoxChance = 0.12f;
+        // Match seed mixed into each bot's seed (0 = fixed default; the bot slot stays in the low byte).
+        uint32_t BuildSeed = 0;
+        // Build phases by living players (players + bots): none above LightAlive, light at or under LightAlive,
+        // full at or under FullAlive. No timer is used.
+        int32_t BuildPhaseLightAlive = 50;
+        int32_t BuildPhaseFullAlive = 20;
         // Boss and henchman hunting (12.00 MANG guards): bots without a legendary or mythic gun go after them.
         bool bBossHuntingEnabled = true;
         float BossHuntRange = 35000.0f;

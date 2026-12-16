@@ -3160,9 +3160,9 @@ void UFortCheatManager::ReloadBotsConfig(const FString& Arguments)
         return;
     }
     const CustomBots::FConfig& Config = CustomBots::GetConfig();
-    Reply(FString::Printf(TEXT("bots_config.json reloaded: %s, shotReactionRadius %.0f, meleeJump %s, earlyGameBuildChance %.2f"),
+    Reply(FString::Printf(TEXT("bots_config.json reloaded: %s, shotReactionRadius %.0f, meleeJump %s, buildSeed %u, buildPhaseLightAlive %d, buildPhaseFullAlive %d"),
         Config.bEnabled ? TEXT("enabled") : TEXT("disabled"), static_cast<double>(Config.ShotReactionRadius), Config.bMeleeJump ? TEXT("on") : TEXT("off"),
-        static_cast<double>(Config.EarlyGameBuildChance)));
+        Config.BuildSeed, Config.BuildPhaseLightAlive, Config.BuildPhaseFullAlive));
 #else
     (void)Arguments;
 #endif

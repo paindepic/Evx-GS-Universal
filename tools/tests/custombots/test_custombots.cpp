@@ -1,5 +1,6 @@
 #include "pch.h"
 
+#include <chrono>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -66,35 +67,16 @@ namespace
         return std::fabs(Left - Right) <= Epsilon;
     }
 
-    bool ContainsPiece(const CustomBots::FBuildFightStep& Step, CustomBots::EBuildFightPiece Piece)
+    bool ContainsPieceKind(const CustomBots::FBuildStep& Step, CustomBots::EBuildPieceKind Kind)
     {
         for (int32_t Index = 0; Index < Step.NumPieces; ++Index)
         {
-            if (Step.Pieces[Index].Piece == Piece)
+            if (Step.Pieces[Index].Kind == Kind)
             {
                 return true;
             }
         }
         return false;
-    }
-
-    std::string Fingerprint(const CustomBots::FBuildFightPattern& Pattern)
-    {
-        std::string Text = std::to_string(static_cast<int>(Pattern.Archetype)) + ":" + std::to_string(Pattern.NumSteps) + "|";
-        for (int32_t StepIndex = 0; StepIndex < Pattern.NumSteps; ++StepIndex)
-        {
-            const CustomBots::FBuildFightStep& Step = Pattern.Steps[StepIndex];
-            Text += std::to_string(static_cast<int>(Step.Move)) + "," + std::to_string(static_cast<int>(Step.MoveSeconds * 1000.0f)) + ","
-                + std::to_string(static_cast<int>(Step.PieceDelay * 1000.0f)) + ":";
-            for (int32_t Index = 0; Index < Step.NumPieces; ++Index)
-            {
-                const CustomBots::FBuildFightPiece& Piece = Step.Pieces[Index];
-                Text += std::to_string(static_cast<int>(Piece.Piece)) + std::to_string(static_cast<int>(Piece.Forward)) + std::to_string(static_cast<int>(Piece.Right))
-                    + std::to_string(static_cast<int>(Piece.Level)) + ";";
-            }
-            Text += "/";
-        }
-        return Text;
     }
 
     void TestTypesAndBrain()
@@ -330,15 +312,15 @@ namespace
         Memory.RampFloors = 2;
         Check(CanAddRampFloor(Memory, 10), "ramp clamp max 3 allows 2", __LINE__);
 
-        Check(!ShouldAllowBuild(0, 4, 0.05f, 0.10f), "early build roll above chance", __LINE__);
-        Check(ShouldAllowBuild(0, 4, 0.05f, 0.01f), "early build roll below chance", __LINE__);
-        Check(ShouldAllowBuild(4, 4, 0.0f, 0.99f), "late build open", __LINE__);
-        Check(!ShouldAllowBuild(0, 4, 0.0f, 0.0f), "early build zero chance", __LINE__);
-        Check(!ShouldAllowBuild(0, 4, 0.0f, 0.0f) && ShouldAllowBuild(0, 4, 1.0f, 0.5f), "early build chance clamped", __LINE__);
-        Check(ShouldAllowBuild(0, 0, 0.0f, 0.99f), "start phase 0 opens builds", __LINE__);
-        Check(!ShouldStartBuildFight(3, 4), "build fight before phase", __LINE__);
-        Check(ShouldStartBuildFight(4, 4), "build fight at phase", __LINE__);
-        Check(ShouldStartBuildFight(0, 0), "build fight phase 0", __LINE__);
+        Check(!ShouldAllowBuild(99, 50, 20), "no build above light alive", __LINE__);
+        Check(ShouldAllowBuild(50, 50, 20), "light build at light alive", __LINE__);
+        Check(ShouldAllowBuild(21, 50, 20), "light build above full alive", __LINE__);
+        Check(ShouldAllowBuild(20, 50, 20), "full build at full alive", __LINE__);
+        Check(!ShouldAllowBuild(0, 50, 20), "no build with zero alive", __LINE__);
+        Check(!ShouldStartBuildFight(51, 50, 20), "build fight before light alive", __LINE__);
+        Check(ShouldStartBuildFight(50, 50, 20), "build fight at light alive", __LINE__);
+        Check(ShouldStartBuildFight(20, 50, 20), "build fight at full alive", __LINE__);
+        Check(!ShouldStartBuildFight(0, 50, 20), "build fight with zero alive", __LINE__);
 
         FCombatMemory Swap;
         Check(!ShouldSwapToSmg(Swap, 1000.0f, 1500.0f, true, false, 10.0f), "swap no SMG", __LINE__);
@@ -438,151 +420,330 @@ namespace
     void TestBuildFight()
     {
         using namespace CustomBots;
-        std::set<std::string> AllPieces;
-        std::set<std::string> AllFull;
-        std::set<std::string> PerArchetype[static_cast<int32_t>(EBuildFightArchetype::Count)];
-        int32_t BadPatterns = 0;
-        for (int32_t Id = 0; Id < BuildFightPatternCount; ++Id)
+        Check(BuildGrammarCombinationCount() > 1000000000ull, "grammar combinations > 1 billion", __LINE__);
+        Check(BuildGrammarCombinationCount() == 1382400000ull, "grammar combinations exact", __LINE__);
+        Check(BuildPatternBookSize == 12, "pattern book size 12", __LINE__);
+        Check(BuildPatternMaxSteps == 4 && BuildPatternMaxPieces == 8, "pattern limits", __LINE__);
+
+        // Phases by living players (players + bots), never a timer.
+        Check(BuildPhaseForAlive(99, 50, 20) == EBuildPhase::None, "phase none above light", __LINE__);
+        Check(BuildPhaseForAlive(51, 50, 20) == EBuildPhase::None, "phase none at 51", __LINE__);
+        Check(BuildPhaseForAlive(50, 50, 20) == EBuildPhase::Light, "phase light at 50", __LINE__);
+        Check(BuildPhaseForAlive(21, 50, 20) == EBuildPhase::Light, "phase light at 21", __LINE__);
+        Check(BuildPhaseForAlive(20, 50, 20) == EBuildPhase::Full, "phase full at 20", __LINE__);
+        Check(BuildPhaseForAlive(1, 50, 20) == EBuildPhase::Full, "phase full at 1", __LINE__);
+        Check(BuildPhaseForAlive(0, 50, 20) == EBuildPhase::None, "phase none at 0", __LINE__);
+        Check(BuildPhaseForAlive(51, 20, 50) == EBuildPhase::Light && BuildPhaseForAlive(50, 20, 50) == EBuildPhase::Full, "phase clamps light above full", __LINE__);
+        Check(std::wstring(BuildPhaseName(EBuildPhase::None)) == L"none" && std::wstring(BuildPhaseName(EBuildPhase::Light)) == L"light"
+                && std::wstring(BuildPhaseName(EBuildPhase::Full)) == L"full",
+            "phase names", __LINE__);
+
+        // Seed and book.
+        const uint32_t SeedA = BuildSeedForBot(7, 0x12345600u);
+        Check((SeedA & 0xFFu) == 7u && (SeedA & 0xFFFFFF00u) == 0x12345600u, "seed keeps lane and match seed", __LINE__);
+        Check(BuildSeedForBot(7, 0x12345600u) == SeedA, "seed deterministic", __LINE__);
+        Check(BuildSeedForBot(8, 0x12345600u) != SeedA, "different bots different seeds", __LINE__);
+
+        const FBuildPatternBook BookA = BuildPatternBook(SeedA);
+        const FBuildPatternBook BookAgain = BuildPatternBook(SeedA);
+        Check(BookA.Count == BuildPatternBookSize && BookA.Seed == SeedA, "book header", __LINE__);
+        for (int32_t Index = 0; Index < BuildPatternBookSize; ++Index)
         {
-            const FBuildFightPattern Pattern = BuildFightPattern(Id);
-            if (Pattern.Id != Id || Pattern.NumSteps < 1 || Pattern.NumSteps > FBuildFightPattern::MaxSteps || Pattern.Variant != Id % 100
-                || static_cast<int32_t>(Pattern.Archetype) != Id / 100)
+            Check(BuildPatternSignature(BookA.Patterns[Index]) == BuildPatternSignature(BookAgain.Patterns[Index]), "same seed same patterns", __LINE__);
+            Check(BookA.Patterns[Index].Id == Index && BookA.Patterns[Index].Seed == SeedA, "pattern id and seed", __LINE__);
+        }
+        Check(BuildPatternSignature(BuildPatternForSeed(SeedA, 0)) == BuildPatternSignature(BookA.Patterns[0]), "book matches generator", __LINE__);
+
+        // Invariants and family coverage.
+        std::set<int32_t> Families;
+        std::set<uint64_t> BookSignatures;
+        int32_t BadPatterns = 0;
+        for (int32_t Index = 0; Index < BuildPatternBookSize; ++Index)
+        {
+            const FBuildPattern& Pattern = BookA.Patterns[Index];
+            Families.insert(static_cast<int32_t>(Pattern.Family));
+            BookSignatures.insert(BuildPatternSignature(Pattern));
+            if (Pattern.NumSteps < 1 || Pattern.NumSteps > BuildPatternMaxSteps || Pattern.TargetHeight < 1 || Pattern.TargetHeight > 4
+                || Pattern.Orientation > 3 || Pattern.Order < 0 || Pattern.Order > 3 || Pattern.TimingIndex < 0 || Pattern.TimingIndex > 15
+                || Pattern.Timing < 0.04f || Pattern.Timing > 0.13f)
             {
                 ++BadPatterns;
             }
-            std::string Layout = std::to_string(static_cast<int>(Pattern.Archetype)) + ":";
             for (int32_t StepIndex = 0; StepIndex < Pattern.NumSteps; ++StepIndex)
             {
-                const FBuildFightStep& Step = Pattern.Steps[StepIndex];
-                if (Step.NumPieces < 1 || Step.NumPieces > FBuildFightStep::MaxPieces || Step.PieceDelay < 0.05f || Step.PieceDelay > 0.15f
-                    || (Step.Move != EBuildFightMove::Hold && (Step.MoveSeconds < 0.20f || Step.MoveSeconds > 0.90f)))
+                const FBuildStep& Step = Pattern.Steps[StepIndex];
+                if (Step.NumPieces < 1 || Step.NumPieces > BuildPatternMaxPieces || Step.PieceDelay < 0.04f || Step.PieceDelay > 0.14f
+                    || (Step.Move != EBuildMove::Hold && (Step.MoveSeconds < 0.15f || Step.MoveSeconds > 0.90f)))
                 {
                     ++BadPatterns;
                 }
-                for (int32_t Index = 0; Index < Step.NumPieces; ++Index)
+                for (int32_t PieceIndex = 0; PieceIndex < Step.NumPieces; ++PieceIndex)
                 {
-                    const FBuildFightPiece& Piece = Step.Pieces[Index];
-                    if (static_cast<int>(Piece.Piece) > static_cast<int>(EBuildFightPiece::Cone) || Piece.Level < 0 || Piece.Level > 1 || Piece.Forward < -1
-                        || Piece.Forward > 2 || Piece.Right < -1 || Piece.Right > 2)
+                    const FBuildPieceSpec& Piece = Step.Pieces[PieceIndex];
+                    if (static_cast<int32_t>(Piece.Kind) > static_cast<int32_t>(EBuildPieceKind::Cone) || Piece.Forward < -1 || Piece.Forward > 3
+                        || Piece.Right < -2 || Piece.Right > 2 || Piece.Level < 0 || Piece.Level > 4 || Piece.Orientation > 3)
                     {
                         ++BadPatterns;
                     }
-                    for (int32_t Other = 0; Other < Index; ++Other)
+                    for (int32_t Other = 0; Other < PieceIndex; ++Other)
                     {
-                        const FBuildFightPiece& Previous = Step.Pieces[Other];
-                        if (Previous.Piece == Piece.Piece && Previous.Forward == Piece.Forward && Previous.Right == Piece.Right && Previous.Level == Piece.Level)
+                        const FBuildPieceSpec& Previous = Step.Pieces[Other];
+                        if (Previous.Kind == Piece.Kind && Previous.Forward == Piece.Forward && Previous.Right == Piece.Right && Previous.Level == Piece.Level
+                            && Previous.Orientation == Piece.Orientation)
                         {
                             ++BadPatterns;
                         }
                     }
-                    if (Piece.Piece == EBuildFightPiece::Cone && Index != Step.NumPieces - 1)
+                    if (Piece.Kind == EBuildPieceKind::Cone && PieceIndex != Step.NumPieces - 1)
                     {
                         ++BadPatterns;
                     }
-                    Layout += std::to_string(static_cast<int>(Piece.Piece)) + "," + std::to_string(static_cast<int>(Piece.Forward)) + ","
-                        + std::to_string(static_cast<int>(Piece.Right)) + "," + std::to_string(static_cast<int>(Piece.Level)) + ";";
                 }
-                Layout += "|";
             }
-            AllPieces.insert(Layout);
-            AllFull.insert(Fingerprint(Pattern));
-            PerArchetype[static_cast<int32_t>(Pattern.Archetype)].insert(Layout);
         }
-        Check(BadPatterns == 0, "build fight pattern invariants", __LINE__);
-        Check(AllPieces.size() == static_cast<size_t>(BuildFightPatternCount), "1000 unique piece layouts", __LINE__);
-        Check(AllFull.size() == static_cast<size_t>(BuildFightPatternCount), "1000 unique full patterns", __LINE__);
-        for (int32_t Archetype = 0; Archetype < static_cast<int32_t>(EBuildFightArchetype::Count); ++Archetype)
-        {
-            Check(PerArchetype[Archetype].size() == 100, "100 unique variants per archetype", __LINE__);
-            Check(BuildFightPattern(Archetype * 100).Archetype == static_cast<EBuildFightArchetype>(Archetype), "archetype id split", __LINE__);
-        }
-        Check(BuildFightPattern(-1).Id == 0, "pattern id clamps low", __LINE__);
-        Check(BuildFightPattern(BuildFightPatternCount + 50).Id == BuildFightPatternCount - 1, "pattern id clamps high", __LINE__);
-        Check(ContainsPiece(BuildFightPattern(300).Steps[0], EBuildFightPiece::Cone), "box turtle has a cone", __LINE__);
+        Check(BadPatterns == 0, "pattern invariants", __LINE__);
+        Check(BookSignatures.size() == static_cast<size_t>(BuildPatternBookSize), "book patterns unique", __LINE__);
+        Check(Families.size() == static_cast<size_t>(EBuildFamily::Count), "book covers all families", __LINE__);
+        Check(ContainsPieceKind(BookA.Patterns[4].Steps[BookA.Patterns[4].NumSteps - 1], EBuildPieceKind::Cone), "low health box has a cone", __LINE__);
+        Check(ContainsPieceKind(BookA.Patterns[3].Steps[0], EBuildPieceKind::Ramp)
+                && ContainsPieceKind(BookA.Patterns[3].Steps[BookA.Patterns[3].NumSteps - 1], EBuildPieceKind::Wall),
+            "ramp then wall high ground", __LINE__);
+        Check(ContainsPieceKind(BookA.Patterns[7].Steps[0], EBuildPieceKind::Ramp)
+                && ContainsPieceKind(BookA.Patterns[7].Steps[BookA.Patterns[7].NumSteps - 1], EBuildPieceKind::Wall),
+            "far ramp and wall", __LINE__);
+        Check(ContainsPieceKind(BookA.Patterns[8].Steps[0], EBuildPieceKind::Ramp) && BookA.Patterns[8].Steps[0].Move == EBuildMove::PushJump,
+            "jump fight pushes and jumps", __LINE__);
 
+        // 99 bots: unique lanes and unique pattern signatures.
+        std::set<uint64_t> AllSignatures;
+        std::set<uint32_t> AllSeeds;
+        for (int32_t Bot = 0; Bot < 99; ++Bot)
+        {
+            const uint32_t Seed = BuildSeedForBot(Bot, 0xABCDEF00u);
+            AllSeeds.insert(Seed);
+            const FBuildPatternBook Book = BuildPatternBook(Seed);
+            for (int32_t Index = 0; Index < BuildPatternBookSize; ++Index)
+            {
+                AllSignatures.insert(BuildPatternSignature(Book.Patterns[Index]));
+            }
+        }
+        Check(AllSeeds.size() == 99, "99 bots unique seeds", __LINE__);
+        Check(AllSignatures.size() == static_cast<size_t>(99 * BuildPatternBookSize), "99 bots unique patterns", __LINE__);
+        bool bSameAtSameIndex = false;
+        for (int32_t Bot = 0; Bot < 99 && !bSameAtSameIndex; ++Bot)
+        {
+            const FBuildPatternBook Left = BuildPatternBook(BuildSeedForBot(Bot, 0xABCDEF00u));
+            const FBuildPatternBook Right = BuildPatternBook(BuildSeedForBot((Bot + 1) % 99, 0xABCDEF00u));
+            for (int32_t Index = 0; Index < BuildPatternBookSize; ++Index)
+            {
+                if (BuildPatternSignature(Left.Patterns[Index]) == BuildPatternSignature(Right.Patterns[Index]))
+                {
+                    bSameAtSameIndex = true;
+                }
+            }
+        }
+        Check(!bSameAtSameIndex, "neighbour bots never share a pattern at the same index", __LINE__);
+
+        // Decisions.
         FBuildFightSituation Situation;
-        Situation.EnemyDistance = 2000.0f;
+        Situation.EnemyDistance = 1000.0f;
         Situation.bEnemyVisible = true;
         Situation.bHasWeapon = true;
         Situation.Materials = 150;
-        const FBuildFightDecision First = ChooseBuildFight(Situation, 7, 9, 0, 8, 4500.0f, 30, 35.0f);
-        const FBuildFightDecision Again = ChooseBuildFight(Situation, 7, 9, 0, 8, 4500.0f, 30, 35.0f);
-        Check(First.bEngage && First.PatternId >= 0 && First.PatternId < BuildFightPatternCount, "build fight engages", __LINE__);
-        Check(First.PatternId == Again.PatternId && First.Archetype == Again.Archetype && First.Style == Again.Style, "build fight deterministic", __LINE__);
-        Check(First.PatternId / 100 == static_cast<int32_t>(First.Archetype), "decision pattern matches archetype", __LINE__);
-        Check(First.PatternCooldown >= 0.12f && First.PatternCooldown <= 0.45f, "decision cooldown bounds", __LINE__);
-
-        Situation.Materials = 10;
-        Check(!ChooseBuildFight(Situation, 7, 9, 0, 8, 4500.0f, 30, 35.0f).bEngage, "build fight low materials", __LINE__);
-        Situation.Materials = 150;
-        Situation.bHasWeapon = false;
-        Situation.bBeingShot = false;
-        Check(!ChooseBuildFight(Situation, 7, 9, 0, 8, 4500.0f, 30, 35.0f).bEngage, "build fight unarmed not shot", __LINE__);
+        const FBuildFightDecision LightWall = ChooseBuildFight(Situation, SeedA, 0, EBuildPhase::Light, 8, 4500.0f, 30, 25.0f, 0.12f, 0.5f);
+        Check(LightWall.bEngage && LightWall.Family == EBuildFamily::SimpleWall && LightWall.PatternIndex == 0 && LightWall.Phase == EBuildPhase::Light,
+            "light phase simple wall", __LINE__);
         Situation.bBeingShot = true;
-        Check(ChooseBuildFight(Situation, 7, 9, 0, 8, 4500.0f, 30, 35.0f).bEngage, "build fight unarmed and shot", __LINE__);
-        Situation.bHasWeapon = true;
+        const FBuildFightDecision LightReplace = ChooseBuildFight(Situation, SeedA, 0, EBuildPhase::Light, 8, 4500.0f, 30, 25.0f, 0.12f, 0.5f);
+        Check(LightReplace.bEngage && LightReplace.Family == EBuildFamily::WallReplace && LightReplace.PatternIndex == 2, "light phase wall replace", __LINE__);
         Situation.bBeingShot = false;
-        Situation.EnemyDistance = 9000.0f;
-        Check(!ChooseBuildFight(Situation, 7, 9, 0, 8, 4500.0f, 30, 35.0f).bEngage, "build fight too far", __LINE__);
+        Situation.EnemyDistance = 2000.0f;
+        const FBuildFightDecision LightRamp = ChooseBuildFight(Situation, SeedA, 0, EBuildPhase::Light, 8, 4500.0f, 30, 25.0f, 0.12f, 0.5f);
+        Check(LightRamp.bEngage && LightRamp.Family == EBuildFamily::ShortRamp && LightRamp.PatternIndex == 1, "light phase short ramp", __LINE__);
+        Check(!ChooseBuildFight(Situation, SeedA, 0, EBuildPhase::None, 8, 4500.0f, 30, 25.0f, 0.12f, 0.5f).bEngage, "no build in none phase", __LINE__);
 
-        FBuildFightSituation Low;
-        Low.Health = 20.0f;
-        Low.EnemyDistance = 300.0f;
-        Low.bBeingShot = true;
-        Low.bHasWeapon = true;
-        Low.Materials = 100;
-        const FBuildFightDecision LowDecision = ChooseBuildFight(Low, 3, 4, 0, 8, 4500.0f, 30, 35.0f);
-        Check(LowDecision.bEngage
-                && (LowDecision.Archetype == EBuildFightArchetype::BoxTurtle || LowDecision.Archetype == EBuildFightArchetype::BoxPeek
-                    || LowDecision.Archetype == EBuildFightArchetype::ProtectedRush),
-            "build fight low health boxes up", __LINE__);
+        // Full phase: sniper posted.
+        Situation = FBuildFightSituation();
+        Situation.EnemyDistance = 2500.0f;
+        Situation.bEnemyVisible = true;
+        Situation.bHasWeapon = true;
+        Situation.bHasSniper = true;
+        Situation.Materials = 150;
+        const FBuildFightDecision Sniper = ChooseBuildFight(Situation, SeedA, 0, EBuildPhase::Full, 8, 4500.0f, 30, 25.0f, 0.12f, 0.5f);
+        Check(Sniper.bEngage && Sniper.Family == EBuildFamily::SniperPosted && Sniper.PatternIndex == 10, "sniper posted", __LINE__);
 
-        FBuildFightSituation High;
-        High.EnemyDistance = 1000.0f;
-        High.EnemyHeight = 400.0f;
-        High.bEnemyVisible = true;
-        High.bHasWeapon = true;
-        High.Materials = 100;
-        const FBuildFightDecision HighDecision = ChooseBuildFight(High, 3, 4, 0, 8, 4500.0f, 30, 35.0f);
-        Check(HighDecision.bEngage && HighDecision.Archetype == EBuildFightArchetype::HighGroundRetake, "build fight high ground", __LINE__);
+        // Full phase: low health box is rare.
+        Situation = FBuildFightSituation();
+        Situation.EnemyDistance = 500.0f;
+        Situation.bEnemyVisible = true;
+        Situation.bHasWeapon = true;
+        Situation.Materials = 150;
+        Situation.Health = 20.0f;
+        const FBuildFightDecision Box = ChooseBuildFight(Situation, SeedA, 0, EBuildPhase::Full, 8, 4500.0f, 30, 25.0f, 0.12f, 0.05f);
+        Check(Box.bEngage && Box.Family == EBuildFamily::LowHealthBox && Box.PatternIndex == 4, "low health box", __LINE__);
+        const FBuildFightDecision NoBoxRoll = ChooseBuildFight(Situation, SeedA, 0, EBuildPhase::Full, 8, 4500.0f, 30, 25.0f, 0.12f, 0.50f);
+        Check(NoBoxRoll.bEngage && NoBoxRoll.Family != EBuildFamily::LowHealthBox, "box needs the rare roll", __LINE__);
+        Situation.Health = 30.0f;
+        const FBuildFightDecision NoBoxHealth = ChooseBuildFight(Situation, SeedA, 0, EBuildPhase::Full, 8, 4500.0f, 30, 25.0f, 0.12f, 0.05f);
+        Check(NoBoxHealth.bEngage && NoBoxHealth.Family != EBuildFamily::LowHealthBox, "box needs very low health", __LINE__);
 
-        FBuildFightSituation Far;
-        Far.EnemyDistance = 3000.0f;
-        Far.bEnemyVisible = true;
-        Far.bHasWeapon = true;
-        Far.Materials = 150;
-        const FBuildFightDecision Aggressive = ChooseBuildFight(Far, 1, 7, 0, 10, 4500.0f, 30, 35.0f);
-        const FBuildFightDecision Cautious = ChooseBuildFight(Far, 1, 7, 0, 1, 4500.0f, 30, 35.0f);
-        Check(Aggressive.bEngage && !Cautious.bEngage, "build fight aggression widens reach", __LINE__);
-        Far.EnemyDistance = 500.0f;
-        const FBuildFightDecision AggressiveClose = ChooseBuildFight(Far, 1, 7, 0, 10, 4500.0f, 30, 35.0f);
-        const FBuildFightDecision CautiousClose = ChooseBuildFight(Far, 1, 7, 0, 1, 4500.0f, 30, 35.0f);
-        Check(AggressiveClose.bEngage && CautiousClose.bEngage && AggressiveClose.PatternCooldown < CautiousClose.PatternCooldown,
-            "build fight aggression shortens cooldown", __LINE__);
-
-        std::set<int32_t> Styles;
-        for (int32_t Bot = 0; Bot < 4; ++Bot)
+        // Full phase: jump fight is the most frequent family.
+        Situation = FBuildFightSituation();
+        Situation.EnemyDistance = 1000.0f;
+        Situation.bEnemyVisible = true;
+        Situation.bHasWeapon = true;
+        Situation.Materials = 150;
+        int32_t FamilyCounts[static_cast<int32_t>(EBuildFamily::Count)] = {};
+        for (int32_t RollIndex = 0; RollIndex < 1000; ++RollIndex)
         {
-            const EBuildFightStyle Style = BuildFightStyleForBot(Bot, 7);
-            Check(static_cast<int>(Style) < 4, "build fight style bounds", __LINE__);
-            Styles.insert(static_cast<int32_t>(Style));
+            const float Roll = (static_cast<float>(RollIndex) + 0.5f) / 1000.0f;
+            const FBuildFightDecision Decision = ChooseBuildFight(Situation, SeedA, RollIndex, EBuildPhase::Full, 8, 4500.0f, 30, 25.0f, 0.12f, Roll);
+            Check(Decision.bEngage && Decision.PatternIndex >= 0 && Decision.PatternIndex < BuildPatternBookSize, "full decision in range", __LINE__);
+            if (Decision.bEngage)
+            {
+                ++FamilyCounts[static_cast<int32_t>(Decision.Family)];
+                const FBuildPattern Pattern = BuildPatternForSeed(Decision.Seed, Decision.PatternIndex);
+                Check(Pattern.Family == Decision.Family, "decision family matches pattern", __LINE__);
+            }
         }
-        Check(Styles.size() == 4, "all 4 build fight styles spread", __LINE__);
-        Check(BuildFightStyleForBot(-3, 7) == BuildFightStyleForBot(1, 7), "build fight style negative modulo", __LINE__);
+        int32_t MostFrequent = 0;
+        for (int32_t Family = 0; Family < static_cast<int32_t>(EBuildFamily::Count); ++Family)
+        {
+            if (FamilyCounts[Family] > FamilyCounts[MostFrequent])
+            {
+                MostFrequent = Family;
+            }
+        }
+        Check(MostFrequent == static_cast<int32_t>(EBuildFamily::JumpFight), "jump fight most frequent", __LINE__);
+        Check(FamilyCounts[static_cast<int32_t>(EBuildFamily::JumpFight)] > 400, "jump fight above 40 percent", __LINE__);
+        Check(FamilyCounts[static_cast<int32_t>(EBuildFamily::LowHealthBox)] == 0, "no box at full health", __LINE__);
+        Check(FamilyCounts[static_cast<int32_t>(EBuildFamily::RampHeightFire)] > 0 && FamilyCounts[static_cast<int32_t>(EBuildFamily::RampWallHighGround)] > 0
+                && FamilyCounts[static_cast<int32_t>(EBuildFamily::FarRampWall)] > 0,
+            "ramp families appear", __LINE__);
+        Situation.bBeingShot = true;
+        bool bFirstHitSeen = false;
+        for (int32_t RollIndex = 0; RollIndex < 1000; ++RollIndex)
+        {
+            const float Roll = (static_cast<float>(RollIndex) + 0.5f) / 1000.0f;
+            const FBuildFightDecision Decision = ChooseBuildFight(Situation, SeedA, RollIndex, EBuildPhase::Full, 8, 4500.0f, 30, 25.0f, 0.12f, Roll);
+            if (Decision.bEngage && Decision.Family == EBuildFamily::FirstHitWall)
+            {
+                bFirstHitSeen = true;
+            }
+        }
+        Check(bFirstHitSeen, "first hit wall appears when shot", __LINE__);
 
+        // Determinism, reach, materials and cooldown.
         Situation = FBuildFightSituation();
         Situation.EnemyDistance = 2000.0f;
         Situation.bEnemyVisible = true;
         Situation.bHasWeapon = true;
         Situation.Materials = 150;
-        std::set<int32_t> Patterns;
-        for (int32_t Counter = 0; Counter < 100; ++Counter)
+        const FBuildFightDecision First = ChooseBuildFight(Situation, SeedA, 3, EBuildPhase::Full, 8, 4500.0f, 30, 25.0f, 0.12f, 0.37f);
+        const FBuildFightDecision Again = ChooseBuildFight(Situation, SeedA, 3, EBuildPhase::Full, 8, 4500.0f, 30, 25.0f, 0.12f, 0.37f);
+        Check(First.bEngage && First.Family == Again.Family && First.PatternIndex == Again.PatternIndex && First.Seed == SeedA, "build fight deterministic", __LINE__);
+        Check(First.PatternCooldown >= 0.12f && First.PatternCooldown <= 0.45f, "decision cooldown bounds", __LINE__);
+        Situation.Materials = 10;
+        Check(!ChooseBuildFight(Situation, SeedA, 3, EBuildPhase::Full, 8, 4500.0f, 30, 25.0f, 0.12f, 0.37f).bEngage, "build fight low materials", __LINE__);
+        Situation.Materials = 150;
+        Situation.bHasWeapon = false;
+        Situation.bBeingShot = false;
+        Check(!ChooseBuildFight(Situation, SeedA, 3, EBuildPhase::Full, 8, 4500.0f, 30, 25.0f, 0.12f, 0.37f).bEngage, "build fight unarmed not shot", __LINE__);
+        Situation.bBeingShot = true;
+        Check(ChooseBuildFight(Situation, SeedA, 3, EBuildPhase::Full, 8, 4500.0f, 30, 25.0f, 0.12f, 0.37f).bEngage, "build fight unarmed and shot", __LINE__);
+        Situation.bHasWeapon = true;
+        Situation.bBeingShot = false;
+        Situation.EnemyDistance = 9000.0f;
+        Check(!ChooseBuildFight(Situation, SeedA, 3, EBuildPhase::Full, 8, 4500.0f, 30, 25.0f, 0.12f, 0.37f).bEngage, "build fight too far", __LINE__);
+        Situation.EnemyDistance = 3000.0f;
+        const FBuildFightDecision Aggressive = ChooseBuildFight(Situation, SeedA, 3, EBuildPhase::Full, 10, 4500.0f, 30, 25.0f, 0.12f, 0.37f);
+        const FBuildFightDecision Cautious = ChooseBuildFight(Situation, SeedA, 3, EBuildPhase::Full, 1, 4500.0f, 30, 25.0f, 0.12f, 0.37f);
+        Check(Aggressive.bEngage && !Cautious.bEngage, "build fight aggression widens reach", __LINE__);
+        Situation.EnemyDistance = 500.0f;
+        const FBuildFightDecision AggressiveClose = ChooseBuildFight(Situation, SeedA, 3, EBuildPhase::Full, 10, 4500.0f, 30, 25.0f, 0.12f, 0.37f);
+        const FBuildFightDecision CautiousClose = ChooseBuildFight(Situation, SeedA, 3, EBuildPhase::Full, 1, 4500.0f, 30, 25.0f, 0.12f, 0.37f);
+        Check(AggressiveClose.bEngage && CautiousClose.bEngage && AggressiveClose.PatternCooldown < CautiousClose.PatternCooldown, "aggression shortens cooldown", __LINE__);
+    }
+
+    void TestLoad99Bots()
+    {
+        using namespace CustomBots;
+        constexpr int32_t Bots = 99;
+        constexpr int32_t Ticks = 1800;
+        constexpr double BudgetMs = 15.0;
+        struct FBotLoad
         {
-            const FBuildFightDecision Decision = ChooseBuildFight(Situation, 2, 6, Counter, 8, 4500.0f, 30, 35.0f);
-            Check(Decision.bEngage && Decision.PatternId >= 0 && Decision.PatternId < BuildFightPatternCount, "build fight rotation in range", __LINE__);
-            Patterns.insert(Decision.PatternId);
+            uint32_t Seed = 0;
+            int32_t Counter = 0;
+            FBrainMemory Memory;
+            FBotSnapshot Snapshot;
+        };
+        FBotLoad Load[Bots];
+        for (int32_t Bot = 0; Bot < Bots; ++Bot)
+        {
+            Load[Bot].Seed = BuildSeedForBot(Bot, 0x5EED0000u);
+            Load[Bot].Snapshot.bEnemyPresent = true;
+            Load[Bot].Snapshot.bHasPOI = true;
         }
-        Check(Patterns.size() >= 50, "build fight rotation varies patterns", __LINE__);
+        double TotalBrainMs = 0.0;
+        double MaxTickMs = 0.0;
+        int32_t Reports = 0;
+        int32_t BrainUpdates = 0;
+        for (int32_t Tick = 0; Tick < Ticks; ++Tick)
+        {
+            const auto TickStart = std::chrono::steady_clock::now();
+            for (int32_t Bot = 0; Bot < Bots; ++Bot)
+            {
+                const auto BrainStart = std::chrono::steady_clock::now();
+                FBotLoad& State = Load[Bot];
+                State.Snapshot.Now = static_cast<float>(Tick) / 30.0f;
+                State.Snapshot.bEnemyVisible = ((Tick + Bot) % 4) != 0;
+                State.Snapshot.EnemyDistance = 500.0f + static_cast<float>((Bot * 37) % 3000);
+                State.Snapshot.Health = 20.0f + static_cast<float>((Tick + Bot * 13) % 81);
+                State.Snapshot.Materials = 150;
+                State.Snapshot.bNeedsHeal = State.Snapshot.Health < 35.0f;
+                State.Snapshot.bInStorm = (Bot % 17 == 0) && (Tick % 120 < 10);
+                State.Memory.State = ChooseState(State.Snapshot, State.Memory);
+                const EBuildPhase Phase = BuildPhaseForAlive(99 - (Tick / 36), 50, 20);
+                FBuildFightSituation Situation;
+                Situation.Health = State.Snapshot.Health;
+                Situation.EnemyDistance = State.Snapshot.EnemyDistance;
+                Situation.bEnemyVisible = State.Snapshot.bEnemyVisible;
+                Situation.bBeingShot = ((Tick + Bot) % 7) == 0;
+                Situation.bHasWeapon = true;
+                Situation.bHasSniper = (Bot % 11 == 0);
+                Situation.Materials = 150;
+                const float Roll = static_cast<float>((Tick * 31 + Bot * 17) % 1000) / 1000.0f;
+                const FBuildFightDecision Decision = ChooseBuildFight(Situation, State.Seed, State.Counter, Phase, 8, 4500.0f, 30, 25.0f, 0.12f, Roll);
+                if (Decision.bEngage)
+                {
+                    ++State.Counter;
+                    const FBuildPattern Pattern = BuildPatternForSeed(Decision.Seed, Decision.PatternIndex);
+                    const uint64_t Signature = BuildPatternSignature(Pattern);
+                    (void)Signature;
+                }
+                const auto BrainEnd = std::chrono::steady_clock::now();
+                TotalBrainMs += std::chrono::duration<double, std::milli>(BrainEnd - BrainStart).count();
+                ++BrainUpdates;
+            }
+            const auto TickEnd = std::chrono::steady_clock::now();
+            const double TickMs = std::chrono::duration<double, std::milli>(TickEnd - TickStart).count();
+            if (TickMs > MaxTickMs)
+            {
+                MaxTickMs = TickMs;
+            }
+            if (TickMs > BudgetMs)
+            {
+                ++Reports;
+            }
+        }
+        const double AvgBrainMs = TotalBrainMs / static_cast<double>(BrainUpdates);
+        const double AvgTickMs = TotalBrainMs / static_cast<double>(Ticks);
+        std::printf("Load 99 bots: %d ticks, %d brain updates, avg brain %.4f ms/bot, avg tick %.4f ms, max tick %.4f ms, budget %.1f ms, reports %d\n",
+            Ticks, BrainUpdates, AvgBrainMs, AvgTickMs, MaxTickMs, BudgetMs, Reports);
+        Check(AvgBrainMs < 1.0, "load avg brain under 1 ms", __LINE__);
+        Check(AvgTickMs < BudgetMs, "load avg tick under budget", __LINE__);
+        Check(Reports == 0, "load no budget reports", __LINE__);
     }
 
     void TestReactionsAndSummary()
@@ -591,7 +752,11 @@ namespace
         const FConfig Defaults;
         Check(Near(Defaults.ShotReactionRadius, 2500.0f), "default shotReactionRadius 2500", __LINE__);
         Check(Defaults.bMeleeJump, "default meleeJump on", __LINE__);
-        Check(Near(Defaults.EarlyGameBuildChance, 0.0f), "default earlyGameBuildChance 0", __LINE__);
+        Check(Near(Defaults.BuildFightTurtleHealth, 25.0f), "default buildFightTurtleHealth 25", __LINE__);
+        Check(Near(Defaults.BuildFightBoxChance, 0.12f), "default buildFightBoxChance 0.12", __LINE__);
+        Check(Defaults.BuildSeed == 0, "default buildSeed 0", __LINE__);
+        Check(Defaults.BuildPhaseLightAlive == 50, "default buildPhaseLightAlive 50", __LINE__);
+        Check(Defaults.BuildPhaseFullAlive == 20, "default buildPhaseFullAlive 20", __LINE__);
 
         // Gunfire heard and located inside the reaction radius (2500 uu = 25 m).
         AFortPawn Shooter;
@@ -617,20 +782,20 @@ namespace
         Check(!HasRecentGunfire(TooFar, 6.0f, 5.0f, 2500.0f), "far gunfire not a reaction", __LINE__);
         Check(!NoteGunfireNoise(TooFar, FVector(), &Shooter, FVector(8100.0f, 0.0f, 0.0f), 6.0f, 8000.0f, 2500.0f), "gunfire outside hearing", __LINE__);
 
-        // First-hit wall and replacement, only from the mid/late game.
-        Check(ShouldBuildDefensiveWall(50, true, true, 4, 4, 0.0f, 0.99f), "wall mid game", __LINE__);
-        Check(!ShouldBuildDefensiveWall(50, true, true, 3, 4, 0.0f, 0.0f), "wall never before start phase", __LINE__);
-        Check(!ShouldBuildDefensiveWall(50, true, true, 0, 4, 0.0f, 0.0f), "wall never at match start", __LINE__);
-        Check(!ShouldBuildDefensiveWall(0, true, true, 4, 4, 0.0f, 0.99f), "wall needs materials", __LINE__);
-        Check(!ShouldBuildDefensiveWall(50, false, true, 4, 4, 0.0f, 0.99f), "wall config off", __LINE__);
-        Check(!ShouldBuildDefensiveWall(50, true, false, 4, 4, 0.0f, 0.99f), "wall needs box edit", __LINE__);
-        Check(!ShouldReplaceDefensiveWall(false, false, 10.0f, 0.0f, 50, true, true, 4, 4, 0.0f, 0.99f), "replace needs an old wall", __LINE__);
-        Check(!ShouldReplaceDefensiveWall(true, true, 10.0f, 0.0f, 50, true, true, 4, 4, 0.0f, 0.99f), "replace waits for the break", __LINE__);
-        Check(!ShouldReplaceDefensiveWall(true, false, 10.0f, 11.0f, 50, true, true, 4, 4, 0.0f, 0.99f), "replace cooldown", __LINE__);
-        Check(ShouldReplaceDefensiveWall(true, false, 12.0f, 11.0f, 50, true, true, 4, 4, 0.0f, 0.99f), "replace broken wall", __LINE__);
-        Check(!ShouldReplaceDefensiveWall(true, false, 12.0f, 11.0f, 50, true, true, 0, 4, 0.0f, 0.99f), "replace never early", __LINE__);
-        Check(!ShouldReplaceDefensiveWall(true, false, 12.0f, 11.0f, 0, true, true, 4, 4, 0.0f, 0.99f), "replace needs materials", __LINE__);
-        Check(!ShouldReplaceDefensiveWall(true, false, 12.0f, 11.0f, 50, true, false, 4, 4, 0.0f, 0.99f), "replace needs box edit", __LINE__);
+        // First-hit wall and replacement, by living players.
+        Check(ShouldBuildDefensiveWall(50, true, true, 50, 50, 20), "wall light phase", __LINE__);
+        Check(ShouldBuildDefensiveWall(50, true, true, 20, 50, 20), "wall full phase", __LINE__);
+        Check(!ShouldBuildDefensiveWall(50, true, true, 99, 50, 20), "wall never at match start", __LINE__);
+        Check(!ShouldBuildDefensiveWall(0, true, true, 50, 50, 20), "wall needs materials", __LINE__);
+        Check(!ShouldBuildDefensiveWall(50, false, true, 50, 50, 20), "wall config off", __LINE__);
+        Check(!ShouldBuildDefensiveWall(50, true, false, 50, 50, 20), "wall needs box edit", __LINE__);
+        Check(!ShouldReplaceDefensiveWall(false, false, 10.0f, 0.0f, 50, true, true, 50, 50, 20), "replace needs an old wall", __LINE__);
+        Check(!ShouldReplaceDefensiveWall(true, true, 10.0f, 0.0f, 50, true, true, 50, 50, 20), "replace waits for the break", __LINE__);
+        Check(!ShouldReplaceDefensiveWall(true, false, 10.0f, 11.0f, 50, true, true, 50, 50, 20), "replace cooldown", __LINE__);
+        Check(ShouldReplaceDefensiveWall(true, false, 12.0f, 11.0f, 50, true, true, 50, 50, 20), "replace broken wall", __LINE__);
+        Check(!ShouldReplaceDefensiveWall(true, false, 12.0f, 11.0f, 50, true, true, 99, 50, 20), "replace never early", __LINE__);
+        Check(!ShouldReplaceDefensiveWall(true, false, 12.0f, 11.0f, 0, true, true, 50, 50, 20), "replace needs materials", __LINE__);
+        Check(!ShouldReplaceDefensiveWall(true, false, 12.0f, 11.0f, 50, true, false, 50, 50, 20), "replace needs box edit", __LINE__);
 
         // Close-quarters jump.
         Check(ShouldMeleeJump(200.0f, true, 5.0f, 4.0f, true), "melee jump in range", __LINE__);
@@ -640,6 +805,15 @@ namespace
         Check(!ShouldMeleeJump(200.0f, true, 5.0f, 6.0f, true), "melee jump cooldown", __LINE__);
         Check(!ShouldMeleeJump(200.0f, true, 5.0f, 0.0f, false), "melee jump config off", __LINE__);
         Check(!ShouldMeleeJump(-1.0f, true, 5.0f, 0.0f, true), "melee jump negative distance", __LINE__);
+
+        // Ranged combat jump (jump fights), up to 1800 uu.
+        Check(ShouldCombatJump(900.0f, true, 5.0f, 4.0f, true), "combat jump in range", __LINE__);
+        Check(ShouldCombatJump(1800.0f, true, 5.0f, 5.0f, true), "combat jump at limit", __LINE__);
+        Check(!ShouldCombatJump(1801.0f, true, 5.0f, 0.0f, true), "combat jump too far", __LINE__);
+        Check(!ShouldCombatJump(900.0f, false, 5.0f, 0.0f, true), "combat jump needs sight", __LINE__);
+        Check(!ShouldCombatJump(900.0f, true, 5.0f, 6.0f, true), "combat jump cooldown", __LINE__);
+        Check(!ShouldCombatJump(900.0f, true, 5.0f, 0.0f, false), "combat jump config off", __LINE__);
+        Check(!ShouldCombatJump(-1.0f, true, 5.0f, 0.0f, true), "combat jump negative distance", __LINE__);
 
         // Shield heal after every second kill.
         Check(ShouldShieldAfterKill(2, true, 0.0f, 100.0f), "shield after second kill", __LINE__);
@@ -686,6 +860,7 @@ int main()
     TestSurvival();
     TestTeam();
     TestBuildFight();
+    TestLoad99Bots();
     TestReactionsAndSummary();
     if (Failures == 0)
     {

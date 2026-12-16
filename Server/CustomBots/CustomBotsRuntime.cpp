@@ -7,6 +7,7 @@
 #include "Athena/FortGameModeAthena.h"
 #include "Athena/FortPlayerPawnAthena.h"
 #include "CustomBots/CustomBotsBrain.h"
+#include "CustomBots/CustomBotsBuildFight.h"
 #include "CustomBots/CustomBotsCombat.h"
 #include "CustomBots/CustomBotsConfig.h"
 #include "CustomBots/CustomBotsSurvival.h"
@@ -428,14 +429,15 @@ namespace
 
     // The label above the bot's head: brain state, or the two live overlays
     // TURBO-BUILD (hit while holding materials) and HEAL (low health, no enemy in sight).
-    const wchar_t* DebugStateLabel(const CustomBots::FBotSnapshot& Snapshot, const CustomBots::FCombatMemory& Combat, const CustomBots::FConfig& Config, float Now, int32_t StormPhase, CustomBots::EBrainState State)
+    const wchar_t* DebugStateLabel(const CustomBots::FBotSnapshot& Snapshot, const CustomBots::FCombatMemory& Combat, const CustomBots::FConfig& Config, float Now, int32_t Alive,
+        CustomBots::EBrainState State)
     {
         if (Snapshot.bDead || Snapshot.bWarmup)
         {
             return L"NONE";
         }
-        if (Config.bTurboBuildDefensive && StormPhase >= Config.BuildFightStartPhase && Snapshot.Materials > 0 && Combat.LastDamagedAt >= 0.0f
-            && Now - Combat.LastDamagedAt <= Config.TurboBuildWindow)
+        if (Config.bTurboBuildDefensive && CustomBots::BuildPhaseForAlive(Alive, Config.BuildPhaseLightAlive, Config.BuildPhaseFullAlive) != CustomBots::EBuildPhase::None
+            && Snapshot.Materials > 0 && Combat.LastDamagedAt >= 0.0f && Now - Combat.LastDamagedAt <= Config.TurboBuildWindow)
         {
             return L"TURBO-BUILD";
         }
@@ -724,9 +726,8 @@ namespace
 
         const CustomBots::EBrainState Previous = Runtime.Brain.State;
         const CustomBots::EBrainState Next = CustomBots::ChooseState(Snapshot, Runtime.Brain);
-        AFortGameModeAthena* const GameMode = Manager.GetGameMode();
-        const int32_t StormPhase = GameMode ? static_cast<int32_t>(GameMode->SafeZonePhase) : 0;
-        const wchar_t* const DisplayName = DebugStateLabel(Snapshot, Runtime.Combat, Config, Now, StormPhase, Next);
+        const int32_t Alive = Manager.PlayersLeft();
+        const wchar_t* const DisplayName = DebugStateLabel(Snapshot, Runtime.Combat, Config, Now, Alive, Next);
         if (Next != Previous)
         {
             Runtime.Brain.State = Next;
