@@ -26,9 +26,13 @@ Référence technique : `docs/custom-bots/01_BRAIN_AND_STATES.md` à
 - **Déjà couvert par le contrôleur de base** : atterrissage toit, combat et
   ciblage natif, dégâts de tempête, saut/chute du bus (repli quand
   `ComputeBusJump` ne s'applique pas).
+- **Prise de boîte (Lot B, partielle)** : `boxTakeEnabled` et
+  `ShouldTakeEnemyBox` (`boxTakeMaxDistance`) gatent la percée d'un ennemi
+  encaissé dans `RangeAttack`, avec `BoxEditPoint` comme point de visée ;
+  l'édition fenêtre/triangle et `resetEdits` restent des helpers.
 - **Encore au stade décision/helpers, non branché** : véhicules, utilitaires
-  et pièges, prise de boîte/édition (les bots ne portent pas de gadget et il
-  n'y a pas d'outil d'édition côté `AAIController`).
+  et pièges (les bots ne portent pas de gadget) ; édition de boîte
+  (pas d'outil d'édition côté `AAIController`).
 - **Non vérifié ici** : compilation MSVC `Release | x64` et boots headless
   (environnement Linux sans MSVC/jeu). Voir `CHANGELOG.md`.
 

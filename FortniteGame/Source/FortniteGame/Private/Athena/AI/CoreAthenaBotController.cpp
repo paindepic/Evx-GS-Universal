@@ -6272,12 +6272,25 @@ bool FCoreAthenaBotController::RangeAttack(float Now)
                 Pawn->bIsSkydiving ? L"yes" : L"no", Pawn->bIsParachuteOpen ? L"open" : L"closed");
         }
     }
+    // CustomBots Lot B: an enemy's box is taken through the base break-in below only when combat.boxTakeEnabled is on
+    // and ShouldTakeEnemyBox puts the enemy inside combat.boxTakeMaxDistance (6 m by default). A boxed enemy farther
+    // away, or with the box take off, is treated as ordinary cover: the bot closes in on where it last saw it and
+    // takes the box once it is close. Without CustomBots the base rule is unchanged.
+    const bool bBoxedIn = !bHasVisualLineOfSightOnTarget && IsTargetBoxedIn(Target);
+    bool bTakingBox = bBoxedIn;
+    bool bCustomBoxTake = false;
+    if (bBoxedIn && CustomBots::IsEnabled())
+    {
+        const CustomBots::FConfig& Config = CustomBots::GetConfig();
+        bCustomBoxTake = CustomBots::ShouldTakeEnemyBox(Location, TargetLocation, Config.BoxTakeMaxDistance, Config.bBoxTakeEnabled);
+        bTakingBox = bCustomBoxTake;
+    }
     // A player who boxed themselves in: the bot saw them a moment ago, and what blocks the view now is a player's
     // build right around them. It keeps at them and shoots through the walls (a shot a build stops damages the piece),
     // or swings its pickaxe at them, until they break.
     if (!bHasVisualLineOfSightOnTarget)
     {
-        if (Now - LastTargetInSightTime > 15.0f || Distance > 3000.0f || !IsTargetBoxedIn(Target))
+        if (Now - LastTargetInSightTime > 15.0f || Distance > 3000.0f || !bBoxedIn || !bTakingBox)
         {
             // Behind cover: while it remembers the enemy (UpdateCurrentTarget), an armed bot holds its aim on where it
             // last saw it, aiming down sights without firing, and closes in on that spot (CoreV2 #349). The storm comes
@@ -6399,7 +6412,11 @@ bool FCoreAthenaBotController::RangeAttack(float Now)
         const FVector Toward = Direction2D(Location, TrackedTargetLocation);
         AimError = FVector(-Toward.Y * Offset, Toward.X * Offset, 0.0f);
     }
-    FaceTowards(FVector(TrackedTargetLocation.X, TrackedTargetLocation.Y, TrackedTargetLocation.Z + 20.0f) + AimError, Now, 0.5f);
+    // CustomBots Lot B: on a box take, aim at the wall between the two at chest height (BoxEditPoint).
+    const FVector AimPoint = bCustomBoxTake
+        ? CustomBots::BoxEditPoint(TargetLocation, Location)
+        : FVector(TrackedTargetLocation.X, TrackedTargetLocation.Y, TrackedTargetLocation.Z + 20.0f);
+    FaceTowards(AimPoint + AimError, Now, 0.5f);
     LastTargetInSightTime = Now;
 
     // Keep a fighting distance: close in from afar, back off when too close (a shotgun or the pickaxe wants it close).

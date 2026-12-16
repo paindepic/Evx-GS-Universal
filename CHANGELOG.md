@@ -48,10 +48,15 @@
   `combat.shotgunRange` dans `ManageWeapon`, avec retour à la pompe dès
   qu'elle est prête ; le plafond de rampes du turbo-build passe par
   `CanAddRampFloor`.
-- **Limites restantes** : véhicules, utilitaires/pièges et prise de
-  boîte/édition restent au niveau des helpers de décision ; ils ne sont pas
-  branchés faute de chemins d'exécution correspondants dans le contrôleur de
-  base, et rien de tout cela n'a été compilé ni booté ici.
+- **Prise de boîte (Lot B, partielle)** : dans `RangeAttack`,
+  `combat.boxTakeEnabled` et `ShouldTakeEnemyBox` (`boxTakeMaxDistance`,
+  6 m par défaut) décident si un ennemi encaissé est percé par le chemin de
+  base (tirs sur le mur qui le bloque, pioche si désarmé) ou traité comme un
+  abri ordinaire ; `BoxEditPoint` sert de point de visée à hauteur de poitrine.
+- **Limites restantes** : véhicules et utilitaires/pièges restent au niveau
+  des helpers de décision ; l'édition fenêtre/triangle et `resetEdits` ne
+  sont pas branchés (pas d'outil d'édition côté `AAIController`). Rien de
+  tout cela n'a été compilé ni booté ici.
 
 ### Rebrand Evx (vagues 1 et 2)
 

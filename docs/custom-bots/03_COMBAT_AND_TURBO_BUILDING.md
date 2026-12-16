@@ -133,6 +133,14 @@ de poitrine. Séquence planifiée :
 Paramètres : `combat.boxTakeEnabled` (true), `combat.resetEdits` (true),
 `combat.boxTakeMaxDistance` (600.0).
 
+Branchement actuel : dans `RangeAttack`, un ennemi encaissé n'est percé par le
+chemin de base (tirs sur le mur qui bloque, pioche si le bot est désarmé) que
+si `boxTakeEnabled` est vrai et que `ShouldTakeEnemyBox` le place à moins de
+`boxTakeMaxDistance` ; sinon il est traité comme un abri ordinaire (le bot se
+rapproche de la dernière position vue, puis prend la boîte une fois à portée).
+`BoxEditPoint` remplace le point de visée standard pendant la prise. Sans
+CustomBots, la règle de base est inchangée.
+
 ## 7. Combo pompe → PM au corps-à-corps (< 15 m)
 
 `ShouldSwapToSmg(Memory, Distance, ShotgunRange, bHasShotgun, bHasSmg, Now)` :
@@ -208,9 +216,12 @@ pompe → PM sous `shotgunRange` dans `ManageWeapon` (`ShouldSwapToSmg`, retour
 à la pompe dès qu'elle est prête). Si la cible sort de `shotgunRange`,
 ou quand le bot ne tient plus la PM, `bCustomComboUsingSmg` est remis à faux :
 au retour au corps-à-corps, la pompe reprend en premier.
+Prise de boîte : `boxTakeEnabled`/`ShouldTakeEnemyBox` (`boxTakeMaxDistance`)
+gatent la percée de `RangeAttack` et `BoxEditPoint` sert de point de visée ;
+la pièce ennemie est cassée par les tirs de base (ou la pioche si désarmé).
 
 Encore au stade helpers, non branchés dans le contrôleur de base : édition
-fenêtre/triangle/reset et prise de mur (pas d'outil d'édition côté
+fenêtre/triangle et `resetEdits` (pas d'outil d'édition côté
 `AAIController`), compteur `RampFloors` synchronisé avec le runtime, et
 émission de `NoteAudioNoise` pour les tirs tiers (seuls les dégâts et le bruit
 de l'attaquant sont notés). Aucune compilation ni boot n'a été réalisé ici.
