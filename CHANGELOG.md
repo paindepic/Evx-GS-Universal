@@ -53,9 +53,23 @@
   6 m par défaut) décident si un ennemi encaissé est percé par le chemin de
   base (tirs sur le mur qui le bloque, pioche si désarmé) ou traité comme un
   abri ordinaire ; `BoxEditPoint` sert de point de visée à hauteur de poitrine.
+- **Édition de mur du bot (Lot B, opt-in)** : `CustomBotsWallEditTick`
+  (`Tick`) remplace le mur plein du bot qui bloque la vue d'un ennemi connu
+  par la fenêtre du même matériau (`WindowC`, sinon `WindowSide`, cherchée dans
+  `AllPlayerBuildableClasses`) via `ABuildingSMActor::ReplaceBuildingActor`
+  (type 1, niveau/miroir conservés, `Placer` nul) quand
+  `combat.boxEditEnabled` est vrai (distance `boxEditMaxDistance`, 40 m) ;
+  `resetEdits` remet le mur plein quand le cerveau ne `Hunt` plus. **Désactivé
+  par défaut** (`boxEditEnabled: false`) : l'appel natif avec contrôleur nul
+  n'a pas pu être testé en boot ici. Le mur ennemi et le triangle restent des
+  helpers.
+- **Focus Loot/Search** : quand le cerveau a choisi l'état `Search` ou `Loot`,
+  `SearchContainer` et `Loot` trient les cibles par distance au point de focus
+  du runtime (`CustomFocusLocation`) au lieu de la position du bot.
 - **Véhicules (Lot C)** : pour une rotation de Tempête dont le bord du
   prochain cercle est à plus de `survival.vehicleMinDistance` (200 m), le
-  contrôleur cherche un Quadcrasher ou un Driftboard à moins de 30 m
+  contrôleur cherche un Quadcrasher, un Driftboard ou un Baller
+  (`MobileBubble`, classes `Octopus`/`Baller`) à moins de 30 m
   (`ChooseVehicleKind`), marche jusqu'à lui, monte par
   `ForceSeatSinglePawn`, le conduit vers le cercle en lui appliquant l'état
   physique d'un conducteur (`ServerUpdatePhysicsParams_Implementation`) et
@@ -87,12 +101,14 @@
   est actif ; les bots ennemis du joueur dans 10 m retiennent le bruit. Le
   piqué de `FreeFalling` passe par `CustomBots::DiveSteering`.
 - **Limites restantes** : utilitaires et pièges restent au niveau des helpers
-  de décision (les bots ne portent pas de gadget) ; les types `MobileBubble`
-  et `Motorboat` de `ChooseVehicleKind` ne sont pas conduits ; l'édition
-  fenêtre/triangle et `resetEdits` ne sont pas branchés (pas d'outil
-  d'édition côté `AAIController`). La conduite des véhicules, le loadout
-  `testbot` Chapitre 2 et le bruit des tirs et des constructions n'ont été
-  vérifiés que statiquement : rien de tout cela n'a été compilé ni booté ici.
+  de décision (les bots ne portent pas de gadget) ; le type `Motorboat` de
+  `ChooseVehicleKind` n'est pas conduit ; l'édition du mur ennemi et le
+triangle restent des helpers, et l'édition fenêtre du mur du bot est
+  désactivée par défaut (`boxEditEnabled: false`, appel natif avec `Placer`
+  nul non testé en boot). La conduite des véhicules (Baller compris), le
+  loadout `testbot` Chapitre 2 et le bruit des tirs et des constructions n'ont
+  été vérifiés que statiquement : rien de tout cela n'a été compilé ni booté
+  ici.
 
 ### Rebrand Evx (vagues 1 et 2)
 
@@ -170,8 +186,9 @@
   `ShouldTakeEnemyBox`, `BoxEditPoint`.
 - **Prise de boîte (partielle)** : `boxTakeEnabled` et `ShouldTakeEnemyBox`
   (`boxTakeMaxDistance`, 6 m) gatent la percée d'un ennemi encaissé et
-  `BoxEditPoint` sert de point de visée ; l'édition fenêtre/triangle et
-  `resetEdits` restent des helpers.
+  `BoxEditPoint` sert de point de visée ; l'édition fenêtre du mur du bot et
+  `resetEdits` sont branchés derrière `boxEditEnabled` (false par défaut),
+  l'édition du mur ennemi et le triangle restent des helpers.
 - **Combo Pompe-PM** sous 15 m (`shotgunRange`) avec strafe/crouch-spam.
 - **Interdiction des escaliers infinis** : plafond de 2 à 3 paliers de rampe
   (`maxRampFloors`, défaut 3).
@@ -184,9 +201,9 @@
   marge de fermeture, tampon de bord de zone (500 uu).
 - **Endgame Tarp** : abri/tunnel bas dans les cercles finaux
   (`endgameTarp`, phase ≥ 2, PV < 60 ou sous tir).
-- **Véhicules** pour les rotations de plus de **200 m** : Quadcrasher et
-  Driftboard conduits vers le cercle (`ChooseVehicleKind`) ; Bulle Mobile et
-  Bateau Chapitre 2 restent des helpers de décision.
+- **Véhicules** pour les rotations de plus de **200 m** : Quadcrasher,
+  Driftboard et Baller (Bulle Mobile) conduits vers le cercle
+  (`ChooseVehicleKind`) ; le Bateau Chapitre 2 reste un helper de décision.
 - **Utilitaires** par priorité : Faille à emporter, Bulle protectrice,
   Boogie-Woogie (joueurs uniquement), Tremplin, Grappin (`ChooseUtility`),
   plus la décision de piège en `Hunt`/`BoxTake`.

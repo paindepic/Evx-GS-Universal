@@ -65,6 +65,10 @@ namespace CustomBots
         bool bBoxTakeEnabled = true;
         bool bResetEdits = true;
         float BoxTakeMaxDistance = 600.0f;
+        // Box edit: the bot's own wall into a window (ReplaceBuildingActor with a null placer, unchecked on a live
+        // build here), off until a boot run turns it on and confirms it.
+        bool bBoxEditEnabled = false;
+        float BoxEditMaxDistance = 4000.0f;
 
         // --- Survival, vehicles and items (04_SURVIVAL_VEHICLES_AND_ITEMS.md) ---
         float HealBandageThreshold = 50.0f;

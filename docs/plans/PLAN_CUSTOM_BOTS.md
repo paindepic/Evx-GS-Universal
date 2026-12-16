@@ -14,7 +14,7 @@ Référence technique : `docs/custom-bots/01_BRAIN_AND_STATES.md` à
   Tarp (`CustomBotsEndgameTarp`), filtre de réanimation (rayon configuré),
   condition d'émote (`CanEmoteAfterElimination`) et véhicules
   (`ChooseVehicleKind`/`vehicleMinDistance` : `CustomBotsUseVehicle` et
-  `CustomBotsVehicleTick`, Quadcrasher et Driftboard).
+  `CustomBotsVehicleTick`, Quadcrasher, Driftboard et Baller).
 - **Bruit et mémoire audio** : `CustomBots::OnBotFired` (appelé par `FireShot`
   à chaque tir d'un bot) et `OnBotDamaged` notent le bruit pour les bots
   ennemis dans `hearingRadius` (`NoteAudioNoise`) ; le snapshot vise
@@ -40,7 +40,11 @@ Référence technique : `docs/custom-bots/01_BRAIN_AND_STATES.md` à
 - **Prise de boîte (Lot B, partielle)** : `boxTakeEnabled` et
   `ShouldTakeEnemyBox` (`boxTakeMaxDistance`) gatent la percée d'un ennemi
   encaissé dans `RangeAttack`, avec `BoxEditPoint` comme point de visée ;
-  l'édition fenêtre/triangle et `resetEdits` restent des helpers.
+  l'édition d'un mur du bot en fenêtre (`CustomBotsWallEditTick`) et le retour
+  au mur plein (`resetEdits`) sont branchés derrière `boxEditEnabled`
+  (**false par défaut**, appel natif avec `Placer` nul non testé en boot) ;
+  l'édition du mur ennemi et le triangle restent des helpers. Search et Loot
+  trient aussi par distance au focus du cerveau.
 - **`testbot` Chapitre 2 (Lot D)** : sur les builds à bots natifs Epic,
   `TestBot` appelle `SpawnBot` puis `GivePhoebeTestBotLoadout` : armes natives
   remplacées par le fusil et la pompe (`SwapGrantedItems`), 300 munitions par
@@ -48,8 +52,8 @@ Référence technique : `docs/custom-bots/01_BRAIN_AND_STATES.md` à
   du bot Phoebe ; message explicite sans inventaire. Vérifié statiquement
   seulement.
 - **Encore au stade décision/helpers, non branché** : utilitaires et pièges
-  (les bots ne portent pas de gadget) ; édition de boîte (pas d'outil
-  d'édition côté `AAIController`) ; types `MobileBubble` et `Motorboat` de
+  (les bots ne portent pas de gadget) ; édition du mur ennemi et triangle (pas
+  d'outil d'édition côté `AAIController`) ; type `Motorboat` de
   `ChooseVehicleKind`.
 - **Non vérifié ici** : compilation MSVC `Release | x64` et boots headless
   (environnement Linux sans MSVC/jeu). Voir `CHANGELOG.md`.
@@ -262,7 +266,7 @@ avancer en parallèle s'ils ne touchent pas les mêmes fichiers du contrôleur.
 
 - [ ] Compilation `Evx.sln` Release x64 propre (3 DLL Evx + copies, 0 erreur).
 - [ ] Boots headless 10.40 + Chapitre 2 + régressions ciblées : `Server ready`, `CustomBots: match init`, aucune nouvelle erreur.
-- [ ] Les lots A à D exécutent leurs décisions en jeu ; chaque test d'acceptation observé (lots A, B (hors boîte/édition), C (hors utilitaires/pièges ; véhicules branchés en statique) et D (dont `testbot` Chapitre 2) branchés en statique ; utilitaires/pièges, édition de boîte, conduite et loadout Chapitre 2 non vérifiés restent à valider ; aucun boot effectué).
+- [ ] Les lots A à D exécutent leurs décisions en jeu ; chaque test d'acceptation observé (lots A, B (hors édition mur ennemi/triangle), C (hors utilitaires/pièges ; véhicules Quadcrasher/Driftboard/Baller branchés en statique) et D (dont `testbot` Chapitre 2) branchés en statique ; édition fenêtre du mur du bot branchée mais désactivée par défaut (`boxEditEnabled`), utilitaires/pièges, édition ennemie, conduite et loadout Chapitre 2 non vérifiés restent à valider ; aucun boot effectué).
 - [ ] `testbot` conforme (loadout complet ou limite Ch2 documentée).
 - [ ] `bots_config.json` pilote nombre, difficulté, debug ; bornes respectées.
 - [ ] 99 bots : budget cerveau < 15 ms/frame, ≤ 4 spawns/tick.

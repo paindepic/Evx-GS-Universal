@@ -43,7 +43,9 @@
     "shotgunRange": 1500.0,
     "boxTakeEnabled": true,
     "resetEdits": true,
-    "boxTakeMaxDistance": 600.0
+    "boxTakeMaxDistance": 600.0,
+    "boxEditEnabled": false,
+    "boxEditMaxDistance": 4000.0
   },
   "survival": {
     "healBandageThreshold": 50.0,

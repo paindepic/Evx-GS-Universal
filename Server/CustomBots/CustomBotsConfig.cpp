@@ -477,6 +477,8 @@ namespace
             Config.bBoxTakeEnabled = ReadBool(Combat, L"boxTakeEnabled", Config.bBoxTakeEnabled);
             Config.bResetEdits = ReadBool(Combat, L"resetEdits", Config.bResetEdits);
             Config.BoxTakeMaxDistance = FMath::Max(ReadFloat(Combat, L"boxTakeMaxDistance", Config.BoxTakeMaxDistance), 0.0f);
+            Config.bBoxEditEnabled = ReadBool(Combat, L"boxEditEnabled", Config.bBoxEditEnabled);
+            Config.BoxEditMaxDistance = FMath::Max(ReadFloat(Combat, L"boxEditMaxDistance", Config.BoxEditMaxDistance), 0.0f);
         }
         if (const FJsonValue* const Survival = Section(Root, L"survival"))
         {

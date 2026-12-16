@@ -3732,6 +3732,8 @@ void FCoreAthenaBotController::Tick(float Now, float DeltaSeconds)
         bCustomTurboBuild = false;
         bCustomEndgameTarp = false;
         CustomBotsResetVehicle();
+        CustomEditedWall = nullptr;
+        CustomEditedWallSolidClass = nullptr;
     }
     TakeTeamScore();
     AFortPlayerPawnAthena* Pawn = GetPawn();
@@ -3977,6 +3979,9 @@ void FCoreAthenaBotController::Tick(float Now, float DeltaSeconds)
         }
         HideEndTime = 0.0f;
     }
+    // CustomBots box edit: opens a window in its own wall between it and a known enemy (combat.boxEditEnabled), and puts
+    // the wall back to solid when the fight is over (resetEdits).
+    CustomBotsWallEditTick(Now, bHeadingForSafeZone);
     // Mid-revive, the bot keeps at it unless an enemy is close or shooting at it.
     if (ReviveDoneAt > 0.0f && (ReviveTarget || RevivePlayer.Get()) && !IsUnderThreat(Now) && ReviveTeammate(Now))
     {
@@ -6716,6 +6721,9 @@ bool FCoreAthenaBotController::Loot(float Now, float MaxDistance)
     // The nearest wanted pickup, looked for every second. The one the bot is going for (its goal) is kept unless another
     // is less than half as far; one it only noted (farther than this call looks) gives way to whatever is nearest.
     const bool bCommitted = Goal == ECoreAthenaBotGoal::Loot;
+    // CustomBots: when the brain chose this pickup (Loot state with its focus), the nearest to that focus comes first.
+    const bool bCustomFocus = CustomBots::IsEnabled() && bCustomHasFocus && CustomBrainState == static_cast<uint8_t>(CustomBots::EBrainState::Loot);
+    const FVector FromLocation = bCustomFocus ? CustomFocusLocation : Location;
     if (Now >= NextLootSearch && (!Target || !bCommitted || Dist2D(LocationOf(Target), Location) > 1000.0f))
     {
         NextLootSearch = Now + 1.0f;
@@ -6732,7 +6740,7 @@ bool FCoreAthenaBotController::Loot(float Now, float MaxDistance)
                 continue;
             }
             FFortItemEntry& PickupEntry = Pickup->PrimaryPickupItemEntry;
-            const float Distance = (Entry.Location - Location).Size();
+            const float Distance = (Entry.Location - FromLocation).Size();
             if (Distance < Best && FMath::Abs(Entry.Location.Z - Location.Z) < 800.0f && WantsPickup(PickupEntry.ItemDefinition, Entry.bWeapon, Entry.bConsumable))
             {
                 Best = Distance;
@@ -8646,6 +8654,9 @@ bool FCoreAthenaBotController::SearchContainer(float Now, float MaxDistance)
         return false;
     }
     const FVector Location = LocationOf(Pawn);
+    // CustomBots: when the brain chose this container (Search state with its focus), the nearest to that focus comes first.
+    const bool bCustomFocus = CustomBots::IsEnabled() && bCustomHasFocus && CustomBrainState == static_cast<uint8_t>(CustomBots::EBrainState::Search);
+    const FVector FromLocation = bCustomFocus ? CustomFocusLocation : Location;
     // One the bot only noted (it isn't its goal) gives way to the nearest when it looks again.
     if (Target && Goal != ECoreAthenaBotGoal::Search && SearchUntil <= 0.0f && Now >= NextContainerSearch)
     {
@@ -8661,7 +8672,7 @@ bool FCoreAthenaBotController::SearchContainer(float Now, float MaxDistance)
         for (const FCoreAthenaBotContainer& Entry : Manager->GetContainers())
         {
             ABuildingContainer* Container = Entry.Container.Get();
-            const float Distance = Dist2D(Entry.Location, Location) * (Entry.bChest ? 0.8f : 1.0f);
+            const float Distance = Dist2D(Entry.Location, FromLocation) * (Entry.bChest ? 0.8f : 1.0f);
             if (Container && (Entry.bChest || bWantsAmmo) && !IsUnreachable(Container) && Distance < Best && FMath::Abs(Entry.Location.Z - Location.Z) < 800.0f
                 && !IsTakenByTeammate(Container) && (!bLeashed || Dist2D(Entry.Location, LeashAround) <= LeashRadius))
             {
@@ -9319,6 +9330,54 @@ static UClass* PlayerBuildingClass(int32_t Piece, int32_t MaterialKind)
     return Classes[Piece][MaterialKind];
 }
 
+// CustomBots box edit: the edited window class of a bot's solid wall, from the game state's AllPlayerBuildableClasses
+// (what AFortPlayerController::ServerEditBuildingActor's CanBePlacedByPlayer check reads): the material's WindowC, or
+// WindowSide where the build has no WindowC. Null where the build has neither (the edit is left out).
+static UClass* CustomWindowClassForWall(const TArray<UClass*>& BuildableClasses, int32_t MaterialKind)
+{
+    static UClass* Classes[3] = {};
+    static bool bLogged[3] = {};
+    if (MaterialKind < 0 || MaterialKind > 2 || BuildableClasses.Num() == 0)
+    {
+        return nullptr;
+    }
+    if (!Classes[MaterialKind])
+    {
+        UClass* const SolidClass = PlayerBuildingClass(0, MaterialKind);
+        const FString SolidName = SolidClass ? SolidClass->GetName() : FString();
+        const FString WindowName = SolidName.Replace(L"Solid", L"WindowC");
+        const FString SideName = SolidName.Replace(L"Solid", L"WindowSide");
+        UClass* Side = nullptr;
+        for (UClass* Class : BuildableClasses)
+        {
+            if (!Class || !Class->IsChildOf(ABuildingSMActor::StaticClass()))
+            {
+                continue;
+            }
+            const FString Name = Class->GetName();
+            if (!SolidName.IsEmpty() && Name.Equals(WindowName, ESearchCase::CaseSensitive))
+            {
+                Classes[MaterialKind] = KeepLoaded(Class);
+                break;
+            }
+            if (!SolidName.IsEmpty() && Name.Equals(SideName, ESearchCase::CaseSensitive))
+            {
+                Side = Class;
+            }
+        }
+        if (!Classes[MaterialKind] && Side)
+        {
+            Classes[MaterialKind] = KeepLoaded(Side);
+        }
+        if (!Classes[MaterialKind] && !bLogged[MaterialKind])
+        {
+            bLogged[MaterialKind] = true;
+            UE_LOG(LogAthenaBots, Warning, TEXT("Battle Royale bots: no edited window class for %s (the box edit is left out)"), *SolidName);
+        }
+    }
+    return Classes[MaterialKind];
+}
+
 static UBuildingStructuralSupportSystem* StructuralSupportSystemOf(UWorld* World)
 {
     AFortGameStateZone* GameState = World ? Cast<AFortGameStateZone>(reinterpret_cast<UObject*>(World->GetGameState())) : nullptr;
@@ -9889,6 +9948,141 @@ bool FCoreAthenaBotController::CustomBotsEndgameTarp(float Now)
 #endif
 }
 
+void FCoreAthenaBotController::CustomBotsWallEditTick(float Now, bool bHeadingForSafeZone)
+{
+#if WITH_SERVER_CODE
+    if (!CustomBots::IsEnabled())
+    {
+        return;
+    }
+    const CustomBots::FConfig& Config = CustomBots::GetConfig();
+    AFortPlayerPawnAthena* Pawn = GetPawn();
+    AFortPlayerStateAthena* PlayerState = GetPlayerState();
+    if (!Pawn || Pawn->bIsDBNO || State != ECoreAthenaBotState::Landed || !PlayerState)
+    {
+        CustomEditedWall = nullptr;
+        CustomEditedWallSolidClass = nullptr;
+        return;
+    }
+    ABuildingSMActor* Edited = CustomEditedWall.Get() ? Cast<ABuildingSMActor>(CustomEditedWall.Get()) : nullptr;
+    if (CustomEditedWall.Get() && (!Edited || Edited->bDestroyed || Edited->IsPendingKill()))
+    {
+        CustomEditedWall = nullptr;
+        CustomEditedWallSolidClass = nullptr;
+        Edited = nullptr;
+    }
+    // The fight is over (the brain no longer hunts a known enemy): the window goes back to a solid wall (resetEdits).
+    const bool bFightOver = CustomBrainState != static_cast<uint8_t>(CustomBots::EBrainState::Hunt) || !bCustomHasFocus;
+    if (Edited && Config.bResetEdits && bFightOver && Now - CustomEditedWallAt > 1.5f && CustomEditedWallSolidClass && Natives::ABuildingSMActor_ReplaceBuildingActorIndex >= 0)
+    {
+        ABuildingSMActor* Restored = CallVirtual<ABuildingSMActor*>(Edited, Natives::ABuildingSMActor_ReplaceBuildingActorIndex, static_cast<uint8_t>(1), CustomEditedWallSolidClass,
+            Edited->CurrentBuildingLevel, 0, static_cast<bool>(Edited->bMirrored), static_cast<AFortPlayerController*>(nullptr));
+        if (Restored)
+        {
+            if (ABuildingActor::HasPlayerPlaced())
+            {
+                Restored->bPlayerPlaced = true;
+            }
+            Restored->SetTeam(PlayerState->TeamIndex);
+            UAthenaNavSystem::AddDirtyArea(Restored);
+            static int32_t LoggedRestores = 0;
+            if (LoggedRestores++ < 12)
+            {
+                UE_LOG(LogAthenaBots, Log, TEXT("Battle Royale bots: %s puts %s back to a solid wall (resetEdits)"), *BotName, *NameOf(reinterpret_cast<UObject*>(Restored)));
+            }
+        }
+        CustomEditedWall = nullptr;
+        CustomEditedWallSolidClass = nullptr;
+        NextCustomWallEditAt = Now + 2.0f;
+        return;
+    }
+    if (Edited || bHeadingForSafeZone || bCustomDriving || BuildQueue.Descriptors.Num() > 0 || !Config.bBoxEditEnabled || Now < NextCustomWallEditAt || !HasUsableWeapon())
+    {
+        return;
+    }
+    if (CustomBrainState != static_cast<uint8_t>(CustomBots::EBrainState::Hunt) || !bCustomHasFocus)
+    {
+        return;
+    }
+    const FVector Location = LocationOf(Pawn);
+    if ((CustomFocusLocation - Location).SizeSquared() > Config.BoxEditMaxDistance * Config.BoxEditMaxDistance)
+    {
+        return;
+    }
+    // The bot's own solid wall between it and the enemy (aimed at the chest, as IsTargetBoxedIn does).
+    const FVector Eye(Location.X, Location.Y, Location.Z + 60.0f);
+    const FVector Aim(CustomFocusLocation.X, CustomFocusLocation.Y, CustomFocusLocation.Z + 40.0f);
+    FVector Hit;
+    UObject* HitActor = nullptr;
+    UObject* HitComponent = nullptr;
+    if (!UKismetSystemLibrary::LineTraceSingle(Pawn, Eye, Aim, 0, false, true, Hit, HitActor, HitComponent))
+    {
+        return;
+    }
+    ABuildingSMActor* Wall = HitActor ? Cast<ABuildingSMActor>(HitActor) : nullptr;
+    if (!Wall || Wall->bDestroyed || Wall->IsPendingKill() || static_cast<uint8_t>(Wall->Team) != static_cast<uint8_t>(PlayerState->TeamIndex))
+    {
+        return;
+    }
+    int32_t MaterialKind = -1;
+    for (int32_t Kind = 0; Kind < 3; ++Kind)
+    {
+        UClass* const SolidClass = PlayerBuildingClass(0, Kind);
+        if (SolidClass && reinterpret_cast<UObject*>(Wall)->IsA(SolidClass))
+        {
+            MaterialKind = Kind;
+            break;
+        }
+    }
+    if (MaterialKind < 0)
+    {
+        return;
+    }
+    UWorld* World = Manager->GetGameMode() ? Manager->GetGameMode()->GetWorld() : nullptr;
+    AFortGameStateZone* GameState = World ? Cast<AFortGameStateZone>(reinterpret_cast<UObject*>(World->GetGameState())) : nullptr;
+    if (!GameState || !AFortGameStateZone::HasAllPlayerBuildableClasses() || Natives::ABuildingSMActor_ReplaceBuildingActorIndex < 0)
+    {
+        return;
+    }
+    UClass* const WindowClass = CustomWindowClassForWall(GameState->AllPlayerBuildableClasses, MaterialKind);
+    if (!WindowClass)
+    {
+        NextCustomWallEditAt = Now + 5.0f;
+        return;
+    }
+    // Replacement type 1 (edited), as AFortPlayerController::ServerEditBuildingActor does: the new piece takes the old
+    // one's place, level, mirroring and team. The bot has no AFortPlayerController, so the placer is null (the game
+    // initializes the new piece with the old one's OwnerPersistentID, -1 in Battle Royale).
+    NextCustomWallEditAt = Now + 1.5f;
+    ABuildingSMActor* Window = CallVirtual<ABuildingSMActor*>(Wall, Natives::ABuildingSMActor_ReplaceBuildingActorIndex, static_cast<uint8_t>(1), WindowClass,
+        Wall->CurrentBuildingLevel, 0, static_cast<bool>(Wall->bMirrored), static_cast<AFortPlayerController*>(nullptr));
+    if (!Window)
+    {
+        static int32_t LoggedFailed = 0;
+        if (LoggedFailed++ < 6)
+        {
+            UE_LOG(LogAthenaBots, Warning, TEXT("Battle Royale bots: %s could not edit its %s into a window (ReplaceBuildingActor returned none)"), *BotName, *NameOf(reinterpret_cast<UObject*>(Wall)));
+        }
+        return;
+    }
+    if (ABuildingActor::HasPlayerPlaced())
+    {
+        Window->bPlayerPlaced = true;
+    }
+    Window->SetTeam(PlayerState->TeamIndex);
+    UAthenaNavSystem::AddDirtyArea(Window);
+    CustomEditedWall = Window;
+    CustomEditedWallSolidClass = PlayerBuildingClass(0, MaterialKind);
+    CustomEditedWallAt = Now;
+    static int32_t LoggedEdits = 0;
+    if (LoggedEdits++ < 24)
+    {
+        UE_LOG(LogAthenaBots, Log, TEXT("Battle Royale bots: %s edits its %s into %s for a window on the enemy %.0f m away"), *BotName, *NameOf(reinterpret_cast<UObject*>(Wall)),
+            *NameOf(reinterpret_cast<UObject*>(Window)), (CustomFocusLocation - Location).Size() / 100.0f);
+    }
+#endif
+}
+
 #if WITH_SERVER_CODE
 // The RPC a pawn takes to leave a vehicle (AFortPlayerPawn::ServerOnExitVehicle, intact in the builds with vehicles; the
 // Pirate Cannon's fire calls it through this UFunction, FortWeaponRangedMountedCannon.cpp). Null where the build has none.
@@ -9909,8 +10103,9 @@ static bool LeaveVehicle(AFortPlayerPawn* Pawn)
     return Params.Call(Pawn);
 }
 
-// The ChooseVehicleKind kinds the layer drives: a Quadcrasher (its blueprint's name carries "Quad") and the Driftboard,
-// Chapter 1's Hoverboard (JackalVehicle_Athena_C, FortGameModeAthena's map rows). The others are left alone.
+// The ChooseVehicleKind kinds the layer drives: a Quadcrasher (its blueprint's name carries "Quad"), the Driftboard,
+// Chapter 1's Hoverboard (JackalVehicle_Athena_C, FortGameModeAthena's map rows), and the Baller, Chapter 1's
+// MobileBubble (OctopusVehicle_C, AFortOctopusVehicle). The Motorboat is left alone.
 static CustomBots::EVehicleKind VehicleKindOf(const AActor* Actor)
 {
     const FString ClassName = Actor && Actor->GetClass() ? Actor->GetClass()->GetName() : FString();
@@ -9922,6 +10117,10 @@ static CustomBots::EVehicleKind VehicleKindOf(const AActor* Actor)
     {
         return CustomBots::EVehicleKind::Hoverboard;
     }
+    if (ClassName.Contains(L"Octopus") || ClassName.Contains(L"Baller"))
+    {
+        return CustomBots::EVehicleKind::MobileBubble;
+    }
     return CustomBots::EVehicleKind::None;
 }
 #endif
@@ -9930,7 +10129,7 @@ bool FCoreAthenaBotController::CustomBotsUseVehicle(float Now)
 {
 #if WITH_SERVER_CODE
     // CustomBots Lot C: a long storm rotation (the next circle's edge farther than vehicleMinDistance, 200 m by default).
-    // A Quadcrasher or Driftboard within 3000 uu is picked by ChooseVehicleKind; the bot walks to it and ForceSeatSinglePawn
+    // A Quadcrasher, Driftboard or Baller within 3000 uu is picked by ChooseVehicleKind; the bot walks to it and ForceSeatSinglePawn
     // seats it (-1: the vehicle's own seat choice), as AFortAthenaMutator_DeployToVehicle seats a player. False leaves the
     // turn to the base Storm path on foot.
     if (!CustomBots::IsEnabled() || bCustomDriving)
@@ -9967,8 +10166,10 @@ bool FCoreAthenaBotController::CustomBotsUseVehicle(float Now)
         {
             AFortAthenaVehicle* Quad = nullptr;
             AFortAthenaVehicle* Hover = nullptr;
+            AFortAthenaVehicle* Bubble = nullptr;
             float QuadDistance = 0.0f;
             float HoverDistance = 0.0f;
+            float BubbleDistance = 0.0f;
             for (AActor* Actor : UGameplayStatics::GetAllActorsOfClass(Pawn, VehicleClass))
             {
                 AFortAthenaVehicle* Vehicle = Cast<AFortAthenaVehicle>(Actor);
@@ -9992,11 +10193,16 @@ bool FCoreAthenaBotController::CustomBotsUseVehicle(float Now)
                     Hover = Vehicle;
                     HoverDistance = Distance;
                 }
+                else if (Kind == CustomBots::EVehicleKind::MobileBubble && (!Bubble || Distance < BubbleDistance))
+                {
+                    Bubble = Vehicle;
+                    BubbleDistance = Distance;
+                }
             }
-            // ChooseVehicleKind: the rotation's vehicle priority among those near the bot; the kinds the layer doesn't
-            // drive (MobileBubble, Motorboat) stay out of its flags.
-            const CustomBots::EVehicleKind Chosen = CustomBots::ChooseVehicleKind(DistanceToSafeZone, false, Quad != nullptr, Hover != nullptr, false, false, Config.VehicleMinDistance);
-            Target = Chosen == CustomBots::EVehicleKind::Quadcrasher ? Quad : Chosen == CustomBots::EVehicleKind::Hoverboard ? Hover : nullptr;
+            // ChooseVehicleKind: the rotation's vehicle priority among those near the bot; the Motorboat stays out of its
+            // flags (it is a Chapter 2 vehicle, where Epic's own bots run).
+            const CustomBots::EVehicleKind Chosen = CustomBots::ChooseVehicleKind(DistanceToSafeZone, false, Quad != nullptr, Hover != nullptr, Bubble != nullptr, false, Config.VehicleMinDistance);
+            Target = Chosen == CustomBots::EVehicleKind::Quadcrasher ? Quad : Chosen == CustomBots::EVehicleKind::Hoverboard ? Hover : Chosen == CustomBots::EVehicleKind::MobileBubble ? Bubble : nullptr;
             if (Target)
             {
                 CustomVehicleTarget = Target;
@@ -10004,8 +10210,9 @@ bool FCoreAthenaBotController::CustomBotsUseVehicle(float Now)
                 static int32_t LoggedPicks = 0;
                 if (LoggedPicks++ < 24)
                 {
-                    UE_LOG(LogAthenaBots, Log, TEXT("Battle Royale bots: %s heads for a %s at %.0f m (%.0f m past the next circle's edge)"), *BotName,
-                        Chosen == CustomBots::EVehicleKind::Quadcrasher ? L"Quadcrasher" : L"Driftboard", Dist2D(Location, LocationOf(Target)) / 100.0f, DistanceToSafeZone / 100.0f);
+                    const wchar_t* const KindName = Chosen == CustomBots::EVehicleKind::Quadcrasher ? L"Quadcrasher" : Chosen == CustomBots::EVehicleKind::Hoverboard ? L"Driftboard" : L"Baller";
+                    UE_LOG(LogAthenaBots, Log, TEXT("Battle Royale bots: %s heads for a %s at %.0f m (%.0f m past the next circle's edge)"), *BotName, KindName,
+                        Dist2D(Location, LocationOf(Target)) / 100.0f, DistanceToSafeZone / 100.0f);
                 }
             }
         }

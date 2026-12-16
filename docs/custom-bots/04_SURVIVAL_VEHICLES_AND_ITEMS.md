@@ -94,7 +94,8 @@ bHasMobileBubble, bHasMotorboat, MinDistance)` :
 - `MinDistance = vehicleMinDistance` (défaut 20000 uu = 200 m). En dessous, le
   bot y va à pied (plus rapide que monter et descendre).
 - Chapitre 1 : Quadcrasher, Hoverboard (planche de glisse), Bulle Mobile
-  (Ballon/Bulle). Chapitre 2 : ajout du Bateau (`Motorboat`) sur l'eau.
+  (Baller, `OctopusVehicle_C` / `AFortOctopusVehicle`). Chapitre 2 : ajout du
+  Bateau (`Motorboat`) sur l'eau.
 - La détection des véhicules à proximité se fait par recherche d'acteurs
   (`AFortAthenaVehicle` et sous-classes) dans un rayon de 3000 uu autour du
   bot ; l'entrée/sortie de siège utilise les fonctions de véhicule restaurées
@@ -107,9 +108,11 @@ bHasMobileBubble, bHasMotorboat, MinDistance)` :
   rejoindre le cercle et que le bord du prochain cercle est à plus de
   `vehicleMinDistance`) cherche toutes les 2 s les `AFortAthenaVehicle` à
   moins de 3000 uu et retient les Quadcrasher (nom de classe contenant
-  `Quad`) et les Driftboard / Hoverboard (`Jackal`, `Driftboard`). Il les
-  passe à `ChooseVehicleKind` ; les types `MobileBubble` et `Motorboat` ne
-  sont pas passés (non conduits pour l'instant).
+  `Quad`), les Driftboard / Hoverboard (`Jackal`, `Driftboard`) et les Baller
+  (`MobileBubble` : `Octopus`, `Baller`). Il les passe à `ChooseVehicleKind` ;
+  le type `Motorboat` n'est pas passé (véhicule Chapitre 2, où les bots natifs
+  d'Epic tournent). Les Baller utilisent le même chemin générique
+  `AFortAthenaVehicle` (siège, état physique, sortie) que les Quadcrasher.
 - Le bot marche jusqu'au véhicule choisi (`MoveTowards`), puis entre par
   `AFortAthenaVehicle::ForceSeatSinglePawn(Pawn, -1)` s'il est à moins de
   2,5 m ; un siège refusé ou un trajet de plus de 20 s le renvoie au chemin
@@ -198,15 +201,15 @@ tampon, urgence quand le rétrécissement est à 15 s ou moins),
 `CustomBotsEndgameTarp` (trois murs + toit via `StartBuildingQueue`,
 cooldown), dégâts de tempête de secours, et véhicules (`ChooseVehicleKind`,
 `vehicleMinDistance`) via `CustomBotsUseVehicle` / `CustomBotsVehicleTick`
-(conduite des Quadcrasher et Driftboard par l'état physique conducteur de
-`AFortAthenaVehicle`, sortie par `ServerOnExitVehicle`, repli à pied si
-refus ou blocage).
+(conduite des Quadcrasher, Driftboard et Baller par l'état physique
+conducteur de `AFortAthenaVehicle`, sortie par `ServerOnExitVehicle`, repli à
+pied si refus ou blocage).
 
 Déjà assuré par le contrôleur de base : annulation des soins en combat, boîte
 de soin.
 
 Encore au stade helpers, non branchés : `ChooseUtility` et la pose de pièges
-(les bots ne portent ni gadget, ni piège, ni outil de pose). Les types
-`MobileBubble` et `Motorboat` de `ChooseVehicleKind` restent aussi des
-helpers. Le branchement des véhicules n'a été vérifié que statiquement : aucune
-compilation MSVC ni boot en match n'a été réalisé ici.
+(les bots ne portent ni gadget, ni piège, ni outil de pose). Le type
+`Motorboat` de `ChooseVehicleKind` reste un helper. Le branchement des
+véhicules (dont le Baller, non conduits jusqu'ici) n'a été vérifié que
+statiquement : aucune compilation MSVC ni boot en match n'a été réalisé ici.

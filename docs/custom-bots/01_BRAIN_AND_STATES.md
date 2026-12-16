@@ -413,7 +413,9 @@ Structure JSON complète (toutes les clés, valeur = défaut) :
     "shotgunRange": 1500.0,
     "boxTakeEnabled": true,
     "resetEdits": true,
-    "boxTakeMaxDistance": 600.0
+    "boxTakeMaxDistance": 600.0,
+    "boxEditEnabled": false,
+    "boxEditMaxDistance": 4000.0
   },
   "survival": {
     "healBandageThreshold": 50.0,
@@ -561,16 +563,23 @@ Intégration des exécuteurs (mise à jour) :
   turbo-build, endgame tarp, matériaux ;
 - le contrôleur applique Storm (rotation), Regroup (`StayWithTeam`), Hunt
   (avancée vers la dernière position connue), la priorité d'objectif du
-  cerveau, `ChooseHealItem`, `CustomBotsTurboBuild`, `CustomBotsEndgameTarp`,
-  le filtre de réanimation, la condition d'émote et les véhicules de
-  rotation (`ChooseVehicleKind` : Quadcrasher, Driftboard ; doc 04).
+  cerveau (Search et Loot trient aussi par distance au focus du cerveau),
+  `ChooseHealItem`, `CustomBotsTurboBuild`, `CustomBotsEndgameTarp`, le filtre
+  de réanimation, la condition d'émote et les véhicules de rotation
+  (`ChooseVehicleKind` : Quadcrasher, Driftboard, Baller ; doc 04).
+- l'édition d'un mur du bot en fenêtre (`combat.boxEditEnabled`) est branchée
+  dans le contrôleur mais **désactivée par défaut** tant qu'elle n'a pas été
+  testée en boot (appel natif `ReplaceBuildingActor` avec contrôleur nul) ;
+  `resetEdits` remet le mur plein quand le combat est fini (doc 03).
 
 Limites connues et travail restant :
 
-- Utilitaires/pièges et édition de boîte (`resetEdits`) restent au niveau des
-  helpers de décision : pas de chemin d'exécution correspondant dans le
-  contrôleur de base, donc pas branchés (voir doc 03 et 04). Les véhicules
-  sont branchés pour les Quadcrasher et Driftboard mais non vérifiés en match.
+- Utilitaires/pièges restent au niveau des helpers de décision : pas de
+  chemin d'exécution correspondant dans le contrôleur de base, donc pas
+  branchés (voir doc 03 et 04). L'édition fenêtre/triangle de la boîte ennemie
+  reste un helper ; seule la fenêtre dans le mur du bot est branchée (opt-in
+  `boxEditEnabled`, défaut false). Les véhicules sont branchés pour les
+  Quadcrasher, Driftboard et Baller mais non vérifiés en match.
 - Sur les builds à bots natifs Epic (Chapitre 2), `testbot` donne le loadout
   (AR, pompe, soins, 500 matériaux) à l'inventaire du bot Phoebe, mais cela
   n'a été vérifié que statiquement (ni compilation ni boot 12.x ici).
