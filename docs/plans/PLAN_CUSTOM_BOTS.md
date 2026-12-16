@@ -1,11 +1,24 @@
 # Plan — Création et mise en service des bots custom
 
+> **Projet en alpha — en cours de construction et de test. Rien n'est garanti.**
+
 Document de planification. Aucun code C++ n'est modifié par ce plan.
 Référence technique : `docs/custom-bots/01_BRAIN_AND_STATES.md` à
 `06_BUILD_FIGHT.md`.
 
 ## 0. Statut d'intégration (mis à jour)
 
+- **Farm actif, valeur des armes et coffres (v1.5.0)** : `WeaponValue` note
+  chaque arme (DPS, rareté, bonus boss légendaire/mythique, type) ;
+  `IsBetterWeapon` et `WeaponSlotFor` s'en servent pour les échanges (la
+  meilleure valeur remplace la plus faible en inventaire plein). `Loot`
+  choisit les pickups au score distance × priorité de rareté et le journal
+  affiche rareté et valeur. `SearchContainer` ouvre les coffres tant qu'une
+  arme est sous légendaire, qu'il manque des munitions (< 120) ou des soins
+  (< 2 types), et aussi sur un conteneur désigné par l'état `Search`.
+  `Harvest` cherche une cible jusqu'à 25 m (`SphereOverlapActors` + trace de
+  vue) et marche jusqu'à elle quand rien n'est à moins de 8 m. Compilation CI
+  OK (v1.5.0) ; boot en jeu restant à faire.
 - **Boss/sbires MANG et rythme de build (v1.4.0)** : `FCoreAthenaBotManager`
   expose `BossPawns` (`GetBossPawns()`) pour les sbires et boss MANG 12.00
   (pawns player-bot AI, drapeaux kill feed/points ou nom `MANG`/`Hench`/`Boss`).
@@ -19,7 +32,8 @@ Référence technique : `docs/custom-bots/01_BRAIN_AND_STATES.md` à
   partie ; `earlyGameBuildChance` (0,05) gate `DefensiveBuilding`, `Bunker`,
   `CustomBotsTurboBuild` et la boîte de retraite critique au début
   (`ShouldAllowBuild`, `ShouldStartBuildFight`). Vérifié localement (g++ sur
-  `CustomBotsCombat.cpp`, JSON valide) ; compilation CI et boot restent à faire.
+  `CustomBotsCombat.cpp`, JSON valide) et compilation CI OK (v1.4.0) ; boot
+  restant à faire.
 - **Bulle protectrice et pose de pièges (v1.3.0)** : `UseShieldBubble` lit
   `UFortGadgetItemDefinition::AbilitySet`, donne ses aptitudes au pawn et
   active l'aptitude `Bubble`/`Shield` (sinon la première), avec repli de

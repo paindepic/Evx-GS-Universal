@@ -1,5 +1,22 @@
 # Changelog — Evx (EvolutionX)
 
+## [v1.5.1] — 16 décembre 2026
+
+### Statut du projet — alpha, en construction et en test
+
+- **Avertissement intégré au dépôt** : le `README.md` (français et anglais)
+  affiche maintenant un badge et un encadré **ALPHA — en test — en
+  construction — rien n'est garanti**, avec un tableau de statut.
+- **Documentation** : l'avertissement est repris en tête de
+  `docs/custom-bots/01_BRAIN_AND_STATES.md` et de
+  `docs/plans/PLAN_CUSTOM_BOTS.md`. Le plan d'intégration documente aussi la
+  v1.5.0 (valeur des armes, choix du loot, coffres, farm actif).
+- **Rappel** : EvolutionX reste un projet expérimental en alpha. Le code
+  compile via la CI et les modules purs sont testés, mais rien n'est garanti
+  en jeu : bugs, plantages ou fonctionnalités incomplètes restent possibles.
+
+Evx ❤️
+
 ## [v1.5.0] — 16 décembre 2026
 
 ### CustomBots — Farm actif, valeur des armes et ouverture des coffres

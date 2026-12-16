@@ -7,6 +7,7 @@
   <a href="https://discord.gg/coreuni"><img alt="Discord Core" src="https://img.shields.io/badge/Discord-coreuni-5865F2?style=for-the-badge&amp;logo=discord&amp;logoColor=white" /></a>
   <a href="https://github.com/paindepic/Evx-GS-Universal/releases/latest"><img alt="Dernière release" src="https://img.shields.io/github/v/release/paindepic/Evx-GS-Universal?style=for-the-badge&amp;label=release&amp;color=22d3ee" /></a>
   <a href="LICENSE"><img alt="Licence GPL-3.0" src="https://img.shields.io/badge/licence-GPL--3.0-a78bfa?style=for-the-badge" /></a>
+  <a href="#-statut-du-projet"><img alt="Statut : ALPHA — en test, en construction" src="https://img.shields.io/badge/statut-ALPHA%20%C2%B7%20en%20test%20%C2%B7%20en%20construction-red?style=for-the-badge" /></a>
 </p>
 
 <p align="center">
@@ -18,6 +19,18 @@
 ## Français
 
 **EvolutionX (Evx)** est un **mod de [Core V2](https://github.com/PongooDev/CoreV2)** pour Fortnite. Il reprend le gameserver communautaire de PongooDev et ajoute une couche **CustomBots AI** : des bots qui analysent la situation, prennent des décisions, construisent vite et se battent comme de vrais joueurs.
+
+> [!WARNING]
+> **Projet en alpha — en cours de construction et de test. Rien n'est garanti.**
+> EvolutionX est un projet expérimental en développement actif. Des fonctionnalités peuvent être incomplètes, instables ou non vérifiées en jeu, et le comportement peut changer à tout moment. Utilisez-le à vos risques : aucune garantie de stabilité, de compatibilité ou de fonctionnement n'est fournie.
+
+### 🚧 Statut du projet
+
+| Statut | À retenir |
+| --- | --- |
+| **Alpha** | Version de test, en construction permanente. |
+| **En test** | Le code compile (CI) et les modules purs sont testés, mais le comportement complet en match n'est pas garanti. |
+| **Rien n'est garanti** | Des bugs, des plantages ou des fonctionnalités incomplètes sont possibles. |
 
 > **Origine du projet.** EvolutionX est un mod communautaire non officiel de Core V2. Tout le crédit de la base revient à **PongooDev** et aux contributeurs de Core V2.
 > Code source d'origine : **[PongooDev/CoreV2](https://github.com/PongooDev/CoreV2)** · Discord officiel de Core : **[discord.gg/coreuni](https://discord.gg/coreuni)**.
@@ -92,6 +105,18 @@ Sortie : `x64\Release\Core.dll`, `CoreClient.dll` et `CoreRedirect.dll`.
 ## English
 
 **EvolutionX (Evx)** is a **mod of [Core V2](https://github.com/PongooDev/CoreV2)** for Fortnite. It builds on PongooDev's community gameserver and adds a **CustomBots AI** layer: bots that read the situation, make decisions, build fast and fight like real players.
+
+> [!WARNING]
+> **Alpha project — under construction and still being tested. Nothing is guaranteed.**
+> EvolutionX is an experimental project in active development. Features may be incomplete, unstable or not verified in game, and behaviour may change at any time. Use it at your own risk: no guarantee of stability, compatibility or working behaviour is provided.
+
+### 🚧 Project status
+
+| Status | What to know |
+| --- | --- |
+| **Alpha** | Test version, under constant construction. |
+| **In testing** | The code builds (CI) and the pure modules are tested, but full match behaviour is not guaranteed. |
+| **Nothing is guaranteed** | Bugs, crashes and incomplete features are possible. |
 
 > **Project origin.** EvolutionX is an unofficial community mod of Core V2. All credit for the base goes to **PongooDev** and the Core V2 contributors.
 > Original source: **[PongooDev/CoreV2](https://github.com/PongooDev/CoreV2)** · Official Core Discord: **[discord.gg/coreuni](https://discord.gg/coreuni)**.
