@@ -4,7 +4,7 @@
 #include "CustomBots/CustomBotsTypes.h"
 #include "Math/Vector.h"
 
-// Squad play, revives, emotes, debug labels and the testbot command
+// Squad play, revives, emotes and debug labels
 // (docs/custom-bots/05_TEAMPLAY_AND_DEBUG_TOOLS.md).
 namespace CustomBots
 {
@@ -23,6 +23,6 @@ namespace CustomBots
     // The debug label shown above a bot: "[STATE] Name".
     FString FormatOverheadLabel(EBrainState State, const FString& BotName);
 
-    // The console/chat command that spawns one bot in front of the player.
-    bool IsTestBotCommand(const FString& Message);
+    // The same label for a live display state (including TURBO-BUILD and HEAL).
+    FString FormatDebugLabel(const wchar_t* StateLabel, const FString& BotName);
 }

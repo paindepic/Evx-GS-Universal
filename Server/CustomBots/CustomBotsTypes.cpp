@@ -8,16 +8,16 @@ namespace CustomBots
     {
         switch (State)
         {
-        case EBrainState::None: return L"None";
-        case EBrainState::TravelToPOI: return L"TravelToPOI";
-        case EBrainState::Loot: return L"Loot";
-        case EBrainState::Harvest: return L"Harvest";
-        case EBrainState::Search: return L"Search";
-        case EBrainState::Hunt: return L"Hunt";
-        case EBrainState::Storm: return L"Storm";
-        case EBrainState::Regroup: return L"Regroup";
-        case EBrainState::Wander: return L"Wander";
-        default: return L"Unknown";
+        case EBrainState::None: return L"NONE";
+        case EBrainState::TravelToPOI: return L"TRAVELTOPOI";
+        case EBrainState::Loot: return L"LOOT";
+        case EBrainState::Harvest: return L"HARVEST";
+        case EBrainState::Search: return L"SEARCH";
+        case EBrainState::Hunt: return L"HUNT";
+        case EBrainState::Storm: return L"STORM";
+        case EBrainState::Regroup: return L"REGROUP";
+        case EBrainState::Wander: return L"WANDER";
+        default: return L"UNKNOWN";
         }
     }
 

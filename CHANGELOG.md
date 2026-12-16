@@ -90,12 +90,20 @@
 - **Emotes humaines** après élimination : uniquement si aucun ennemi à moins
   de 45 m (`emoteSafeDistance`) et hors combat depuis 4 s
   (`emoteCombatQuietTime`).
-- **Commande `testbot`** : alias de `UFortCheatManager::SpawnBot` dans la table
-  `CoreCommands` (`cheat testbot`) — 1 bot armé autour du joueur sur les builds
-  à bots natifs (11.00+).
-- **Debug `[STATE] Nom`** : `FormatOverheadLabel` / `BuildOverheadLabel` et
-  journal des transitions `CustomBots: <ancien> -> <nouveau> ([État] Nom)`
-  avec `debugLog: true`.
+- **Commande `testbot`** : `UFortCheatManager::TestBot` dans la table
+  `CoreCommands` (`cheat testbot`) — fait apparaître `Bot_1` devant le joueur
+  sur 10.40 via `FCoreAthenaBotManager::SpawnTestBot`, armé d'un fusil
+  d'assaut, d'une pompe, de soins (Medkits/Bandages, munitions de réserve) et
+  de 500 matériaux. Protégé du retrait des surplus, compté dans le plafond de
+  4 spawns/tick. Sur Chapitre 2 natif, repli sur le mutateur Phoebe.
+- **Mode debug `"debug": true`** : journal des transitions
+  `CustomBots: <ancien> -> <nouveau> ([LIBELLÉ] Nom)` et libellé live
+  `[HUNT] Bot_1`, `[TURBO-BUILD] Bot_1`, `[HEAL] Bot_1` affiché au-dessus de
+  la tête via le nom répliqué du player state (plaque de nom native).
+- **Configuration** : `bots.count` (0 = panneau/backend, > 0 = impose et
+  active le nombre de bots), `bots.maxSpawnsPerTick` (1-4, défaut 4),
+  `debug` (booléen ou objet `enabled`/`overheadLabels`), anciens alias
+  `debugLog` et `team.debugOverheadLabels` conservés.
 
 ### Documentation
 
@@ -109,10 +117,11 @@
 
 - **Statique uniquement** : relecture du code et vérification syntaxique des
   modules indépendants (types, cerveau, navigation, survie, équipe,
-  configuration) ; validation XML des fichiers `.vcxproj` / `.vcxproj.filters`.
+  configuration) ; validation JSON de `bots_config.example.json` ; validation
+  XML des fichiers `.vcxproj` / `.vcxproj.filters`.
 - **Non vérifié** : compilation MSVC `Release | x64`, boot headless, test en
-  match, rendu 3D du libellé au-dessus de la tête, commande `testbot` sur
-  10.40.
+  match, affichage effectif du libellé au-dessus de la tête, commande
+  `testbot` en jeu.
 - Le cerveau et les décisions sont une **couche conseillère** : les
   exécuteurs du contrôleur de base (déplacement, combat, véhicules, objets)
   restent à brancher sur les helpers pour que les décisions soient appliquées

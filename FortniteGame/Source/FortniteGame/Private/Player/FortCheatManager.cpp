@@ -6,8 +6,13 @@
 #include "AI/FortAIDirector.h"
 #include "AI/FortAIEncounterInfo.h"
 #include "AI/Navigation/NavigationSystem.h"
+#include "Athena/AI/CoreAthenaBotController.h"
+#include "Athena/AI/CoreAthenaBotManager.h"
 #include "Athena/AI/FortAthenaAIBotCustomizationData.h"
 #include "Athena/FortGameModeAthena.h"
+#if WITH_SERVER_CODE
+#include "CustomBots/CustomBotsConfig.h"
+#endif
 #include "Athena/FortPlayerControllerAthena.h"
 #include "Athena/Mutators/FortAthenaMutator_Bots.h"
 #include "Athena/Mutators/FortAthenaMutator_SpawningPolicyData.h"
@@ -3000,6 +3005,84 @@ void UFortCheatManager::SpawnBot(const FString& Arguments)
         *reinterpret_cast<UObject*>(Mutator)->GetName(), *GetNameSafe(GameMode->GetServerBotManager()), Origin.X, Origin.Y, Origin.Z);
     Reply(Spawned == Count ? FString::Printf(TEXT("Spawned %d Phoebe bot%s around you"), Spawned, Spawned == 1 ? TEXT("") : TEXT("s"))
         : FString::Printf(TEXT("Spawned %d of %d Phoebe bots around you (the server log says why the rest didn't)"), Spawned, Count));
+#endif
+}
+
+void UFortCheatManager::TestBot(const FString& Arguments)
+{
+#if WITH_SERVER_CODE
+    (void)Arguments;
+    if (!CustomBots::GetConfig().bTestBotCommandEnabled)
+    {
+        Reply(TEXT("testbot is disabled in bots_config.json (team.testBotCommandEnabled)"));
+        return;
+    }
+    AFortPlayerController* PlayerController = GetPlayerController();
+    APawn* Pawn = PlayerController ? LivePawnOf(PlayerController) : nullptr;
+    UWorld* World = Pawn ? Pawn->GetWorld() : nullptr;
+    AFortGameModeAthena* GameMode = PlayerController ? AFortGameModeAthena::GetCurrent(reinterpret_cast<const UObject*>(PlayerController)) : nullptr;
+    if (!PlayerController || !Pawn || !World || !GameMode)
+    {
+        Reply(TEXT("testbot needs a Battle Royale match and a living pawn"));
+        return;
+    }
+    FCoreAthenaBotManager* Manager = FCoreAthenaBotManager::Get();
+    if (!Manager || FCoreAthenaBotManager::HasNativePlayerBots())
+    {
+        // Chapter 2 builds with Epic's own bots: their player-bot mutator spawns the bot.
+        SpawnBot(FString());
+        return;
+    }
+    const FVector Spot = InFrontOf(Pawn, 250.0f);
+    FCoreAthenaBotController* Bot = Manager->SpawnTestBot(Spot, Pawn->GetActorRotation().Yaw + 180.0f);
+    if (!Bot)
+    {
+        Reply(TEXT("testbot couldn't spawn (max 4 spawns per tick, or no free team)"));
+        return;
+    }
+    UFortWorldItemDefinition* Rifle = FindItem({ L"Weapon" }, L"Assault_Auto", true);
+    if (!Rifle)
+    {
+        Rifle = FindItem({ L"Weapon" }, L"Assault", true);
+    }
+    UFortWorldItemDefinition* Shotgun = FindItem({ L"Weapon" }, L"Shotgun_Standard", true);
+    if (!Shotgun)
+    {
+        Shotgun = FindItem({ L"Weapon" }, L"Shotgun", true);
+    }
+    UFortWorldItemDefinition* const Weapons[2] = { Rifle, Shotgun };
+    int32_t WeaponsGiven = 0;
+    for (UFortWorldItemDefinition* const Weapon : Weapons)
+    {
+        if (!Weapon || !Bot->GiveGrantedItem(Weapon, 1))
+        {
+            continue;
+        }
+        ++WeaponsGiven;
+        if (UFortWeaponItemDefinition* const WeaponDef = Cast<UFortWeaponItemDefinition>(reinterpret_cast<UObject*>(Weapon)))
+        {
+            const FCoreAthenaBotWeapon& Info = FCoreAthenaBotController::GetWeaponInfo(WeaponDef);
+            if (Info.AmmoDefinition)
+            {
+                Bot->GiveGrantedItem(Info.AmmoDefinition, 300);
+            }
+        }
+    }
+    if (UFortWorldItemDefinition* const Medkit = FindItem(AnyItemTypes(), L"Medkit", true))
+    {
+        Bot->GiveGrantedItem(Medkit, 3);
+    }
+    if (UFortWorldItemDefinition* const Bandage = FindItem(AnyItemTypes(), L"Bandage", true))
+    {
+        Bot->GiveGrantedItem(Bandage, 6);
+    }
+    Bot->SetMaterials(500, 500, 500);
+    UE_LOG(LogFortCheats, Log, TEXT("TestBot: %s spawned in front of %s (%d weapons, 500 materials)"), *Bot->GetBotName(),
+        *GetNameSafe(PlayerController), WeaponsGiven);
+    Reply(FString::Printf(TEXT("testbot: %s spawned in front of you (%d weapon%s, heals, 500 materials)"), *Bot->GetBotName(),
+        WeaponsGiven, WeaponsGiven == 1 ? TEXT("") : TEXT("s")));
+#else
+    (void)Arguments;
 #endif
 }
 

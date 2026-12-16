@@ -28,8 +28,10 @@ namespace
     struct FBotRuntime
     {
         TWeakObjectPtr<AFortPawn> Pawn;
+        TWeakObjectPtr<FCoreAthenaBotController> Bot;
         CustomBots::FBrainMemory Brain;
         CustomBots::FCombatMemory Combat;
+        FString DebugLabel;
         bool bInitialized = false;
     };
 
@@ -64,6 +66,41 @@ namespace
     FVector LocationOf(const AActor* Actor)
     {
         return Actor ? Actor->GetTransform().GetLocation() : FVector(0.0f, 0.0f, 0.0f);
+    }
+
+    FBotRuntime* FindRuntime(const FCoreAthenaBotController* Bot)
+    {
+        if (!Bot)
+        {
+            return nullptr;
+        }
+        for (FBotRuntime& Runtime : GRuntime.Bots)
+        {
+            if (Runtime.Bot.Get() == Bot)
+            {
+                return &Runtime;
+            }
+        }
+        return nullptr;
+    }
+
+    // The label above the bot's head: brain state, or the two live overlays
+    // TURBO-BUILD (hit while holding materials) and HEAL (low health, no enemy in sight).
+    const wchar_t* DebugStateLabel(const CustomBots::FBotSnapshot& Snapshot, const CustomBots::FCombatMemory& Combat, const CustomBots::FConfig& Config, float Now, CustomBots::EBrainState State)
+    {
+        if (Snapshot.bDead || Snapshot.bWarmup)
+        {
+            return L"NONE";
+        }
+        if (Config.bTurboBuildDefensive && Snapshot.Materials > 0 && Combat.LastDamagedAt >= 0.0f && Now - Combat.LastDamagedAt <= Config.TurboBuildWindow)
+        {
+            return L"TURBO-BUILD";
+        }
+        if (Snapshot.bNeedsHeal && !Snapshot.bEnemyVisible)
+        {
+            return L"HEAL";
+        }
+        return CustomBots::StateName(State);
     }
 
     void ResetRuntime()
@@ -116,7 +153,7 @@ namespace
         }
 
         // Heal need (the base controller chooses the item; this is the brain's flag).
-        Snapshot.bNeedsHeal = Snapshot.Health < Config.HealBandageThreshold || Snapshot.Shield < Config.ShieldPotionThreshold;
+        Snapshot.bNeedsHeal = Snapshot.Health < Config.HealBandageThreshold;
 
         // Enemies: nearest one, sight cone + strict line trace, 5 s memory.
         float BestEnemyDistance = -1.0f;
@@ -243,14 +280,24 @@ namespace
 
         const CustomBots::EBrainState Previous = Runtime.Brain.State;
         const CustomBots::EBrainState Next = CustomBots::ChooseState(Snapshot, Runtime.Brain);
+        const wchar_t* const DisplayName = DebugStateLabel(Snapshot, Runtime.Combat, Config, Now, Next);
         if (Next != Previous)
         {
             Runtime.Brain.State = Next;
             Runtime.Brain.StateEnteredAt = Now;
             if (Config.bDebugLog)
             {
-                const FString Label = CustomBots::FormatOverheadLabel(Next, Bot.GetBotName());
+                const FString Label = CustomBots::FormatDebugLabel(DisplayName, Bot.GetBotName());
                 Log::Info(L"CustomBots: {} -> {} ({})", CustomBots::StateName(Previous), CustomBots::StateName(Next), *Label);
+            }
+        }
+        if (Config.bDebugOverheadLabels)
+        {
+            const FString Label = CustomBots::FormatDebugLabel(DisplayName, Bot.GetBotName());
+            if (!Runtime.DebugLabel.Equals(Label, ESearchCase::CaseSensitive))
+            {
+                Runtime.DebugLabel = Label;
+                Bot.SetDebugDisplayName(Runtime.DebugLabel);
             }
         }
         Runtime.Brain.LastThinkAt = Now;
@@ -301,6 +348,7 @@ namespace CustomBots
                 continue;
             }
             FBotRuntime& Runtime = GRuntime.Bots[Index];
+            Runtime.Bot = TWeakObjectPtr<FCoreAthenaBotController>(Bot);
             if (!Runtime.bInitialized)
             {
                 Runtime.bInitialized = true;
@@ -348,19 +396,16 @@ namespace CustomBots
         {
             return;
         }
-        const int32_t Index = Bot->GetBotIndex();
-        if (Index < 0 || Index >= Config.MaxBots)
+        FBotRuntime* const Runtime = FindRuntime(Bot);
+        if (!Runtime)
         {
+            // Not bound yet: the next staggered think binds it (at most ThinkIntervalSeconds).
             return;
-        }
-        while (GRuntime.Bots.Num() <= Index)
-        {
-            GRuntime.Bots.Add(FBotRuntime());
         }
         AFortGameModeAthena* const GameMode = Manager->GetGameMode();
         UWorld* const World = GameMode ? GameMode->GetWorld() : nullptr;
         const float Now = World ? World->GetTimeSeconds() : 0.0f;
-        FCombatMemory& Memory = GRuntime.Bots[Index].Combat;
+        FCombatMemory& Memory = Runtime->Combat;
         NoteDamaged(Memory, Attacker, Now);
         // The attacker's position is the noise heard on the hit (80 m by default).
         if (Attacker)
@@ -388,6 +433,17 @@ namespace CustomBots
         return GetConfig().bEnabled;
     }
 
+    int32_t GetConfiguredBotCount()
+    {
+        const FConfig& Config = GetConfig();
+        return Config.bEnabled ? Config.BotsCount : 0;
+    }
+
+    int32_t GetMaxSpawnsPerTick()
+    {
+        return FMath::Clamp(GetConfig().MaxSpawnsPerTick, 1, 4);
+    }
+
     FString BuildOverheadLabel(const AFortPawn* Pawn)
     {
         if (!Pawn || !GetConfig().bEnabled || !GetConfig().bDebugOverheadLabels)
@@ -400,8 +456,11 @@ namespace CustomBots
         {
             return FString();
         }
-        const int32_t Index = Bot->GetBotIndex();
-        const EBrainState State = Index >= 0 && Index < GRuntime.Bots.Num() ? GRuntime.Bots[Index].Brain.State : EBrainState::None;
-        return FormatOverheadLabel(State, Bot->GetBotName());
+        const FBotRuntime* const Runtime = FindRuntime(Bot);
+        if (!Runtime)
+        {
+            return FormatOverheadLabel(EBrainState::None, Bot->GetBotName());
+        }
+        return Runtime->DebugLabel.IsEmpty() ? FormatOverheadLabel(Runtime->Brain.State, Bot->GetBotName()) : Runtime->DebugLabel;
     }
 }

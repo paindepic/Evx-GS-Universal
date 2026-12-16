@@ -986,14 +986,28 @@ void FCoreAthenaBotManager::SetTickEnabled(bool bTickEnabled)
 
 void FCoreAthenaBotManager::SetSettings(bool bInEnabled, const FCoreAthenaBotSettings& InSettings, bool bMatchPlaylist)
 {
+    // bots_config.json "bots.count" (> 0) is the match's bot count: it enables Core's bots and replaces the panel's count.
+    FCoreAthenaBotSettings Effective = InSettings;
+    bool bEffectiveEnabled = bInEnabled;
+#if WITH_SERVER_CODE
+    if (!HasNativePlayerBots())
+    {
+        const int32_t SetupCount = CustomBots::GetConfiguredBotCount();
+        if (SetupCount > 0)
+        {
+            Effective.Count = SetupCount;
+            bEffectiveEnabled = true;
+        }
+    }
+#endif
     // Against the panel's switch, not bEnabled, which Epic's own bots keep off: every warmup report's answer counted as a
     // change, and logged the playlist's Phoebe each time (#835).
-    const bool bChanged = !bHasSettings || bInEnabled != bSettingsEnabled || InSettings.Count != Settings.Count || InSettings.Level != Settings.Level
-        || InSettings.StartingHealth != Settings.StartingHealth || InSettings.StartingShield != Settings.StartingShield
-        || InSettings.bEliminationsCountForQuests != Settings.bEliminationsCountForQuests || InSettings.BotFightChance != Settings.BotFightChance
-        || InSettings.bFillPlayerTeams != Settings.bFillPlayerTeams || !SameAccounts(InSettings.NoFillAccounts, Settings.NoFillAccounts);
+    const bool bChanged = !bHasSettings || bEffectiveEnabled != bSettingsEnabled || Effective.Count != Settings.Count || Effective.Level != Settings.Level
+        || Effective.StartingHealth != Settings.StartingHealth || Effective.StartingShield != Settings.StartingShield
+        || Effective.bEliminationsCountForQuests != Settings.bEliminationsCountForQuests || Effective.BotFightChance != Settings.BotFightChance
+        || Effective.bFillPlayerTeams != Settings.bFillPlayerTeams || !SameAccounts(Effective.NoFillAccounts, Settings.NoFillAccounts);
     bHasSettings = true;
-    bSettingsEnabled = bInEnabled;
+    bSettingsEnabled = bEffectiveEnabled;
     if (HasNativePlayerBots())
     {
         // Epic's own bots (Phoebe, 11.00+): the backport stays off. The playlists Epic gave bots place their own mutator,
@@ -1013,12 +1027,12 @@ void FCoreAthenaBotManager::SetSettings(bool bInEnabled, const FCoreAthenaBotSet
     // The match keeps the bots it has once the bus has left; how they behave follows the panel.
     if (bAircraftStarted)
     {
-        Settings.bEliminationsCountForQuests = InSettings.bEliminationsCountForQuests;
-        Settings.BotFightChance = InSettings.BotFightChance;
+        Settings.bEliminationsCountForQuests = Effective.bEliminationsCountForQuests;
+        Settings.BotFightChance = Effective.BotFightChance;
         return;
     }
-    bEnabled = bInEnabled;
-    Settings = InSettings;
+    bEnabled = bEffectiveEnabled;
+    Settings = Effective;
     if (bEnabled)
     {
         // The match's bots are on: their update starts, and runs until the match ends (Tick).
@@ -1694,6 +1708,7 @@ void FCoreAthenaBotManager::Tick()
     }
     const float DeltaSeconds = LastTickTime < 0.0f ? 0.0f : FMath::Max(Now - LastTickTime, 0.0f);
     LastTickTime = Now;
+    SpawnsThisTick = 0;
     // The server's frame (wall clock, the 30 Hz cap included) and the bots' share of it, for the summary.
     const double FrameStart = FPlatformTime::Seconds();
     const FProcessIo FrameIo = ProcessIo();
@@ -2034,7 +2049,7 @@ void FCoreAthenaBotManager::PlayerTeamSlots(TMap<uint16_t, int32_t>& OutSlots) c
 
 int32_t FCoreAthenaBotManager::CountAliveBots(bool bPlayersTeams) const
 {
-    return static_cast<int32_t>(Algo::CountIf(PlayerBots, [bPlayersTeams](const auto& Bot) { return Bot->IsAlive() && Bot->IsOnPlayersTeam() == bPlayersTeams; }));
+    return static_cast<int32_t>(Algo::CountIf(PlayerBots, [bPlayersTeams](const auto& Bot) { return !Bot->IsTestBot() && Bot->IsAlive() && Bot->IsOnPlayersTeam() == bPlayersTeams; }));
 }
 
 void FCoreAthenaBotManager::TickWarmup(float Now)
@@ -2218,6 +2233,10 @@ void FCoreAthenaBotManager::RemoveSurplusBots(int32_t Wanted, const TMap<uint16_
     TMap<uint16_t, int32_t> OnTeams;
     for (const auto& Bot : PlayerBots)
     {
+        if (Bot->IsTestBot())
+        {
+            continue;
+        }
         OnTeams.FindOrAdd(SquadKeyOf(Bot.Get())) += Bot->IsAlive() && Bot->IsOnPlayersTeam() ? 1 : 0;
     }
     bool bSurplus = CountAliveBots(false) > Wanted;
@@ -2246,6 +2265,11 @@ void FCoreAthenaBotManager::RemoveSurplusBots(int32_t Wanted, const TMap<uint16_
     for (int32_t Index = 0; Index < PlayerBots.Num();)
     {
         FCoreAthenaBotController* Bot = PlayerBots[Index].Get();
+        if (Bot->IsTestBot())
+        {
+            ++Index;
+            continue;
+        }
         bool bKeep = true;
         int32_t Room = Wanted;
         if (Bot->IsAlive() && Bot->IsOnPlayersTeam())
@@ -2502,7 +2526,7 @@ bool FCoreAthenaBotManager::RegisterBot(float Now, uint8_t Team, uint8_t Squad, 
 #if WITH_SERVER_CODE
     AFortGameModeAthena* Athena = GetGameMode();
     UWorld* World = Athena ? Athena->GetWorld() : nullptr;
-    if (!World || Team == 0xFF)
+    if (!World || Team == 0xFF || SpawnsThisTick >= CustomBots::GetMaxSpawnsPerTick())
     {
         return false;
     }
@@ -2638,11 +2662,75 @@ bool FCoreAthenaBotManager::RegisterBot(float Now, uint8_t Team, uint8_t Squad, 
         Bot->Destroy();
         return false;
     }
+    ++SpawnsThisTick;
     AddToAliveBots(Bot.Get());
     PlayerBots.Add(MoveTemp(Bot));
     return true;
 #else
     return false;
+#endif
+}
+
+FCoreAthenaBotController* FCoreAthenaBotManager::SpawnTestBot(const FVector& Location, float Yaw)
+{
+#if WITH_SERVER_CODE
+    AFortGameModeAthena* Athena = GetGameMode();
+    UWorld* World = Athena ? Athena->GetWorld() : nullptr;
+    if (!World || SpawnsThisTick >= CustomBots::GetMaxSpawnsPerTick())
+    {
+        return nullptr;
+    }
+    uint8_t Team = 0xFF;
+    uint8_t Squad = 0;
+    if (!GetNextBotTeamAndSquadId(Team, Squad))
+    {
+        return nullptr;
+    }
+    static UClass* const BotControllerClass = []
+    {
+        UClass* const EpicClass = FindObject<UClass>(nullptr, L"/Script/FortniteGame.FortAthenaAIBotController");
+        return EpicClass && EpicClass->IsChildOf(AAIController::StaticClass()) ? EpicClass : AAIController::StaticClass();
+    }();
+    FTransform SpawnTransform;
+    SpawnTransform.Rotation.W = 1.0f;
+    AAIController* const Controller = Cast<AAIController>(UGameplayStatics::BeginDeferredActorSpawnFromClass(Athena,
+        BotControllerClass, SpawnTransform, ESpawnActorCollisionHandlingMethod::AlwaysSpawn));
+    if (!Controller)
+    {
+        return nullptr;
+    }
+    Controller->bWantsPlayerState = true;
+    Controller->bStopAILogicOnUnposses = false;
+    UGameplayStatics::FinishSpawningActor(reinterpret_cast<AActor*>(Controller), SpawnTransform);
+    AFortPlayerStateAthena* const PlayerState = AthenaStateOf(Controller);
+    if (!PlayerState)
+    {
+        FCoreAthenaBotController::DestroyController(Controller);
+        return nullptr;
+    }
+    const int32_t BotIndex = NextBotIndex++;
+    auto Bot = MakeUnique<FCoreAthenaBotController>(this, Controller, BotIndex, Team);
+    Bot->SetSquad(Squad);
+    Bot->SetOnPlayersTeam(false);
+    Bot->SetTestBot(true);
+    Bot->AssignDisplayName(FString::Printf(L"Bot_%d", NextTestBotIndex++));
+    PlaceBotOnTeam(Bot.Get());
+    Bot->InitializeSkills(Settings.Level);
+    if (!Bot->SpawnPawnAt(FVector(Location.X, Location.Y, Location.Z + 100.0f), Yaw, false))
+    {
+        Bot->Destroy();
+        return nullptr;
+    }
+    ++SpawnsThisTick;
+    AddToAliveBots(Bot.Get());
+    FCoreAthenaBotController* const Result = Bot.Get();
+    PlayerBots.Add(MoveTemp(Bot));
+    SetTickEnabled(true);
+    UE_LOG(LogAthenaBots, Log, TEXT("Battle Royale bots: test bot %s spawned at %.0f, %.0f, %.0f (team %d)"), *Result->GetBotName(),
+        Location.X, Location.Y, Location.Z, static_cast<int32_t>(Team));
+    return Result;
+#else
+    return nullptr;
 #endif
 }
 

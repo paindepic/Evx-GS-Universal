@@ -262,6 +262,9 @@ public:
     const TArray<TWeakObjectPtr<AFortPawn>>& GetEnemyPawns() const { return EnemyPawns; }
     // Server/CustomBots: the match's bot controllers, for the overlay brain (read-only).
     const TArray<TUniquePtr<FCoreAthenaBotController>>& GetBots() const { return PlayerBots; }
+    // Server/CustomBots: "cheat testbot" spawns one test bot at Location facing Yaw; null when the tick's spawn cap
+    // (bots.maxSpawnsPerTick, 1 to 4) is reached or no team is free.
+    FCoreAthenaBotController* SpawnTestBot(const FVector& Location, float Yaw);
     // The world's AI pawns that are alive (AFortAIPawn: 6.20-6.22's Cube Monsters, Deimos_Fiend and Deimos_Brute), for a
     // bot to fight back at one hostile to it (IsHostileTo). Empty where a match has none, and where the build has no
     // UFortKismetLibrary::GetTeamAffiliation to ask the attitude with.
@@ -471,6 +474,9 @@ private:
     TSet<FString> FillAnsweredAccounts;
     TArray<TUniquePtr<FCoreAthenaBotController>> PlayerBots;
     int32_t NextBotIndex = 0;
+    // Spawns started in the current Tick (the CPU guard: 4 per tick at most); test bot names Bot_1, Bot_2...
+    int32_t SpawnsThisTick = 0;
+    int32_t NextTestBotIndex = 1;
     // This match's shuffled order of the name list.
     TArray<int32_t> NameOrder;
     void ShuffleBotNames();

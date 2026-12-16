@@ -442,6 +442,13 @@ public:
     UObject* GetLoadoutCharacter() const { return LoadoutCharacter; }
 
     void AssignDisplayName(const FString& Name);
+    // Debug mode: shows "[STATE] Name" above the bot's head by renaming its replicated player state.
+    void SetDebugDisplayName(const FString& Name);
+    // Test bot loadout: sets the three materials (wood, stone, metal) and syncs the spectator inventory.
+    void SetMaterials(int32_t Wood, int32_t Stone, int32_t Metal);
+    // Test bot (cheat testbot): never removed as surplus by the manager.
+    bool IsTestBot() const { return bTestBot; }
+    void SetTestBot(bool bInTestBot) { bTestBot = bInTestBot; }
     void InitializeSkills(int32_t Level);
     // Spawns the warmup pawn at Location and possesses it.
     bool SpawnPawnAt(const FVector& Location, float Yaw, bool bSkydive);
@@ -942,6 +949,7 @@ private:
     uint8_t Team = 0;
     uint8_t Squad = 0;
     bool bOnPlayersTeam = false;
+    bool bTestBot = false;
     // Following a player teammate's jump from the bus (FollowTeammateDrop).
     bool bFollowingDrop = false;
     FString BotName;

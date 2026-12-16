@@ -182,6 +182,9 @@ public:
     // Core's own command, "cheat spawnbot [count]" (or "bot"): up to 50 of the match's Phoebe bots around the player,
     // spawned by its bots mutator's SpawnBot with the mutator's own spawning data (11.00+, Epic's player bots).
     void SpawnBot(const FString& Arguments);
+    // Core's own command, "cheat testbot": spawns one armed test bot (assault rifle, pump shotgun, heals, 500 materials)
+    // just in front of the player, facing them, for immediate testing. With debug mode on, its state shows above its head.
+    void TestBot(const FString& Arguments);
     // The actor class a name or path means (SpawnActor's lookup, loading the class when a path names one not loaded).
     static UClass* FindActorClass(const FString& Query);
     // Core's own command, "cheat tpactor <class, name or path> [n]" (#146): the player's pawn goes on top of the nearest

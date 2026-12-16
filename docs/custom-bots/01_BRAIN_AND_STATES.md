@@ -1,43 +1,135 @@
 # 01 — Cerveau, états et cadence CPU
 
-Ce document spécifie le cerveau des bots personnalisés `CustomBots` et son
-branchement dans CoreV2. Il s'applique à toutes les versions traitées par le
-dépôt (1.1+ pour le code partagé, cible 10.40 → 12.41 pour ce module).
+Ce document décrit l'architecture de la couche `CustomBots`, ses 4 points
+d'ancrage dans CoreV2, la machine à 9 états, le mix de difficulté par partie et
+la structure complète de `bots_config.json`. Cible : CoreV2 10.40 → Chapitre 2
+12.41, via la réflexion dynamique native (aucun offset spécifique à une seule
+version).
 
 Le module vit dans `Server/CustomBots/` et compile uniquement dans `Core.dll`
-(projet `Server/Server.vcxproj`, défini par `WITH_SERVER_CODE=1`). Il n'est pas
-compilé dans `CoreClient.dll` ni dans `CoreRedirect.dll` : les points d'ancrage
-partagés sont entourés de `#if WITH_SERVER_CODE`.
+(projet `Server/Server.vcxproj`, `WITH_SERVER_CODE=1`). Il n'est pas compilé
+dans `CoreClient.dll` ni dans `CoreRedirect.dll` : chaque référence dans les
+fichiers partagés est entourée de `#if WITH_SERVER_CODE`.
 
-## 1. Fichiers et responsabilités
+## 1. Architecture modulaire `Server/CustomBots/`
 
 | Fichier | Rôle |
 | --- | --- |
 | `CustomBotsTypes.h/.cpp` | Enums `EBrainState` (9 états), `EDifficulty`, noms lisibles, snapshot `FBotSnapshot`. |
-| `CustomBotsConfig.h/.cpp` | Lecture de `bots_config.json`, valeurs par défaut, validation, journalisation. |
+| `CustomBotsConfig.h/.cpp` | Lecture de `bots_config.json`, valeurs par défaut, bornes, journal. |
 | `CustomBotsBrain.h/.cpp` | `ChooseState`, `IsUrgentState`, `DifficultyForIndex`, `ResolveSkillLevel`. |
 | `CustomBotsNavigation.h/.cpp` | Saut du bus, piqué, sprint-jump, Look Around, récolte en mouvement, contournement. |
 | `CustomBotsCombat.h/.cpp` | Cône de vision, `LineTrace` strict, mémoire de cible, audio, Turbo-Build, combo, Box-Take. |
 | `CustomBotsSurvival.h/.cpp` | Ordre de soin, rotation de tempête, Endgame Tarp, véhicules, utilitaires. |
-| `CustomBotsTeam.h/.cpp` | Escouade, réanimation, emote, libellé `[STATE] Nom`, commande `testbot`. |
-| `CustomBotsRuntime.h/.cpp` | Orchestration : contexte par bot, cadence, budget, ancrages, journalisation. |
+| `CustomBotsTeam.h/.cpp` | Escouade, réanimation, emote, libellés `[STATE] Nom` / `[TURBO-BUILD]` / `[HEAL]`. |
+| `CustomBotsRuntime.h/.cpp` | Orchestration : contexte par bot, cadence 0,20 s, budget 15 ms, ancrages, libellé de debug, journalisation. |
 | `bots_config.example.json` | Exemple complet de configuration externe. |
 
-Règles de compilation respectées :
+Règles appliquées :
 
-- Aucun offset hardcodé : toutes les données viennent des accesseurs publics de
-  `FCoreAthenaBotManager` et `FCoreAthenaBotController`.
-- Aucun hook sur du code moteur intact et aucun hook `ProcessEvent` :
-  voir § 3 pour l'ancrage « tirs/dégâts ».
-- Aucune boucle de sondage autonome : le cerveau est appelé par le tick qui
-  existe déjà (`FCoreAthenaBotManager::Tick`, via sa `FCoreTickFunction` ou son
+- **Zéro offset hardcodé** : toutes les valeurs viennent des accesseurs publics
+  de `FCoreAthenaBotManager` et `FCoreAthenaBotController`, des propriétés
+  réfléchies (`APlayerState::HasPlayerNamePrivate()`, `HasPlayerId()`, etc.) et
+  de recherches de classes par nom (`FindObject<UClass>` /
+  `/Script/FortniteGame.FortAthenaAIBotController`, repli `AAIController`).
+  Aucune adresse mémoire ni aucun décalage de structure n'est écrit en dur.
+- **Vérifications strictes `!= nullptr`** : chaque acteur, pawn, contrôleur,
+  player state, manager et pointeur de config est testé avant usage
+  (`if (!Manager)`, `if (!Pawn)`, `if (!Bot)`, `if (!World)`…). Un bot détruit
+  ou en attente de destruction (`IsPendingKill()`) est ignoré.
+- **Aucun hook sur du code moteur intact** : `UObject::ProcessEvent` n'est pas
+  hooké (règle `AGENTS.md`). Voir § 2 pour l'ancre « ProcessEvent ».
+- **Aucune boucle de sondage autonome** : le cerveau est appelé par le tick
+  existant de `FCoreAthenaBotManager` (`FCoreAthenaBotManagerTickFunction` ou
   timer de repli).
-- Les conteneurs exposés à Unreal sont des `TArray`. Le parseur JSON interne
-  utilise `std::wstring`/`std::vector` dans le `.cpp`, comme `Core/Configuration`.
+- **Conteneurs Unreal** : `TArray`, `FString`, `TMap`, `TWeakObjectPtr` et
+  `FMath` dans le code de jeu. Le parseur JSON interne du `.cpp` de config
+  utilise `std::wstring`/`std::vector`, comme `Core/Configuration`.
+- **Portabilité 10.40 → 12.41** : les signatures varient d'une version à
+  l'autre ; seules les API publiques stables de Core et les accesseurs
+  `Has...`/`GetMember_...` sont utilisés. Les classes absentes d'une version
+  sont traitées comme nulles sans faire échouer le match.
 
-## 2. Les 9 états
+## 2. Les 4 ancrages CoreV2
 
-État courant : `CustomBots::EBrainState`
+| # | Ancre | Fonction hôte | Appel ajouté |
+| --- | --- | --- | --- |
+| 1 | Init match | `FCoreAthenaBotManager::Create` (`CoreAthenaBotManager.cpp`) | `CustomBots::OnMatchInit(GameMode)` |
+| 2 | Tick cadencé 0,20 s | `FCoreAthenaBotManager::Tick`, juste après `RefreshEnemies(Now)` | `CustomBots::OnManagerTick(Now, DeltaSeconds)` |
+| 3 | ProcessEvent (tirs / dégâts) | `FCoreAthenaBotManager::ApplyBotDamage` et contrôle de baisse de vie/bouclier dans `FCoreAthenaBotController::Tick` | `CustomBots::OnBotDamaged(Victim, Attacker, Damage)` |
+| 4 | Fin de match | `FCoreAthenaBotManager::Tick`, branche `EAthenaGamePhase::GetEndGame` (état « fin de match » / `GetEndGame`) | `CustomBots::OnMatchEnded()` |
+
+### 2.1 Ancre 1 — Init match
+
+`OnMatchInit` réinitialise entièrement l'état runtime (contextes de bots,
+compteurs, statistiques, tables de correspondance) et journalise la config
+active. Elle est appelée une fois par match, quand le game mode crée le
+manager.
+
+### 2.2 Ancre 2 — Tick cadencé 0,20 s
+
+Le cerveau n'est pas évalué à chaque frame pour chaque bot : `OnManagerTick`
+suit `ThinkIntervalSeconds` (défaut `0.20 s`) avec un étalement par index
+(`Index % 8`) pour éviter que tous les bots ne calculent dans la même frame.
+Chaque bot mémorise `NextThinkAt` et n'est recalculé que lorsque
+`Now >= NextThinkAt`.
+
+### 2.3 Ancre 3 — ProcessEvent (tirs et dégâts)
+
+Le jeu déclenche les tirs et l'application des dégâts via le Gameplay Ability
+System, lui-même atteint par `UObject::ProcessEvent`. Conformément à
+`AGENTS.md`, `ProcessEvent` (code moteur intact) n'est **pas** hooké. CoreV2
+expose déjà deux notifications fiables de ces événements :
+
+1. `FCoreAthenaBotManager::ApplyBotDamage` : dégâts appliqués par Core aux
+   bots (tirs de bots, explosions, tempête) ;
+2. la baisse de `GetHealth() + GetShield()` détectée dans le tick du
+   contrôleur de base pour les tirs venant des joueurs ou d'armes natives.
+
+Ces deux chemins alimentent `CustomBots::OnBotDamaged(Victim, Attacker, Damage)`.
+La fonction mémorise la cible, l'attaquant, l'heure et le bruit audio associé
+pour le Turbo-Build défensif et la réaction aux tirs, sans modifier le flux de
+dégâts. Le contexte runtime du bot est retrouvé par pointeur
+(`TWeakObjectPtr<FCoreAthenaBotController>`), pas par index de tableau : un
+bot de test apparu en cours de match ne peut pas écrire dans le contexte d'un
+autre bot. Si le bot n'a pas encore été vu par le cerveau (moins de 0,20 s), le
+dégât est ignoré jusqu'à sa première pensée.
+
+### 2.4 Ancre 4 — Fin de match
+
+À l'entrée dans la phase `GetEndGame`, `OnMatchEnded` journalise le bilan CPU
+(nombre de mises à jour, moyenne, maximum, reports pour budget) puis remet le
+runtime à zéro.
+
+### 2.5 Budget CPU : < 15 ms/frame pour 99 bots, max 4 spawns/tick
+
+- **Plafond** : `brain.maxBots = 99` contextes au maximum ; `bots.count` est
+  borné 0-100 (`0` = panneau/backend, `> 0` = nombre imposé).
+- **Cadence** : 0,20 s par bot, étalée en 8 tranches de 25 ms. À 99 bots,
+  cela fait environ 495 mises à jour/s, soit ~16,5 cerveaux par frame à 30 Hz.
+- **Budget strict par frame** : en début de boucle, `FrameStartMs =
+  FPlatformTime::Seconds() * 1000`. Avant chaque bot dû, si
+  `FPlatformTime::Seconds() * 1000 - FrameStartMs >= brain.frameBudgetMs`
+  (défaut `15.0 ms`), le bot est **reporté** (`Deferred++`) et reste dû pour la
+  frame suivante (son `NextThinkAt` n'avance pas). Le budget est donc respecté
+  frame par frame, quelle que soit la machine.
+- **Max 4 spawns par tick** : le manager tient `SpawnsThisTick`, remis à zéro
+  au début de chaque `Tick()`. `RegisterBot` et `SpawnTestBot` refusent tout
+  nouveau spawn si `SpawnsThisTick >= CustomBots::GetMaxSpawnsPerTick()`
+  (`bots.maxSpawnsPerTick`, borné 1 à 4, défaut `4`). Cela lisse les pics de
+  spawn (création de contrôleur, player state, pawn, inventaire) sur plusieurs
+  frames.
+- **Coût du snapshot** : un seul `LineTraceSingle` par ennemi éligible dans le
+  cône de vision, aucune allocation dans `ChooseState`, pas de trace pour les
+  ennemis hors cône ou hors portée.
+- **Mesure** : `OnMatchEnded` affiche moyenne, maximum et nombre de reports ;
+  un budget < 15 ms/frame pour 99 bots est l'objectif de référence.
+
+## 3. Machine à 9 états
+
+État : `CustomBots::EBrainState` (9 valeurs). Les libellés affichés sont
+retournés en majuscules par `StateName` (`NONE`, `TRAVELTOPOI`, `LOOT`,
+`HARVEST`, `SEARCH`, `HUNT`, `STORM`, `REGROUP`, `WANDER`).
 
 | # | État | Condition d'entrée (snapshot) | Comportement attendu | Sortie |
 | --- | --- | --- | --- | --- |
@@ -51,40 +143,37 @@ Règles de compilation respectées :
 | 7 | `Regroup` | `bTeammateDown` ou `bSquadSeparated` | Se regrouper, réanimer un coéquipier à terre. | Coéquipier ranimé ou escouade réunie. |
 | 8 | `Wander` | Aucune condition ci-dessus | Explorer dans la zone sûre en attendant le prochain cercle. | Toute condition plus prioritaire. |
 
-### 2.1 Priorité exacte
+### 3.1 Priorité exacte
 
 `ChooseState(const FBotSnapshot&, const FBrainMemory&)` teste les conditions
 dans cet ordre, sans exception :
 
 ```text
-dead || warmup                      -> None
-inStorm || outsideNextZone || urgent -> Storm
-teammateDown || squadSeparated      -> Regroup
-enemyPresent || enemyVisible        -> Hunt
-containerNearby                     -> Search
-lootNearby || needsHeal             -> Loot
-needsMaterials && harvestAvailable  -> Harvest
-hasPOI                              -> TravelToPOI
-sinon                               -> Wander
+dead || warmup                        -> None
+inStorm || outsideNextZone || urgent  -> Storm
+teammateDown || squadSeparated        -> Regroup
+enemyPresent || enemyVisible          -> Hunt
+containerNearby                       -> Search
+lootNearby || needsHeal               -> Loot
+needsMaterials && harvestAvailable    -> Harvest
+hasPOI                                -> TravelToPOI
+sinon                                 -> Wander
 ```
 
 Conséquences voulues :
 
-- La tempête passe avant un combat sauf si le combat est déjà engagé
-  (`Hunt` reste actif tant que la tempête n'est pas déclenchée ; la règle
-  précise de retraite sous tir est dans `04_SURVIVAL_VEHICLES_AND_ITEMS.md`).
-- `Regroup` passe avant `Hunt` : un coéquipier à terre est une priorité.
-- `Search` passe avant `Loot` pour un conteneur à moins de 45 m (4500 uu),
-  tandis que `Loot` couvre les objets au sol à moins de 30 m (3000 uu) et le
-  besoin de soin.
+- La tempête passe avant tout le reste.
+- `Regroup` passe avant `Hunt` : un coéquipier à terre est prioritaire.
+- `Search` passe avant `Loot` pour un conteneur à moins de 45 m (4500 uu) ;
+  `Loot` couvre les objets au sol à moins de 30 m (3000 uu) et le besoin de
+  soin.
 - `TravelToPOI` ne démarre que lorsque le loot et la récolte sont faits.
 
-`IsUrgentState(State)` retourne vrai pour `Storm`, `Regroup`, `Hunt` : ce sont
-les seuls états qui peuvent interrompre immédiatement un état inférieur.
+`IsUrgentState(State)` retourne vrai pour `Storm`, `Regroup`, `Hunt`.
 
-### 2.2 Snapshot (source de chaque champ)
+### 3.2 Snapshot (source de chaque champ)
 
-`FBotSnapshot` est construit par `CustomBots::RunBotThink` à partir de :
+`FBotSnapshot` est construit par `CustomBots::RunBotThink` :
 
 | Champ | Source |
 | --- | --- |
@@ -95,8 +184,8 @@ les seuls états qui peuvent interrompre immédiatement un état inférieur.
 | `bInStorm` | `GetCurrentSafeZone(Center, Radius)` puis distance 2D |
 | `bOutsideNextZone` | `GetSafeZone(Center, Radius)` puis distance 2D |
 | `bStormUrgent` | hors zone suivante et `GetSafeZoneFinishShrinkTime() - Now <= 15 s` |
-| `bNeedsHeal` | `Health < healBandageThreshold` ou `Shield < shieldPotionThreshold` |
-| `bEnemyVisible` | cône `visionConeDegrees` + `LineTraceSingle` (voir doc 03) |
+| `bNeedsHeal` | `Health < healBandageThreshold` (défaut 50 PV ; le bouclier est géré par `ChooseHealItem`, doc 04) |
+| `bEnemyVisible` | cône `visionConeDegrees` + `LineTraceSingle` strict (doc 03) |
 | `bEnemyPresent` | visible, ou mémoire de cible ≤ `targetMemorySeconds` (5 s), ou son récent ≤ 5 s |
 | `bLootNearby` | `GetLoot()` le plus proche à moins de 3000 uu |
 | `bContainerNearby` | `GetContainers()` le plus proche à moins de 4500 uu |
@@ -105,78 +194,54 @@ les seuls états qui peuvent interrompre immédiatement un état inférieur.
 | `bNeedsMaterials` | `Materials < materialHarvestTarget` |
 | `bHarvestTargetAvailable` | `bNeedsMaterials && !bEnemyVisible` |
 
-## 3. Ancrages CoreV2 (4 points, tous vérifiés `!= nullptr`)
+### 3.3 Libellé de debug affiché au-dessus de la tête
 
-| Ancre | Fonction hôte | Appel ajouté |
-| --- | --- | --- |
-| 1. Init match | `FCoreAthenaBotManager::Create` (`CoreAthenaBotManager.cpp`) | `CustomBots::OnMatchInit(GameMode)` |
-| 2. Tick cadencé | `FCoreAthenaBotManager::Tick`, juste après `RefreshEnemies(Now)` | `CustomBots::OnManagerTick(Now, DeltaSeconds)` |
-| 3. Tirs / dégâts | `FCoreAthenaBotManager::ApplyBotDamage` (tirs touchant) et la détection de perte de bouclier/vie de `FCoreAthenaBotController::Tick` (tirs joueurs) | `CustomBots::OnBotDamaged(Victim, Attacker, Damage)` |
-| 4. Fin de match | `FCoreAthenaBotManager::Tick`, branche `EAthenaGamePhase::GetEndGame` | `CustomBots::OnMatchEnded()` |
+Quand le mode debug est actif (`"debug": true` dans `bots_config.json`), le
+cerveau choisit un libellé live pour chaque bot :
 
-Pourquoi pas de hook `ProcessEvent` : `AGENTS.md` interdit de hooker du code
-moteur intact (`UObject::ProcessEvent` en est). Les deux chemins de dégâts
-existants couvrent les tirs : `ApplyBotDamage` (dégâts appliqués par Core) et
-la baisse de `GetHealth() + GetShield()` lue par le contrôleur (tirs du joueur
-via le Gameplay Ability System). `OnBotDamaged` reçoit la victime, l'attaquant
-éventuel et les dégâts, sans modifier le flux de dégâts.
+| Libellé | Condition |
+| --- | --- |
+| `NONE` | bot mort ou en échauffement |
+| `TURBO-BUILD` | `turboBuildDefensive` actif, matériaux > 0 et le bot a été touché depuis ≤ `turboBuildWindow` (1,5 s par défaut) |
+| `HEAL` | `bNeedsHeal` (santé < `healBandageThreshold`) et aucun ennemi visible |
+| `TRAVELTOPOI`, `LOOT`, `HARVEST`, `SEARCH`, `HUNT`, `STORM`, `REGROUP`, `WANDER` | état courant du cerveau |
 
-Protection :
+Le libellé complet est `[LIBELLÉ] NomDuBot` : par exemple `[HUNT] Bot_1`,
+`[TURBO-BUILD] Bot_1`, `[HEAL] Bot_1`. Il est écrit dans le nom répliqué du
+`AFortPlayerStateAthena` du bot (`SetDebugDisplayName`), qui est celui affiché
+par la plaque de nom native du jeu au-dessus de sa tête. Aucun acteur ni
+composant de texte supplémentaire n'est créé. Le nom de base (`GetBotName()`)
+reste inchangé, ce qui permet de retrouver le bot dans le journal et les
+commandes.
 
-- `OnManagerTick` retourne si `!Config.bEnabled`, si `Get() == nullptr` ou si
-  l'initialisation de match n'a pas eu lieu.
-- Chaque bot est testé (`Bot != nullptr`, `GetPawn() != nullptr`,
-  `!IsPendingKill()`).
-- `OnBotDamaged` ignore `Victim == nullptr`, `Damage <= 0`, les index hors
-  `[0, maxBots)`.
-- Le tick de base `FCoreAthenaBotController::Tick` n'est pas remplacé : il
-  continue de tourner à chaque frame pour le mouvement et le tir. La cadence
-  0,20 s ne s'applique qu'à la couche cerveau `CustomBots`.
+Le libellé est mis à jour à chaque pensée (toutes les 0,20 s) seulement s'il a
+changé, puis répliqué avec `ForceNetUpdate()`. Les transitions sont aussi
+journalisées quand `debug` ou `debugLog` est actif :
+`CustomBots: <ANCIEN> -> <NOUVEAU> ([LIBELLÉ] Nom)`.
 
-## 4. Cadence CPU : 0,20 s par bot, budget strict < 15 ms par frame
-
-Dans `CustomBots::OnManagerTick` :
-
-1. `Interval = max(thinkIntervalSeconds, 0.01)` — défaut `0.20 s`.
-2. Étalement (staggering) : le bot d'index `Index` ne commence qu'à
-   `Now + (Index % 8) * Interval / 8`. Les bots sont ainsi répartis en 8
-   tranches de 25 ms, pas tous évalués dans la même frame.
-3. Un bot n'est recalculé que lorsque `Now >= NextThinkAt` ; après calcul,
-   `NextThinkAt = Now + Interval`.
-4. Budget : `FrameStart = FPlatformTime::Seconds()` en début de boucle. Avant
-   chaque bot dû, si `(FPlatformTime::Seconds() - FrameStart) * 1000 >= frameBudgetMs`
-   (défaut `15.0`), le bot est sauté pour cette frame (`Deferred++`) et reste dû
-   pour la frame suivante (son `NextThinkAt` n'avance pas). Le budget est donc
-   strictement respecté, frame par frame.
-5. Charge théorique : 99 bots / 0,20 s = 495 mises à jour par seconde. À 30 Hz
-   (le tick serveur de Core, `UGameEngine::SetServerTickRate`), cela fait
-   environ 16,5 cerveaux par frame ; le budget laisse ~0,9 ms par cerveau.
-   Le snapshot ne fait qu'un `LineTraceSingle` par ennemi éligible dans le cône
-   (pas de trace pour un ennemi hors cône), et aucune allocation dans
-   `ChooseState`.
-6. Statistiques : `OnMatchEnded` journalise le nombre de mises à jour, la
-   moyenne, le maximum et le nombre de reports.
-
-Réglage : `brain.thinkIntervalSeconds`, `brain.frameBudgetMs`, `brain.maxBots`
-(plafond du tableau de contextes, défaut 99).
-
-## 5. Mix de difficulté 40 % Moyens / 40 % Bons / 20 % Élite
+## 4. Mix de difficulté par partie : 40 % Moyens, 40 % Bons, 20 % Élite
 
 - `DifficultyForIndex(BotIndex, mediumPercent, goodPercent, elitePercent)` :
   `roll = abs(BotIndex) % 100` ; `cutMedium = mediumPercent * 100 / total`,
-  `cutGood = cutMedium + goodPercent * 100 / total`. `roll < cutMedium` →
-  `Medium`, `< cutGood` → `Good`, sinon `Elite`.
-- Défauts : 40 / 40 / 20 → indices 0-3, 4-7, 8-9 de chaque tranche de 10.
-- Niveaux de compétence par défaut : `Medium = 4`, `Good = 7`, `Elite = 9`
-  (échelle 1 à 10 de `FCoreAthenaBotManager::SkillsForLevel`, qui lit ensuite
-  les courbes Phoebe à `SkillLevel` 0-3000 et les réglages de construction).
-- Branchement : dans `FCoreAthenaBotController::InitializeSkills`,
-  `ResolveSkillLevel(BotIndex, Level)` remplace `Level` uniquement si
-  `enabled && difficulty.enabled`. Sinon le niveau d'origine (panneau admin)
-  est conservé.
-- Le mix ne change ni les équipes, ni le nombre de bots, ni leur spawn.
+  `cutGood = cutMedium + goodPercent * 100 / total`.
+  - `roll < cutMedium` → `Medium` ;
+  - `roll < cutGood` → `Good` ;
+  - sinon → `Elite`.
+- **Défauts** : `mediumPercent = 40`, `goodPercent = 40`, `elitePercent = 20`
+  (total 100). Pour 10 bots consécutifs : indices 0-3 Moyens, 4-7 Bons, 8-9
+  Élite ; le cycle se répète tous les 100 bots. La répartition est déterministe
+  et sans aléatoire, donc reproductible d'une partie à l'autre.
+- **Niveaux de compétence** : `Medium = 4`, `Good = 7`, `Elite = 9`
+  (`mediumSkillLevel`, `goodSkillLevel`, `eliteSkillLevel`, bornés 1 à 10).
+  Ces niveaux sont passés à `FCoreAthenaBotManager::SkillsForLevel`.
+- **Branchement** : dans `FCoreAthenaBotController::InitializeSkills`, la ligne
+  `EffectiveLevel = CustomBots::ResolveSkillLevel(BotIndex, Level);` remplace
+  le niveau uniquement si `enabled && difficulty.enabled`. Sinon le niveau
+  d'origine (panneau admin / backend) est conservé.
+- Le mix ne change ni les équipes, ni le nombre de bots, ni le spawn. Le bot
+  de test (`testbot`) reçoit lui aussi son niveau via son `BotIndex`.
 
-## 6. Configuration externe `bots_config.json`
+## 5. Configuration externe `bots_config.json`
 
 Emplacement, par ordre :
 
@@ -185,89 +250,212 @@ Emplacement, par ordre :
 
 Lecture unique par processus (`LoadConfig`), tolérante :
 
-- fichier absent → valeurs par défaut, une ligne `CustomBots: no bots_config.json next to Core.dll, defaults in use (...)`;
-- JSON invalide ou trop grand (> 1 Mo) → valeurs par défaut, ligne d'avertissement `CustomBots: bots_config.json is not valid JSON; defaults in use` ;
-- les clés absentes gardent leur défaut ; les valeurs sont bornées (ex.
-  `maxBots` 1-256, `visionConeDegrees` 10-360, `maxRampFloors` 1-3, niveaux 1-10).
-- Le parseur accepte objets, tableaux, chaînes (échappements JSON), nombres,
-  booléens et `null`. BOM UTF-8 accepté.
+- fichier absent → valeurs par défaut + une ligne
+  `CustomBots: no bots_config.json next to Core.dll, defaults in use (...)` ;
+- JSON invalide ou trop grand (> 1 Mo) → valeurs par défaut + avertissement
+  `CustomBots: bots_config.json is not valid JSON; defaults in use` ;
+- clés absentes → défaut conservé ; valeurs bornées (ex. `maxBots` 1-256,
+  `visionConeDegrees` 10-360, `maxRampFloors` 1-3, niveaux 1-10,
+  `maxSpawnsPerTick` 1-4, `count` 0-100) ;
+- parseur : objets, tableaux, chaînes (échappements JSON), nombres, booléens,
+  `null`, BOM UTF-8 accepté.
 
-Schéma complet (toutes les clés, valeur = défaut) :
+Structure JSON complète (toutes les clés, valeur = défaut) :
 
 ```json
 {
   "enabled": true,
+  "debug": false,
   "debugLog": false,
-  "brain": { "thinkIntervalSeconds": 0.20, "frameBudgetMs": 15.0, "maxBots": 99 },
+  "bots": {
+    "count": 0,
+    "maxSpawnsPerTick": 4
+  },
+  "brain": {
+    "thinkIntervalSeconds": 0.20,
+    "frameBudgetMs": 15.0,
+    "maxBots": 99
+  },
   "difficulty": {
     "enabled": true,
-    "mediumPercent": 40, "goodPercent": 40, "elitePercent": 20,
-    "mediumSkillLevel": 4, "goodSkillLevel": 7, "eliteSkillLevel": 9
+    "mediumPercent": 40,
+    "goodPercent": 40,
+    "elitePercent": 20,
+    "mediumSkillLevel": 4,
+    "goodSkillLevel": 7,
+    "eliteSkillLevel": 9
   },
   "navigation": {
-    "optimalJumpGlideSpeed": 1600.0, "optimalJumpFallTime": 4.5,
-    "diveFarDistance": 300.0, "breakRoofOnLanding": true,
-    "sprintJumpInterval": 1.15, "lookAroundPeriod": 3.5, "lookAroundYaw": 25.0,
-    "materialHarvestTarget": 250.0, "cliffCheckDistance": 120.0
+    "optimalJumpGlideSpeed": 1600.0,
+    "optimalJumpFallTime": 4.5,
+    "diveFarDistance": 300.0,
+    "breakRoofOnLanding": true,
+    "sprintJumpInterval": 1.15,
+    "lookAroundPeriod": 3.5,
+    "lookAroundYaw": 25.0,
+    "materialHarvestTarget": 250.0,
+    "cliffCheckDistance": 120.0
   },
   "combat": {
-    "visionConeDegrees": 100.0, "visionRange": 12000.0,
-    "targetMemorySeconds": 5.0, "hearingRadius": 8000.0,
-    "turboBuildDefensive": true, "turboBuildWindow": 1.5, "turboBuildCooldown": 0.35,
-    "maxRampFloors": 3, "shotgunRange": 1500.0,
-    "boxTakeEnabled": true, "resetEdits": true, "boxTakeMaxDistance": 600.0
+    "visionConeDegrees": 100.0,
+    "visionRange": 12000.0,
+    "targetMemorySeconds": 5.0,
+    "hearingRadius": 8000.0,
+    "turboBuildDefensive": true,
+    "turboBuildWindow": 1.5,
+    "turboBuildCooldown": 0.35,
+    "maxRampFloors": 3,
+    "shotgunRange": 1500.0,
+    "boxTakeEnabled": true,
+    "resetEdits": true,
+    "boxTakeMaxDistance": 600.0
   },
   "survival": {
-    "healBandageThreshold": 50.0, "healMedkitThreshold": 35.0, "shieldPotionThreshold": 40.0,
-    "vehicleMinDistance": 20000.0, "endgameTarp": true, "endgameTarpMinPhase": 2,
+    "healBandageThreshold": 50.0,
+    "healMedkitThreshold": 35.0,
+    "shieldPotionThreshold": 40.0,
+    "vehicleMinDistance": 20000.0,
+    "endgameTarp": true,
+    "endgameTarpMinPhase": 2,
     "safeZoneEdgeBuffer": 500.0
   },
   "team": {
-    "regroupRadius": 2500.0, "reviveSearchRadius": 5000.0,
-    "emoteSafeDistance": 4500.0, "emoteCombatQuietTime": 4.0,
-    "testBotCommandEnabled": true, "debugOverheadLabels": true
+    "regroupRadius": 2500.0,
+    "reviveSearchRadius": 5000.0,
+    "emoteSafeDistance": 4500.0,
+    "emoteCombatQuietTime": 4.0,
+    "testBotCommandEnabled": true,
+    "debugOverheadLabels": false
   }
 }
 ```
+
+Clés principales :
+
+| Clé JSON | Défaut | Effet |
+| --- | --- | --- |
+| `enabled` | `true` | Interrupteur maître de la couche. `false` : tous les points d'entrée retournent immédiatement. |
+| `debug` | `false` | Mode debug : booléen, ou objet `{ "enabled": true, "overheadLabels": true }`. Active à la fois le journal des transitions (`debugLog`) et les libellés `[STATE] Nom` au-dessus de la tête. Prioritaire sur `debugLog` et `team.debugOverheadLabels`. |
+| `debugLog` | `false` | Ancien alias : journal des transitions uniquement (utilisé si `debug` est absent). |
+| `bots.count` | `0` | Nombre de bots voulu pour la partie. `0` laisse le panneau admin / backend décider. `> 0` active les bots Core et impose ce nombre (borné 0-100) lors de la réponse de warmup. |
+| `bots.maxSpawnsPerTick` | `4` | Plafond de spawns par tick (borné 1-4) : garde-fou CPU appliqué à `RegisterBot` et `SpawnTestBot`. |
+| `brain.thinkIntervalSeconds` | `0.20` | Période du cerveau par bot (min 0,01 s). |
+| `brain.frameBudgetMs` | `15.0` | Budget CPU strict par frame pour le cerveau (min 0,25 ms). |
+| `brain.maxBots` | `99` | Nombre maximum de contextes suivis (1-256). |
+| `difficulty.*` | 40 / 40 / 20, niveaux 4 / 7 / 9 | Mix de difficulté par partie ; `enabled: false` conserve le niveau du panneau. |
+| `team.testBotCommandEnabled` | `true` | Autorise la commande `testbot`. |
+
+Les sections `navigation`, `combat`, `survival` et `team` sont détaillées dans
+les documents 02 à 05. Clés de compatibilité acceptées : `debugLog` et
+`team.debugOverheadLabels` (utilisées seulement si `debug` est absent).
+
+## 6. Commandes visibles en jeu : `testbot` et mode debug
+
+### 6.1 `testbot` — 1 bot armé devant le joueur
+
+- Entrée : table `CoreCommands` de `AFortPlayerController::RunServerCheat`
+  (`FortPlayerController.cpp`) : alias `testbot` →
+  `UFortCheatManager::TestBot`. Utilisable en console/chat via
+  `cheat testbot` (serveur ou client autorisé), ou `testbot` dans la console
+  de triche.
+- Comportement (`UFortCheatManager::TestBot`) :
+  1. refuse si `team.testBotCommandEnabled` est faux ;
+  2. exige un match Battle Royale et un pawn vivant ;
+  3. si le build utilise les bots natifs Epic (Chapitre 2, 11.00+), délègue à
+     `SpawnBot` (mutateur Phoebe, 1 bot) ;
+  4. sinon appelle `FCoreAthenaBotManager::SpawnTestBot(Spot, Yaw + 180°)` :
+     - `Spot` = position du joueur + 250 uu dans sa direction ;
+     - création du contrôleur (`FortAthenaAIBotController` ou `AAIController`),
+       player state Athena, équipe libre via `GetNextBotTeamAndSquadId`,
+       nom `Bot_1`, `Bot_2`…, `InitializeSkills(Settings.Level)` puis niveau
+       effectif par le mix de difficulté ;
+     - pawn spawné à `Spot + 100 uu` en Z, face au joueur, tick du manager
+       activé ;
+     - le bot est marqué `bTestBot` : `CountAliveBots` et
+       `RemoveSurplusBots` l'ignorent, il n'est jamais retiré comme surplus ;
+     - un seul bot par commande, compté dans `SpawnsThisTick` (max 4/tick).
+  5. équipement immédiat via l'inventaire existant du contrôleur
+     (`GiveGrantedItem`) : fusil d'assaut (`Assault_Auto`, repli `Assault`),
+     pompe (`Shotgun_Standard`, repli `Shotgun`), 300 munitions de réserve
+     pour chaque arme via `GetWeaponInfo().AmmoDefinition`, 3 Medkits et 6
+     Bandages ; matériaux fixés à **500 bois, 500 pierre, 500 métal** via
+     `SetMaterials(500, 500, 500)` ;
+  6. réponse dans le chat/console : `testbot: Bot_N spawned in front of you
+     (2 weapons, heals, 500 materials)`.
+- En cas d'échec : message explicite (pas de partie BR, pas de pawn, plafond
+  4 spawns/tick atteint, aucune équipe libre, commande désactivée).
+
+### 6.2 Mode debug — état live au-dessus de la tête
+
+Quand `"debug": true` dans `bots_config.json` :
+
+- les libellés `[HUNT] Bot_1`, `[TURBO-BUILD] Bot_1`, `[HEAL] Bot_1`, etc.
+  sont affichés au-dessus de chaque bot via le nom répliqué de son player
+  state (plaque de nom native du jeu) ;
+- chaque transition d'état est journalisée :
+  `CustomBots: WANDER -> LOOT ([LOOT] BotName)` ;
+- `debug: false` (défaut) laisse les noms de bots intacts et ne journalise pas
+  les transitions.
+
+Note : si le mode debug est désactivé en cours de match, les noms déjà
+préfixés restent jusqu'à la fin du match ou au respawn du bot ; activer
+`debug` au chargement pour un affichage propre.
 
 ## 7. Journal et vérification
 
 Au démarrage d'un match (`OnMatchInit`) :
 
 ```text
-CustomBots: loaded <chemin> (enabled true, think 0.2 s, budget 15 ms, difficulty mix 40 %/40 %/20 %)
 CustomBots: match init (enabled true, think 0.2 s, budget 15 ms, max bots 99, difficulty mix 40/40/20 % at levels 4/7/9)
 ```
 
-Avec `"debugLog": true`, chaque changement d'état :
+Avec `"debug": true`, chaque changement d'état :
 
 ```text
-CustomBots: Wander -> Loot ([Loot] BotName)
+CustomBots: WANDER -> LOOT ([LOOT] BotName)
 ```
 
-À la fin du match : `CustomBots: match ended (N brain updates, avg ... ms, max ... ms, D deferred ...)`.
+À la fin du match :
+`CustomBots: match ended (N brain updates, avg ... ms, max ... ms, D deferred for the frame budget)`.
 
 Critères d'acceptation :
 
-- [ ] `Core.sln` Release x64 compile sur Windows (MSVC v143, MSBuild 2022) et produit les trois DLL.
-- [ ] Au boot d'un match avec bots : les deux lignes `CustomBots:` apparaissent, aucune erreur.
-- [ ] Avec 99 bots : `max ms` du bilan reste sous le budget de frame ; aucun report bloquant.
-- [ ] Les bots 0-3, 4-7, 8-9 de chaque tranche de 10 reçoivent les niveaux 4, 7, 9 (visible dans les statistiques de compétences ou en journalisant `ResolveSkillLevel`).
+- [ ] `Core.sln` Release | x64 compile sur Windows (MSVC v143, MSBuild 2022) et produit les trois DLL.
+- [ ] Au boot d'un match avec bots : la ligne `CustomBots: match init` apparaît, aucune erreur.
+- [ ] Avec 99 bots : aucun frame au-dessus du budget de 15 ms pour le cerveau, reports comptés ; jamais plus de 4 spawns par tick.
+- [ ] Mix 40/40/20 : les indices 0-3, 4-7, 8-9 de chaque tranche de 10 reçoivent les niveaux 4, 7, 9.
+- [ ] `cheat testbot` fait apparaître `Bot_1` à ~2,5 m devant le joueur, armé (AR + pompe + soins) avec 500 matériaux.
+- [ ] Avec `"debug": true`, la plaque au-dessus de `Bot_1` affiche `[HUNT] Bot_1`, `[TURBO-BUILD] Bot_1` ou `[HEAL] Bot_1` selon l'état.
 - [ ] Sans `bots_config.json`, comportement identique aux défauts.
 
 ## 8. Statut d'implémentation
 
 Implémenté et branché dans cette modification :
 
-- chargement `bots_config.json`, valeurs par défaut, bornes, journal ;
-- cerveau 9 états (`ChooseState`) calculé sur données réelles, cadence
-  étalée 0,20 s, budget 15 ms, statistiques de fin de match ;
-- mix de difficulté appliqué dans `InitializeSkills` ;
-- ancrages 1, 2, 3, 4 (avec `GetBots()` ajouté en lecture seule au manager) ;
-- libellé `[STATE] Nom` disponible via `BuildOverheadLabel`.
+- chargement `bots_config.json` (`enabled`, `debug`, `bots.count`,
+  `bots.maxSpawnsPerTick`, sections brain/difficulty/navigation/combat/
+  survival/team), bornes et journal ;
+- cerveau 9 états (`ChooseState`) sur données réelles, cadence étalée 0,20 s,
+  budget 15 ms/frame, plafond 4 spawns/tick, statistiques de fin de match ;
+- mix de difficulté 40/40/20 appliqué dans `InitializeSkills` ;
+- ancrages 1 (Init), 2 (Tick), 3 (tirs/dégâts via notifications natives sans
+  hook `ProcessEvent`), 4 (fin de match) ;
+- `cheat testbot` : spawn immédiat de `Bot_N` armé (AR, pompe, soins, 500
+  matériaux) devant le joueur, protégé du retrait des surplus ;
+- mode debug : libellé live `[HUNT] Bot_1` / `[TURBO-BUILD] Bot_1` /
+  `[HEAL] Bot_1` au-dessus de la tête via le nom répliqué du player state, et
+  journal des transitions.
 
-À brancher ensuite dans les exécuteurs du contrôleur de base (chaque doc
-indique où) : application des décisions de navigation, de combat, de véhicule
-et d'utilitaire au pawn. Tant que ce branchement n'est pas fait et testé en
-match, le cerveau est un **conseiller** : il ne remplace aucune mécanique
-native et ne dégrade aucun comportement existant.
+Limites connues et travail restant :
+
+- Le cerveau est une **couche conseillère** : les exécuteurs du contrôleur de
+  base (déplacement, combat, véhicules, objets) restent à brancher sur les
+  helpers pour appliquer chaque décision (voir doc 02 à 04). Le bot de test
+  utilise le contrôleur Core existant pour bouger/combattre.
+- Sur les builds à bots natifs Epic (Chapitre 2), `testbot` délègue au
+  mutateur Phoebe : le bot est bien créé devant le joueur mais avec
+  l'inventaire natif, pas le loadout forcé AR/pompe/500 matériaux.
+- Le rendu du libellé passe par la plaque de nom du player state (pas de
+  composant texte 3D séparé, absent du dépôt).
+- Aucune compilation MSVC ni test en jeu n'a pu être exécuté dans cet
+  environnement Linux ; voir `CHANGELOG.md` pour les commandes Windows.

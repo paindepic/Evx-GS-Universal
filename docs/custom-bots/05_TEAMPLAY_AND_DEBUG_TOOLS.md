@@ -1,7 +1,9 @@
 # 05 — Escouade, commandes de debug et outils
 
-Code : `CustomBotsTeam.h/.cpp` et `CustomBotsRuntime.h/.cpp`. Paramètres :
-section `team` de `bots_config.json`.
+Code : `CustomBotsTeam.h/.cpp`, `CustomBotsRuntime.h/.cpp` et
+`UFortCheatManager::TestBot` (`FortCheatManager.cpp`). Paramètres : section
+`team` de `bots_config.json`, plus `debug`, `bots.maxSpawnsPerTick` et
+`team.testBotCommandEnabled`.
 
 ## 1. Escouade et regroupement
 
@@ -66,59 +68,80 @@ moins de 45 m, pas dans la tempête) et le combat est retombé depuis
 
 ## 4. Commande console / chat `testbot`
 
-Objectif : `testbot` (ou `cheat testbot`) fait apparaître **1 bot** devant le
-joueur.
+`cheat testbot` fait apparaître **1 bot armé** juste devant le joueur :
+`UFortCheatManager::TestBot` est associé à l'alias `testbot` dans la table
+`CoreCommands` de `AFortPlayerController::RunServerCheat`
+(`FortPlayerController.cpp`).
 
-Implémentation actuelle :
+Comportement :
 
-- `IsTestBotCommand(Message)` reconnaît `testbot` (insensible à la casse, avec
-  ou sans arguments) et `CustomBots::FormatOverheadLabel` fournit le libellé.
-- Dans `AFortPlayerController::RunServerCheat` (`FortPlayerController.cpp`),
-  la table `CoreCommands` (commandes propres à Core, accessibles par
-  `cheat <commande>`) associe désormais `testbot` à
-  `UFortCheatManager::SpawnBot`, comme `spawnbot` et `bot`.
-- `SpawnBot` avec aucun argument vaut `Count = 1` : il apparait un bot autour
-  du joueur (rayon 600 uu, anneau, sur le navmesh), configuré avec les données
-  de spawn du mutateur Phoebe, donc armé de l'inventaire de départ de ces bots.
-- Commande : depuis le chat du client, `cheat testbot` ; depuis la console
-  serveur, `cheat testbot` sur le contrôleur du joueur.
+- Refuse si `team.testBotCommandEnabled` est faux, s'il n'y a pas de match
+  Battle Royale ou pas de pawn vivant.
+- Sur les builds à bots natifs Epic (Chapitre 2, 11.00+), délègue à
+  `UFortCheatManager::SpawnBot(FString())` : un bot du mutateur Phoebe apparaît
+  autour du joueur.
+- Sur les builds 10.40 et suivants à backport Core, appelle
+  `FCoreAthenaBotManager::SpawnTestBot(Spot, Yaw + 180°)` :
+  - `Spot` = position du joueur + 250 uu dans sa direction ;
+  - contrôleur `FortAthenaAIBotController` (repli `AAIController`), player
+    state Athena, équipe libre via `GetNextBotTeamAndSquadId`, nom `Bot_1`,
+    `Bot_2`…, niveau du panneau puis mix de difficulté, pawn spawné à
+    `Spot + 100 uu` en Z, face au joueur ;
+  - marqué `bTestBot` : exclu de `CountAliveBots` et `RemoveSurplusBots` (il
+    n'est jamais retiré comme surplus) ;
+  - compté dans `SpawnsThisTick` : au plus 4 spawns par tick
+    (`bots.maxSpawnsPerTick`).
+- Équipement via `GiveGrantedItem` : fusil d'assaut (`Assault_Auto`, repli
+  `Assault`), pompe (`Shotgun_Standard`, repli `Shotgun`), 300 munitions de
+  réserve par arme (`GetWeaponInfo().AmmoDefinition`), 3 Medkits et 6
+  Bandages. Matériaux : 500 bois, 500 pierre, 500 métal
+  (`SetMaterials(500, 500, 500)`).
+- Réponse : `testbot: Bot_N spawned in front of you (2 weapons, heals, 500
+  materials)` ; en cas d'échec, message explicite (plafond de spawn, pas de
+  place, etc.).
+- Le bot de test utilise le contrôleur Core existant pour se déplacer et
+  combattre immédiatement.
 
-**Limite connue** : `UFortCheatManager::SpawnBot` exige un build avec les bots
-natifs d'Epic (11.00+, `AFortAthenaMutator_Bots::FindStaticFunction_SpawnBot`
-non nul). Sur 10.40 (bots backport de Core), la commande répond
-`spawnbot needs a build with Epic's player bots (11.00+)`. Faire apparaître un
-bot unique sur 10.40 demande une méthode publique de spawn immédiat dans
-`FCoreAthenaBotManager` (hors du périmètre de cette modification) ; la voie
-native 11.00–12.41 fonctionne sans changement supplémentaire.
+## 5. Mode debug et libellé `[STATE] Nom` au-dessus de la tête
 
-## 5. Libellé de debug `[STATE] Nom` au-dessus de la tête
-
-- `FString FormatOverheadLabel(EBrainState State, const FString& BotName)` :
-  retourne exactement `"[Loot] MonBot"`, etc. — le nom de l'état est celui de
-  `StateName` (doc 01), jamais un numéro.
-- `FString CustomBots::BuildOverheadLabel(const AFortPawn* Pawn)` : retrouve le
-  bot (`FCoreAthenaBotManager::FindBot`), lit l'état courant de son contexte et
-  retourne le libellé. Retourne une chaîne vide si le bot est inconnu, si la
-  couche est désactivée, ou si `team.debugOverheadLabels` est faux.
-- Journalisation : avec `debugLog: true`, chaque transition écrit
-  `CustomBots: <ancien> -> <nouveau> ([<État>] Nom)` dans le journal serveur.
-- Rendu 3D au-dessus de la tête (texte flottant répliqué) : non ajouté dans
-  cette modification. Il demande un composant de texte répliqué ou un widget
-  monde côté client (donc une modification client non autorisée sans accord) ;
-  `BuildOverheadLabel` est le point d'entrée prévu pour un tel rendu côté
-  serveur (par exemple un `TextRenderComponent` ou une entrée de debug HUD
-  répliquée).
+- `"debug": true` dans `bots_config.json` active simultanément le journal des
+  transitions et l'affichage du libellé live au-dessus de la tête de chaque
+  bot. Forme objet acceptée : `"debug": { "enabled": true,
+  "overheadLabels": true }`.
+- Libellés live calculés par `DebugStateLabel` (doc 01) :
+  - `[HUNT] Bot_1`, `[HEAL] Bot_1`, `[TURBO-BUILD] Bot_1`, `[LOOT] Bot_1`,
+    `[TRAVELTOPOI] Bot_1`… (libellés en majuscules, comme `StateName`) ;
+  - `TURBO-BUILD` : le bot a des matériaux et vient d'être touché depuis ≤
+    `combat.turboBuildWindow` (1,5 s) ;
+  - `HEAL` : santé < `survival.healBandageThreshold` (50 PV) et aucun ennemi
+    visible ;
+  - `NONE` : mort ou en échauffement.
+- Le libellé est écrit dans le nom répliqué du `AFortPlayerStateAthena`
+  (`FCoreAthenaBotController::SetDebugDisplayName`) : la plaque de nom native
+  du jeu l'affiche au-dessus de la tête, sans acteur ni composant texte
+  supplémentaire. Le nom de base `GetBotName()` reste inchangé.
+- `FormatDebugLabel(StateLabel, BotName)` produit `"[LIBELLÉ] Nom"` ;
+  `FormatOverheadLabel(State, BotName)` produit `"[État] Nom"` à partir de
+  `StateName`. `BuildOverheadLabel(Pawn)` retrouve le contexte par pointeur de
+  bot et retourne le libellé courant (ou vide si le mode debug est inactif).
+- Journalisation : avec `debug` ou `debugLog` actif, chaque transition écrit
+  `CustomBots: <ancien> -> <nouveau> ([LIBELLÉ] Nom)` dans le journal.
+- Note : désactiver `debug` en cours de match ne restaure pas les noms déjà
+  préfixés ; activer le mode debug au chargement du serveur.
 
 ## 6. Paramètres
 
 | Clé JSON | Défaut | Effet |
 | --- | --- | --- |
-| `team.regroupRadius` | 2500.0 | distance (uu) au-delà de laquelle l'escouade est séparée |
-| `team.reviveSearchRadius` | 5000.0 | rayon de recherche d'un coéquipier à ranimer (uu) |
-| `team.emoteSafeDistance` | 4500.0 | distance minimale d'un ennemi pour danser (uu) |
-| `team.emoteCombatQuietTime` | 4.0 | temps sans combat avant l'émote (s) |
-| `team.testBotCommandEnabled` | true | active la commande `testbot` (par défaut via la table des commandes) |
-| `team.debugOverheadLabels` | true | autorise `BuildOverheadLabel` et le libellé dans le journal |
+| `debug` | `false` | Mode debug global : journal des transitions + libellés au-dessus de la tête (prioritaire sur les anciennes clés). |
+| `debugLog` | `false` | Ancien alias : journal seul, utilisé si `debug` est absent. |
+| `team.testBotCommandEnabled` | `true` | autorise la commande `testbot`. |
+| `team.debugOverheadLabels` | `false` | Ancien alias : libellés seuls, utilisé si `debug` est absent. |
+| `team.regroupRadius` | `2500.0` | distance (uu) au-delà de laquelle l'escouade est séparée. |
+| `team.reviveSearchRadius` | `5000.0` | rayon de recherche d'un coéquipier à ranimer (uu). |
+| `team.emoteSafeDistance` | `4500.0` | distance minimale d'un ennemi pour danser (uu). |
+| `team.emoteCombatQuietTime` | `4.0` | temps sans combat avant l'émote (s). |
+| `bots.maxSpawnsPerTick` | `4` | plafond de spawns par tick (1-4), appliqué aussi à `testbot`. |
 
 ## 7. Vérification
 
@@ -128,27 +151,29 @@ Tests de logique :
 - `IsInsideRegroupRadius` : 24,9 m → vrai ; 25,1 m → faux.
 - `CanEmoteAfterElimination` : combat il y a 2 s → faux ; ennemi à 40 m →
   faux ; ennemi à 50 m, calme 5 s, dans le cercle → vrai ; hors cercle → faux.
+- `FormatDebugLabel(L"HUNT", FString("Bot_1"))` → `"[HUNT] Bot_1"`.
 - `FormatOverheadLabel(EBrainState::Loot, FString("Bot1"))` →
-  `"[Loot] Bot1"`.
-- `IsTestBotCommand("testbot")` → vrai ; `"testbots"` → faux.
+  `"[LOOT] Bot1"`.
 
 En match (Windows, après compilation) :
 
-- [ ] `cheat testbot` fait apparaître 1 bot près du joueur sur 11.00–12.41.
+- [ ] `cheat testbot` fait apparaître `Bot_1` à ~2,5 m devant le joueur, armé
+      (AR, pompe, soins) avec 500 matériaux, sur 10.40 via le backport Core.
+- [ ] Avec `"debug": true`, la plaque au-dessus de `Bot_1` affiche
+      `[HUNT] Bot_1`, `[TURBO-BUILD] Bot_1` ou `[HEAL] Bot_1` selon l'état.
 - [ ] Un bot à moins de 50 m d'un coéquipier DBNO, zone nettoyée, le ranime.
 - [ ] Un bot qui élimine un ennemi danse seulement si la zone est sûre.
-- [ ] Avec `debugLog: true`, le journal montre `[État] Nom` à chaque
-      transition d'état.
 
 ## 8. Statut d'implémentation
 
 Fourni et branché : fonctions de portée et de regroupement, condition
-d'émote, format de libellé, alias `testbot` dans `CoreCommands`.
+d'émote, format de libellé, commande `testbot` (spawn Core immédiat + repli
+natif), mode debug avec libellé live répliqué dans le nom du player state.
 
 Déjà assuré par le contrôleur/manager de base : gestion des escouades
 (`SquadId`, `TeammatesOf`, `PlayerTeammatesOf`), réanimation DBNO, émote
 post-élimination (condition à brancher), commande `spawnbot` (11.00+).
 
-À faire : un spawn immédiat de bot pour `testbot` sur 10.40, le branchement de
-la condition d'émote et du filtre de réanimation dans le contrôleur, et le
-rendu 3D du libellé si souhaité.
+À faire : le branchement de la condition d'émote et du filtre de réanimation
+dans les exécuteurs du contrôleur ; sur Chapitre 2 natif, `testbot` utilise
+l'inventaire du mutateur Phoebe (pas le loadout forcé AR/pompe/500 matériaux).

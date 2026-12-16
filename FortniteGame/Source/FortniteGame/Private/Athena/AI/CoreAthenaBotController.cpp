@@ -2305,25 +2305,13 @@ bool FCoreAthenaBotController::MakeUniqueId(APlayerState* State, const FString& 
     return State && (State->UniqueId.IsValid() || AssignUniqueId(State, Id));
 }
 
-void FCoreAthenaBotController::AssignDisplayName(const FString& Name)
+// Sets a player state's replicated display name (PlayerName and the obfuscated PlayerNamePrivate from 1.9 on).
+static void ApplyReplicatedPlayerName(AFortPlayerStateAthena* State, const FString& Name)
 {
-    // 21.40's AFortAthenaAIBotController::AssignDisplayName. The player state is the game's own: it's a bot
-    // (APlayerState::bIsABot) on its team, and its name shows in the kill feed and above its head.
-    BotName = Name;
-    AFortPlayerStateAthena* State = GetPlayerState();
     if (!State)
     {
         return;
     }
-    // The ids first, as AGameSession::RegisterPlayer gives a joining player's state its PlayerId (GetNextPlayerID) and
-    // its UniqueId: a client files the name under the UniqueId, and lists a squadmate on its squad bar only with a
-    // PlayerId (3.5.1's OnRep_SquadId, 0xA429D0: the bots on a player's team were missing there, CoreV2 #264).
-    if (APlayerState::HasPlayerId() && State->PlayerId == 0
-        && Finder::ResolveNextPlayerIDLive(reinterpret_cast<const uint8_t*>(&State->PlayerId) - reinterpret_cast<const uint8_t*>(State)))
-    {
-        State->PlayerId = (*Natives::AGameSession_NextPlayerID)++;
-    }
-    const bool bHasId = AssignUniqueId(State, FString::Printf(L"CoreBot%d%s", BotIndex, *Name));
     if (APlayerState::HasPlayerName())
     {
         State->PlayerName = Name;
@@ -2351,6 +2339,28 @@ void FCoreAthenaBotController::AssignDisplayName(const FString& Name)
             }
         }
     }
+}
+
+void FCoreAthenaBotController::AssignDisplayName(const FString& Name)
+{
+    // 21.40's AFortAthenaAIBotController::AssignDisplayName. The player state is the game's own: it's a bot
+    // (APlayerState::bIsABot) on its team, and its name shows in the kill feed and above its head.
+    BotName = Name;
+    AFortPlayerStateAthena* State = GetPlayerState();
+    if (!State)
+    {
+        return;
+    }
+    // The ids first, as AGameSession::RegisterPlayer gives a joining player's state its PlayerId (GetNextPlayerID) and
+    // its UniqueId: a client files the name under the UniqueId, and lists a squadmate on its squad bar only with a
+    // PlayerId (3.5.1's OnRep_SquadId, 0xA429D0: the bots on a player's team were missing there, CoreV2 #264).
+    if (APlayerState::HasPlayerId() && State->PlayerId == 0
+        && Finder::ResolveNextPlayerIDLive(reinterpret_cast<const uint8_t*>(&State->PlayerId) - reinterpret_cast<const uint8_t*>(State)))
+    {
+        State->PlayerId = (*Natives::AGameSession_NextPlayerID)++;
+    }
+    const bool bHasId = AssignUniqueId(State, FString::Printf(L"CoreBot%d%s", BotIndex, *Name));
+    ApplyReplicatedPlayerName(State, Name);
     // What a client gets to show the name by: the replicated UniqueId it files the name under, and the replicated name
     // (PlayerNamePrivate as stored, PlayerName before 1.9).
     static int32_t LoggedIds = 0;
@@ -2363,6 +2373,39 @@ void FCoreAthenaBotController::AssignDisplayName(const FString& Name)
     // Its team is the manager's to give, as the game mode gives a player theirs (FCoreAthenaBotManager::PlaceBotOnTeam).
     State->bIsABot = true;
     State->ForceNetUpdate();
+}
+
+void FCoreAthenaBotController::SetDebugDisplayName(const FString& Name)
+{
+#if WITH_SERVER_CODE
+    if (Name.IsEmpty())
+    {
+        return;
+    }
+    AFortPlayerStateAthena* const State = GetPlayerState();
+    if (!State)
+    {
+        return;
+    }
+    ApplyReplicatedPlayerName(State, Name);
+    State->ForceNetUpdate();
+#else
+    (void)Name;
+#endif
+}
+
+void FCoreAthenaBotController::SetMaterials(int32_t Wood, int32_t Stone, int32_t Metal)
+{
+#if WITH_SERVER_CODE
+    Materials[0] = FMath::Max(Wood, 0);
+    Materials[1] = FMath::Max(Stone, 0);
+    Materials[2] = FMath::Max(Metal, 0);
+    SyncSpectatorInventory();
+#else
+    (void)Wood;
+    (void)Stone;
+    (void)Metal;
+#endif
 }
 
 void FCoreAthenaBotController::InitializeSkills(int32_t Level)

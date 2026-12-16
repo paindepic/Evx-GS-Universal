@@ -3770,7 +3770,7 @@ void AFortPlayerController::RunServerCheat(const FString& Msg)
         { L"spawn", &UFortCheatManager::SpawnActor },
         { L"spawnbot", &UFortCheatManager::SpawnBot },
         { L"bot", &UFortCheatManager::SpawnBot },
-        { L"testbot", &UFortCheatManager::SpawnBot },
+        { L"testbot", &UFortCheatManager::TestBot },
         { L"fiendsenses", &UFortCheatManager::FiendSenses },
         { L"tpactor", &UFortCheatManager::TpActor },
         { L"nocooldown", &UFortCheatManager::NoCooldown },

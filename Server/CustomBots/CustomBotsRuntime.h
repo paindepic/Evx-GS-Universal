@@ -21,6 +21,12 @@ namespace CustomBots
 
     bool IsEnabled();
 
+    // bots_config.json: wanted bot count for the match (0 = keep the admin panel/backend count).
+    int32_t GetConfiguredBotCount();
+
+    // bots_config.json: hard cap of bot spawns per server tick (1 to 4).
+    int32_t GetMaxSpawnsPerTick();
+
     // "[STATE] Name" for the debug label above a bot (empty when unknown).
     FString BuildOverheadLabel(const AFortPawn* Pawn);
 }

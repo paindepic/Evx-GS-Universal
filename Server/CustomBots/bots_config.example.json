@@ -1,6 +1,11 @@
 {
   "enabled": true,
+  "debug": false,
   "debugLog": false,
+  "bots": {
+    "count": 0,
+    "maxSpawnsPerTick": 4
+  },
   "brain": {
     "thinkIntervalSeconds": 0.20,
     "frameBudgetMs": 15.0,
@@ -55,6 +60,6 @@
     "emoteSafeDistance": 4500.0,
     "emoteCombatQuietTime": 4.0,
     "testBotCommandEnabled": true,
-    "debugOverheadLabels": true
+    "debugOverheadLabels": false
   }
 }

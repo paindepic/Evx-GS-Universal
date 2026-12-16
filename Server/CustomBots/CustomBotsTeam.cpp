@@ -39,13 +39,13 @@ namespace CustomBots
         return true;
     }
 
-    FString FormatOverheadLabel(EBrainState State, const FString& BotName)
+    FString FormatDebugLabel(const wchar_t* StateLabel, const FString& BotName)
     {
-        return FString::Printf(L"[%s] %s", StateName(State), *BotName);
+        return FString::Printf(L"[%s] %s", StateLabel ? StateLabel : L"None", *BotName);
     }
 
-    bool IsTestBotCommand(const FString& Message)
+    FString FormatOverheadLabel(EBrainState State, const FString& BotName)
     {
-        return Message.Equals(L"testbot", ESearchCase::IgnoreCase) || Message.StartsWith(L"testbot ", ESearchCase::IgnoreCase);
+        return FormatDebugLabel(StateName(State), BotName);
     }
 }

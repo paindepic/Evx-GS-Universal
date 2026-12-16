@@ -409,6 +409,31 @@ namespace
     {
         Config.bEnabled = ReadBool(&Root, L"enabled", Config.bEnabled);
         Config.bDebugLog = ReadBool(&Root, L"debugLog", Config.bDebugLog);
+        // "debug": true (or {"enabled": true}) turns on both the transition log and the overhead labels; it takes
+        // precedence over the legacy debugLog and team.debugOverheadLabels keys.
+        bool bDebugOverheadSet = false;
+        if (const FJsonValue* const Debug = Root.Find(L"debug"))
+        {
+            if (Debug->Type == FJsonValue::EType::Bool)
+            {
+                Config.bDebugLog = Debug->BoolValue;
+                Config.bDebugOverheadLabels = Debug->BoolValue;
+                bDebugOverheadSet = true;
+            }
+            else if (Debug->Type == FJsonValue::EType::Object)
+            {
+                const bool bDebugEnabled = ReadBool(Debug, L"enabled", Config.bDebugLog);
+                Config.bDebugLog = bDebugEnabled;
+                Config.bDebugOverheadLabels = ReadBool(Debug, L"overheadLabels", bDebugEnabled);
+                bDebugOverheadSet = true;
+            }
+        }
+
+        if (const FJsonValue* const Bots = Section(Root, L"bots"))
+        {
+            Config.BotsCount = FMath::Clamp(ReadInt(Bots, L"count", Config.BotsCount), 0, 100);
+            Config.MaxSpawnsPerTick = FMath::Clamp(ReadInt(Bots, L"maxSpawnsPerTick", Config.MaxSpawnsPerTick), 1, 4);
+        }
 
         if (const FJsonValue* const Brain = Section(Root, L"brain"))
         {
@@ -470,7 +495,10 @@ namespace
             Config.EmoteSafeDistance = FMath::Max(ReadFloat(Team, L"emoteSafeDistance", Config.EmoteSafeDistance), 0.0f);
             Config.EmoteCombatQuietTime = FMath::Max(ReadFloat(Team, L"emoteCombatQuietTime", Config.EmoteCombatQuietTime), 0.0f);
             Config.bTestBotCommandEnabled = ReadBool(Team, L"testBotCommandEnabled", Config.bTestBotCommandEnabled);
-            Config.bDebugOverheadLabels = ReadBool(Team, L"debugOverheadLabels", Config.bDebugOverheadLabels);
+            if (!bDebugOverheadSet)
+            {
+                Config.bDebugOverheadLabels = ReadBool(Team, L"debugOverheadLabels", Config.bDebugOverheadLabels);
+            }
         }
     }
 

@@ -15,6 +15,13 @@ namespace CustomBots
         bool bEnabled = true;
         // Logs each bot's state changes ([STATE] Name) to the server log.
         bool bDebugLog = false;
+        // Shows the live state above each bot's head (replicated PlayerState name, [STATE] Name).
+        bool bDebugOverheadLabels = false;
+
+        // Wanted number of bots for the match from bots_config.json; 0 keeps the admin panel/backend count.
+        int32_t BotsCount = 0;
+        // Hard cap of bot spawns per server tick (CPU guard, 1 to 4).
+        int32_t MaxSpawnsPerTick = 4;
 
         // --- Brain and CPU cadence (01_BRAIN_AND_STATES.md) ---
         // Seconds between two brain updates of one bot. Bots are staggered inside this interval.
@@ -74,7 +81,6 @@ namespace CustomBots
         float EmoteSafeDistance = 4500.0f;
         float EmoteCombatQuietTime = 4.0f;
         bool bTestBotCommandEnabled = true;
-        bool bDebugOverheadLabels = true;
 
         // Path of the loaded file, empty when the defaults are in use.
         FString SourcePath;
