@@ -459,8 +459,11 @@ les documents 02 à 05. Clés de compatibilité acceptées : `debugLog` et
 - Comportement (`UFortCheatManager::TestBot`) :
   1. refuse si `team.testBotCommandEnabled` est faux ;
   2. exige un match Battle Royale et un pawn vivant ;
-  3. si le build utilise les bots natifs Epic (Chapitre 2, 11.00+), délègue à
-     `SpawnBot` (mutateur Phoebe, 1 bot) ;
+  3. si le build utilise les bots natifs Epic (Chapitre 2, 11.00+), appelle
+     `SpawnBot` (mutateur Phoebe, 1 bot) puis `GivePhoebeTestBotLoadout` :
+     fusil et pompe chargés en main (`SwapGrantedItems`), 300 munitions par
+     arme, 3 Medkits, 6 Bandages et 500 bois/pierre/métal dans
+     l'`AFortInventory` du contrôleur `AFortAthenaAIBotController` ;
   4. sinon appelle `FCoreAthenaBotManager::SpawnTestBot(Spot, Yaw + 180°)` :
      - `Spot` = position du joueur + 250 uu dans sa direction ;
      - création du contrôleur (`FortAthenaAIBotController` ou `AAIController`),
@@ -561,9 +564,9 @@ Limites connues et travail restant :
   helpers de décision : pas de chemin d'exécution correspondant dans le
   contrôleur de base, donc pas branchés (voir doc 03 et 04). Les véhicules
   sont branchés pour les Quadcrasher et Driftboard mais non vérifiés en match.
-- Sur les builds à bots natifs Epic (Chapitre 2), `testbot` délègue au
-  mutateur Phoebe : le bot est bien créé devant le joueur mais avec
-  l'inventaire natif, pas le loadout forcé AR/pompe/500 matériaux.
+- Sur les builds à bots natifs Epic (Chapitre 2), `testbot` donne le loadout
+  (AR, pompe, soins, 500 matériaux) à l'inventaire du bot Phoebe, mais cela
+  n'a été vérifié que statiquement (ni compilation ni boot 12.x ici).
 - Le rendu du libellé passe par la plaque de nom du player state (pas de
   composant texte 3D séparé, absent du dépôt).
 - Aucune compilation MSVC ni test en jeu n'a pu être exécuté dans cet

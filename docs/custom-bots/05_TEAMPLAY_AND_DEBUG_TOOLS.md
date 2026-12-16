@@ -77,9 +77,20 @@ Comportement :
 
 - Refuse si `team.testBotCommandEnabled` est faux, s'il n'y a pas de match
   Battle Royale ou pas de pawn vivant.
-- Sur les builds à bots natifs Epic (Chapitre 2, 11.00+), délègue à
-  `UFortCheatManager::SpawnBot(FString())` : un bot du mutateur Phoebe apparaît
-  autour du joueur.
+- Sur les builds à bots natifs Epic (Chapitre 2, 11.00+), appelle
+  `SpawnBot(FString())` (un bot du mutateur Phoebe apparaît autour du joueur)
+  puis `GivePhoebeTestBotLoadout` sur son pawn :
+  - ses armes natives (hors pioche) sont retirées et remplacées par le fusil
+    d'assaut et la pompe, chargés et placés dans ses emplacements, le fusil
+    en main (`AFortAthenaAIBotController::SwapGrantedItems`) ;
+  - 300 munitions de réserve par arme, 3 Medkits et 6 Bandages sont ajoutés
+    à son `AFortInventory` (`CreateTemporaryItemInstanceBP` +
+    `AddWorldItem`), puis `UpdateSlotItems` replace les soins ;
+  - 500 bois, 500 pierre et 500 métal sont ajoutés de la même façon via les
+    définitions de ressources de `UFortGameData` ;
+  - si le contrôleur du bot n'expose pas d'inventaire
+    (`AFortAthenaAIBotController::HasInventory`), message explicite ;
+  - seul le bot de test est touché, aucun autre comportement ne change.
 - Sur les builds 10.40 et suivants à backport Core, appelle
   `FCoreAthenaBotManager::SpawnTestBot(Spot, Yaw + 180°)` :
   - `Spot` = position du joueur + 250 uu dans sa direction ;
@@ -159,6 +170,8 @@ En match (Windows, après compilation) :
 
 - [ ] `cheat testbot` fait apparaître `Bot_1` à ~2,5 m devant le joueur, armé
       (AR, pompe, soins) avec 500 matériaux, sur 10.40 via le backport Core.
+- [ ] Sur Chapitre 2 (bots natifs), `cheat testbot` donne au bot Phoebe le
+      même loadout (fusil + pompe en main, soins, 500 matériaux).
 - [ ] Avec `"debug": true`, la plaque au-dessus de `Bot_1` affiche
       `[HUNT] Bot_1`, `[TURBO-BUILD] Bot_1` ou `[HEAL] Bot_1` selon l'état.
 - [ ] Un bot à moins de 50 m d'un coéquipier DBNO, zone nettoyée, le ranime.
@@ -179,6 +192,6 @@ de tempête existantes.
 Déjà assuré par le contrôleur/manager de base : gestion des escouades
 (`SquadId`, `TeammatesOf`, `PlayerTeammatesOf`), réanimation DBNO.
 
-Reste : sur Chapitre 2 natif, `testbot` utilise l'inventaire du mutateur
-Phoebe (pas le loadout forcé AR/pompe/500 matériaux) ; aucune compilation ni
-boot n'a été réalisé ici.
+Reste : le loadout Chapitre 2 de `testbot` (`GivePhoebeTestBotLoadout`) n'a
+été vérifié que statiquement : ni la compilation MSVC ni un boot sur un build
+12.x n'ont été réalisés ici.

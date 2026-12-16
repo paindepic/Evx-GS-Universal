@@ -63,12 +63,21 @@
   finie, bloqué 3 s ou 45 s). Repli à pied si le siège est refusé, le
   véhicule est trop loin ou la sortie manque ; rien ne change sans
   CustomBots.
+- **`testbot` Chapitre 2 (Lot D)** : sur les builds à bots natifs Epic
+  (11.00+), `cheat testbot` remplace les armes natives du bot Phoebe (hors
+  pioche) par le fusil d'assaut et la pompe, chargés et en main, via
+  `AFortAthenaAIBotController::SwapGrantedItems`, puis ajoute à son
+  `AFortInventory` 300 munitions par arme, 3 Medkits, 6 Bandages et 500
+  bois/pierre/métal (`CreateTemporaryItemInstanceBP` + `AddWorldItem`,
+  `UpdateSlotItems` pour les soins). Message explicite si le bot n'expose pas
+  d'inventaire ; seul le bot de test est touché.
 - **Limites restantes** : utilitaires et pièges restent au niveau des helpers
   de décision (les bots ne portent pas de gadget) ; les types `MobileBubble`
   et `Motorboat` de `ChooseVehicleKind` ne sont pas conduits ; l'édition
   fenêtre/triangle et `resetEdits` ne sont pas branchés (pas d'outil
-  d'édition côté `AAIController`). La conduite des véhicules n'a été vérifiée
-  que statiquement : rien de tout cela n'a été compilé ni booté ici.
+  d'édition côté `AAIController`). La conduite des véhicules et le loadout
+  `testbot` Chapitre 2 n'ont été vérifiés que statiquement : rien de tout cela
+  n'a été compilé ni booté ici.
 
 ### Rebrand Evx (vagues 1 et 2)
 

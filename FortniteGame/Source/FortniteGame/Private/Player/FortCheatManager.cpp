@@ -8,6 +8,7 @@
 #include "AI/Navigation/NavigationSystem.h"
 #include "Athena/AI/CoreAthenaBotController.h"
 #include "Athena/AI/CoreAthenaBotManager.h"
+#include "Athena/AI/FortAthenaAIBotController.h"
 #include "Athena/AI/FortAthenaAIBotCustomizationData.h"
 #include "Athena/FortGameModeAthena.h"
 #if WITH_SERVER_CODE
@@ -2853,9 +2854,120 @@ void UFortCheatManager::TeleportTo(const FString& Arguments)
 #endif
 }
 
+// The pawn SpawnBot made last, for TestBot on the builds with Epic's own player bots (10.40's backport path has its
+// own controller and doesn't use it).
+static TWeakObjectPtr<APawn> GLastSpawnedPhoebeBot;
+
+// testbot on the builds with Epic's own player bots (11.00+): the Phoebe bot the mutator spawned keeps its native
+// inventory, and gets the backport test bot's loadout in it. Its guns go through the bot controller's announced swap
+// (AFortAthenaAIBotController::SwapGrantedItems: the new ones loaded, in slots, the rifle in hand); the heals, the
+// reserve ammo and the materials go into the AFortInventory the controller owns as world items, as its startup
+// inventory's go (CreateTemporaryItemInstanceBP, AddWorldItem). 0 when the bot has no inventory to take them
+// (AFortAthenaAIBotController::HasInventory false, or not its authority, or the inventory couldn't be made).
+static int32_t GivePhoebeTestBotLoadout(APawn* BotPawn)
+{
+#if WITH_SERVER_CODE
+    AFortAthenaAIBotController* const Bot = BotPawn && AFortAthenaAIBotController::HasInventory() ? Cast<AFortAthenaAIBotController>(reinterpret_cast<UObject*>(BotPawn->Controller)) : nullptr;
+    if (!Bot || Bot->Role != ROLE_Authority)
+    {
+        return 0;
+    }
+    if (!Bot->Inventory)
+    {
+        Bot->InitializeInventory();
+    }
+    AFortInventory* const Inventory = Bot->Inventory;
+    if (!Inventory)
+    {
+        return 0;
+    }
+    UFortWorldItemDefinition* Rifle = FindItem({ L"Weapon" }, L"Assault_Auto", true);
+    if (!Rifle)
+    {
+        Rifle = FindItem({ L"Weapon" }, L"Assault", true);
+    }
+    UFortWorldItemDefinition* Shotgun = FindItem({ L"Weapon" }, L"Shotgun_Standard", true);
+    if (!Shotgun)
+    {
+        Shotgun = FindItem({ L"Weapon" }, L"Shotgun", true);
+    }
+    TArray<UFortWeaponItemDefinition*> Given;
+    for (UFortWorldItemDefinition* const Definition : { Rifle, Shotgun })
+    {
+        if (UFortWeaponItemDefinition* const Weapon = Cast<UFortWeaponItemDefinition>(reinterpret_cast<UObject*>(Definition)))
+        {
+            Given.Add(Weapon);
+        }
+    }
+    // Its own guns go (the pickaxe stays), so the slots hold the test loadout as they do for the backport bot.
+    if (Given.Num() > 0)
+    {
+        const uint8_t HarvestType = static_cast<uint8_t>(EFortItemType::GetWeaponHarvest());
+        TArray<UFortWeaponItemDefinition*> Removed;
+        for (UFortWorldItem* Item : static_cast<FFortItemList&>(Inventory->Inventory).ItemInstances)
+        {
+            UFortItemDefinition* const Definition = Item ? static_cast<UFortItemDefinition*>(static_cast<FFortItemEntry&>(Item->ItemEntry).ItemDefinition) : nullptr;
+            UFortWeaponItemDefinition* const Weapon = Cast<UFortWeaponItemDefinition>(Definition);
+            if (Weapon && static_cast<uint8_t>(Definition->ItemType) != HarvestType)
+            {
+                Removed.AddUnique(Weapon);
+            }
+        }
+        Bot->SwapGrantedItems(Removed, Given);
+    }
+    int32_t Added = Given.Num();
+    const auto AddItem = [Inventory](UFortItemDefinition* Definition, int32_t Count, bool bLoadClip) -> bool
+    {
+        UFortWorldItemDefinition* const WorldDefinition = Cast<UFortWorldItemDefinition>(Definition);
+        UFortWorldItem* const WorldItem = WorldDefinition ? Cast<UFortWorldItem>(WorldDefinition->CreateTemporaryItemInstanceBP(Count, -1)) : nullptr;
+        if (!WorldItem)
+        {
+            return false;
+        }
+        FFortItemEntry& Entry = WorldItem->ItemEntry;
+        Entry.Count = Count;
+        if (bLoadClip)
+        {
+            Entry.LoadFullClip();
+        }
+        Inventory->AddWorldItem(WorldItem);
+        return true;
+    };
+    for (UFortWeaponItemDefinition* const Weapon : Given)
+    {
+        const FCoreAthenaBotWeapon& Info = FCoreAthenaBotController::GetWeaponInfo(Weapon);
+        if (Info.AmmoDefinition && AddItem(Info.AmmoDefinition, 300, false))
+        {
+            ++Added;
+        }
+    }
+    if (UFortWorldItemDefinition* const Medkit = FindItem(AnyItemTypes(), L"Medkit", true))
+    {
+        Added += AddItem(Medkit, 3, false) ? 1 : 0;
+    }
+    if (UFortWorldItemDefinition* const Bandage = FindItem(AnyItemTypes(), L"Bandage", true))
+    {
+        Added += AddItem(Bandage, 6, false) ? 1 : 0;
+    }
+    if (UFortGameData* const GameData = UFortAssetManager::Get().GetGameData())
+    {
+        for (UFortWorldItemDefinition* const Resource : { GameData->GetWoodItemDefinition(), GameData->GetStoneItemDefinition(), GameData->GetMetalItemDefinition() })
+        {
+            Added += AddItem(Resource, 500, false) ? 1 : 0;
+        }
+    }
+    // The consumables take their slots here (weapons were laid out by the swap).
+    Bot->UpdateSlotItems();
+    return Added;
+#else
+    return 0;
+#endif
+}
+
 void UFortCheatManager::SpawnBot(const FString& Arguments)
 {
 #if WITH_SERVER_CODE
+    GLastSpawnedPhoebeBot = nullptr;
     constexpr int32_t MaxBots = 50;
     const TArray<FString> Words = SplitWords(Arguments);
     int32_t Count = 1;
@@ -2992,6 +3104,7 @@ void UFortCheatManager::SpawnBot(const FString& Arguments)
             continue;
         }
         ++Spawned;
+        GLastSpawnedPhoebeBot = BotPawn;
         const float Direction = Angle * 180.0f / 3.14159265f;
         TeleportNextTo(BotPawn, Pawn, Radius, Direction, Direction + 180.0f);
         ACharacter* BotCharacter = Cast<ACharacter>(reinterpret_cast<UObject*>(BotPawn));
@@ -3029,8 +3142,23 @@ void UFortCheatManager::TestBot(const FString& Arguments)
     FCoreAthenaBotManager* Manager = FCoreAthenaBotManager::Get();
     if (!Manager || FCoreAthenaBotManager::HasNativePlayerBots())
     {
-        // Chapter 2 builds with Epic's own bots: their player-bot mutator spawns the bot.
+        // Chapter 2 builds with Epic's own bots: their player-bot mutator spawns the bot, and its native inventory takes
+        // the same loadout as the backport bot below (GivePhoebeTestBotLoadout).
         SpawnBot(FString());
+        APawn* const NativeBot = GLastSpawnedPhoebeBot.Get();
+        if (!NativeBot)
+        {
+            return;
+        }
+        const int32_t Given = GivePhoebeTestBotLoadout(NativeBot);
+        if (Given <= 0)
+        {
+            Reply(TEXT("testbot: the native Phoebe bot spawned, but its inventory is not available on this build"));
+            return;
+        }
+        UE_LOG(LogFortCheats, Log, TEXT("TestBot: %s (Phoebe) spawned in front of %s (%d items, 500 materials)"), *GetNameSafe(NativeBot),
+            *GetNameSafe(PlayerController), Given);
+        Reply(FString::Printf(TEXT("testbot: %s (Phoebe) spawned in front of you (2 weapons, heals, 500 materials)"), *GetNameSafe(NativeBot)));
         return;
     }
     const FVector Spot = InFrontOf(Pawn, 250.0f);
