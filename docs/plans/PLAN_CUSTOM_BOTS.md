@@ -1,0 +1,220 @@
+# Plan — Création et mise en service des bots custom
+
+Document de planification. Aucun code C++ n'est modifié par ce plan.
+Référence technique : `docs/custom-bots/01_BRAIN_AND_STATES.md` à
+`05_TEAMPLAY_AND_DEBUG_TOOLS.md`.
+
+## 1. État actuel (point de départ)
+
+Déjà en place dans `Server/CustomBots/` (commits `17cd38d3`, `7aa695f4`) :
+
+- cerveau à 9 états (`None`, `TravelToPOI`, `Loot`, `Harvest`, `Search`,
+  `Hunt`, `Storm`, `Regroup`, `Wander`), cadence 0,20 s par bot et budget
+  strict de 15 ms/frame pour 99 bots ;
+- 4 ancrages dans le manager/contrôleur de bots (init match, tick cadencé,
+  tirs/dégâts via notifications natives sans hook `ProcessEvent`, fin de
+  match), plafond de 4 spawns par tick ;
+- `bots_config.json` (nombre de bots, plafond de spawn, mode debug, mix de
+  difficulté 40/40/20, navigation, combat, survie, équipe) ;
+- commande `cheat testbot` : `Bot_1` armé (AR, pompe, soins, 500 matériaux)
+  devant le joueur, protégé du retrait des surplus ;
+- mode debug : libellés live `[HUNT] Bot_1`, `[TURBO-BUILD] Bot_1`,
+  `[HEAL] Bot_1` via le nom répliqué du player state ;
+- 5 documents dans `docs/custom-bots/`.
+
+Limites actuelles :
+
+- le cerveau est une **couche conseillère** : les décisions ne sont pas
+  encore exécutées par les fonctions du contrôleur de base (déplacement,
+  combat, construction, véhicules, objets) ;
+- aucun build MSVC `Release | x64` ni boot headless n'a encore été validé ;
+- sur Chapitre 2 natif (Phoebe), `testbot` utilise l'inventaire du mutateur
+  natif, pas le loadout forcé AR/pompe/500 matériaux ;
+- les filtres de réanimation et la condition d'émote ne sont pas branchés
+  dans les exécuteurs.
+
+## 2. Objectif final
+
+Des bots custom jouables de 10.40 au Chapitre 2 12.41 :
+
+1. ils exécutent réellement le cerveau dans le contrôleur de base, sans
+   régression pour les builds 1.1+ ;
+2. le budget CPU reste < 15 ms/frame pour 99 bots, avec au plus 4 spawns par
+   tick ;
+3. `testbot` et le mode debug donnent un retour immédiat en jeu ;
+4. la configuration externe `bots_config.json` pilote le nombre, la
+   difficulté et le debug sans recompilation ;
+5. chaque étape est compilée en `Release | x64` (MSBuild VS 2022) et validée
+   par un boot headless avant push sur `main`.
+
+## 3. Contraintes à respecter (AGENTS.md)
+
+- Seulement les 4 points d'ancrage existants ; aucun hook sur du code moteur
+  intact (`UObject::ProcessEvent` compris).
+- Aucune boucle de sondage ; le cerveau reste appelé depuis le tick existant
+  du manager (`FCoreAthenaBotManagerTickFunction` ou timer de repli).
+- Résolution dynamique uniquement : zéro offset hardcodé pour une version,
+  tests `Has...`/`IsAvailable()` pour les propriétés et classes optionnelles,
+  vérifications strictes `!= nullptr`.
+- Conteneurs Unreal (`TArray`, `TMap`, `FString`, `FMath`) ; pas de
+  `std::` dans le code de jeu.
+- Pas de modification de `CoreClient.dll` ; tout le travail est côté serveur
+  (`Server/CustomBots/` + points d'ancrage `#if WITH_SERVER_CODE`).
+- Si un nouveau fichier source est ajouté : l'ajouter à la main aux trois
+  projets et filtres (règle AGENTS), sans script de synchronisation.
+- Rapport honnête : séparer ce qui est vérifié en boot/live de ce qui n'est
+  que statique.
+
+## 4. Phases de réalisation
+
+### Phase 0 — Socle vérifié (bloquant)
+
+But : avoir une base qui compile et démarre avant de brancher les
+exécuteurs.
+
+| Tâche | Détail | Critère de sortie |
+| --- | --- | --- |
+| 0.1 Compilation | `Core.sln` Release x64 avec MSBuild 2022 (chemin complet), corriger les erreurs de compilation éventuelles du module et des ancrages | 0 erreur, 3 DLL générées |
+| 0.2 Boot headless 10.40 | Boot serveur de test (port backend de test, jamais 5595), match Battle Royale | `Server ready`, lignes `CustomBots: match init`, aucune ligne `[Fatal]`, aucun nouveau `not found` |
+| 0.3 Boot Chapitre 2 | Même vérification sur un build 12.x avec le backport ou Phoebe | Même résultat, aucune erreur |
+| 0.4 Baseline CPU | Match de test avec `bots.count` à 99 ou valeur max supportée ; relever `CustomBots: match ended (... avg ..., max ..., deferred ...)` | `max` du cerveau < 15 ms ; aucun dépassement bloquant |
+| 0.5 Tests logiques | Vérifications hors runtime des helpers purs (types, cerveau, navigation, survie, équipe, config), sans framework de test | Résultats consignés dans le rapport |
+| 0.6 `testbot` | `cheat testbot` en match 10.40 | `Bot_1` apparaît devant le joueur, armé, 500 matériaux |
+
+### Phase 1 — Exécuteurs du cerveau
+
+Chaque lot branche les helpers existants sur les fonctions déjà présentes du
+contrôleur de base (`FCoreAthenaBotController`). Aucun nouveau hook : on
+appelle les fonctions natives/contrôleur aux moments déjà prévus.
+
+#### Lot A — Navigation et déplacement (doc 02)
+
+| Sujet | À brancher | Fichier cible | Test d'acceptation |
+| --- | --- | --- | --- |
+| Saut du bus | Angle/heure de saut optimaux, piqué vers toit/coffre, sortie du bus | `CoreAthenaBotController.cpp` (décision de saut) + helpers `CustomBotsNavigation` | Le bot quitte le bus près de sa cible, sans tomber hors zone |
+| Atterrissage toit | Casser le toit à la pioche à l'atterrissage | contrôleur (action pioche) | Le bot entre dans le bâtiment sous le toit |
+| Sprint-jump / Look Around | Rythme de sprint-jump, coups d'œil périodiques | contrôleur (mouvement/rotation) | Déplacement humain, pas de tremblement ni de blocage |
+| Récolte en mouvement | Récolter en avançant sans casser la trajectoire | contrôleur (récolte) | Matériaux augmentent en déplacement |
+| Déblocage | Contourner obstacle/falaise, sauter par-dessus un muret | contrôleur (navigation) | Le bot ne reste plus bloqué plus de 2 s |
+
+#### Lot B — Combat et construction (doc 03)
+
+| Sujet | À brancher | Fichier cible | Test d'acceptation |
+| --- | --- | --- | --- |
+| Perception | Nourrir la cible du contrôleur avec le cône de vision, le `LineTrace` strict, la mémoire 5 s et l'audio | contrôleur (mise à jour de cible) | Le bot réagit à vue/son, ne voit pas à travers les murs |
+| Turbo-Build | Poser murs/rampes/sols défensifs via la file de construction existante (`FCoreAthenaBotBuildingQueue`) quand touché avec matériaux | contrôleur (construction) | Le bot se couvre sous le feu, sans escalier infini |
+| Prise de boîte | Casser/éditer le mur, créer l'ouverture, remettre les éditions à zéro | contrôleur (édition) | Le bot entre dans la boîte et la remet en état |
+| Combo | Pompe puis arme de poing au corps-à-corps (< 15 m) | contrôleur (choix d'arme/tir) | Enchaînement visible à moins de 15 m |
+| Limite d'escaliers | Refuser plus de 3 rampes/étages (`maxRampFloors`) | contrôleur (construction) | Aucune tour infinie |
+
+#### Lot C — Survie, véhicules et objets (doc 04)
+
+| Sujet | À brancher | Fichier cible | Test d'acceptation |
+| --- | --- | --- | --- |
+| Soins | Ordre de priorité (`ChooseHealItem`) et soin à couvert hors combat | contrôleur (utilisation d'objet) | Le bot utilise le bon soin et reste à couvert |
+| Rotation tempête | Rejoindre le cercle suivant, gérer les dégâts de tempête | contrôleur (mouvement/objectif) | Le bot entre dans le cercle avant fermeture |
+| Endgame Tarp | Tunnel bas en fin de partie (phase ≥ 2, PV < 60 ou sous tir) | contrôleur (construction) | Tunnel construit en zone finale |
+| Véhicules | Prendre un véhicule pour une rotation > 200 m, repli en zone sûre | contrôleur (véhicule) | Le bot roule vers le cercle puis descend |
+| Utilitaires/pièges | Faille, Bulle, Boogie-Boogie (joueurs), Tremplin, Grappin, pièges selon priorité | contrôleur (objets) | Choix cohérent selon distance/état |
+
+#### Lot D — Équipe et debug (doc 05)
+
+| Sujet | À brancher | Fichier cible | Test d'acceptation |
+| --- | --- | --- | --- |
+| Regroupement | Distance > 25 m ou coéquipier DBNO → `Regroup` | contrôleur (déplacement) | Le bot rejoint son escouade |
+| Réanimation | Filtre `IsReviveCandidateInRange` + zone nettoyée → ranimer | contrôleur (réanimation) | Un coéquipier DBNO à moins de 50 m est ranimé |
+| Emote | `CanEmoteAfterElimination` remplace le tirage aléatoire | contrôleur (émote) | Pas d'émote sous menace ou hors cercle |
+| `testbot` Chapitre 2 | Donner le même loadout (AR, pompe, soins, 500 matériaux) au bot natif Phoebe, ou conserver et documenter la limite | contrôleur natif/mutateur (sans toucher `CoreClient`) | Test en 12.x validé ou limite clairement affichée |
+| Debug | Vérifier `[HUNT] Bot_1`, `[TURBO-BUILD] Bot_1`, `[HEAL] Bot_1` au-dessus de la tête | déjà branché via nom répliqué du player state | Libellé visible et changé à chaque transition |
+
+### Phase 2 — Configuration, administration et performance
+
+1. **Config externe** : vérifier la lecture `bots_config.json` (à côté de
+   `Core.dll` ou `BOTS_CONFIG_PATH`), les bornes et le comportement fichier
+   absent/invalide. Valider que `bots.count > 0` impose le nombre de bots et
+   active les bots Core.
+2. **Mode debug** : `"debug": true` active journal + libellés ; vérifier la
+   priorité sur les anciens alias `debugLog` et
+   `team.debugOverheadLabels`.
+3. **Mix de difficulté** : contrôler en jeu que les indices 0-3, 4-7, 8-9
+   reçoivent les niveaux 4, 7, 9 ; documenter si le mode de difficulté est
+   visible dans les logs.
+4. **Anti-pic CPU** : vérifier que `RegisterBot` et `SpawnTestBot` ne
+   dépassent jamais `bots.maxSpawnsPerTick` (1-4) et que le budget de frame
+   reporte les cerveaux en retard (`deferred`) sans les perdre.
+5. **Supervision** : conserver les lignes de log `CustomBots: match init`,
+   `match ended` et les transitions ; ajouter si utile un compteur de reports
+   par match.
+
+### Phase 3 — Tests et validation
+
+Matrice minimale avant chaque push :
+
+| Vérification | Commande / moyen | Attendu |
+| --- | --- | --- |
+| Compilation complète | MSBuild 2022 `Core.sln` Release x64 | 3 DLL, 0 erreur |
+| Boot 10.40 | Serveur headless de test, port backend de test | `Server ready`, `CustomBots: match init`, 0 `[Fatal]` |
+| Boot Chapitre 2 | Même méthode sur un build 12.x | Même résultat |
+| Boots de régression | Builds 1.x/anciens touchés par le code partagé | Aucune nouvelle erreur `not found`/`[Fatal]` |
+| `testbot` 10.40 | `cheat testbot` | AR + pompe + soins + 500 matériaux, face au joueur |
+| `testbot` Ch2 | `cheat testbot` | Bot natif ou loadout complet selon arbitrage Phase 1 |
+| Debug | `"debug": true` | `[HUNT]`, `[TURBO-BUILD]`, `[HEAL]` visibles ; transitions journalisées |
+| Budget 99 bots | `bots.count` au maximum, match de test | `max` < 15 ms, reports maîtrisés, ≤ 4 spawns/tick |
+| Scénarios en jeu | Observation des états Storm, Regroup, Loot, Harvest, Hunt, Search, TravelToPOI, Wander | Chaque état atteint et libellé correct sur le bot de test |
+
+Rappel : ne pas lancer de client Fortnite ni de match complet sans accord du
+propriétaire ; les tests serveur se font en boot headless sur port de test.
+
+### Phase 4 — Nettoyage, documentation et publication
+
+1. Supprimer les helpers devenus inutiles ; garder le module sans code mort.
+2. Mettre à jour `docs/custom-bots/01` à `05` (statut réel, limites, ordre
+   exact des soins/constructions).
+3. Mettre à jour `CHANGELOG.md` avec ce qui est vérifié en boot/live et ce
+   qui reste statique.
+4. Ajouter les nouveaux fichiers aux `.vcxproj`/`.filters` à la main si Phase 1
+   en crée.
+5. Commit avec le détail des vérifications ; `git fetch origin && git rebase
+   origin/main` ; rebuild si le rebase change du code ; push sur `main`.
+6. Laisser la CI publier la release `build-<n>`.
+
+## 5. Ordre conseillé et dépendances
+
+```text
+Phase 0 (socle + builds)
+  ├─ Lot A Navigation (saut du bus, déplacement) ─┐
+  ├─ Lot B Combat/construction ───────────────────┤
+  ├─ Lot C Survie/véhicules ──────────────────────┤
+  └─ Lot D Équipe/debug/testbot Ch2 ──────────────┘
+                ↓
+Phase 2 configuration + CPU (99 bots / 4 spawns)
+                ↓
+Phase 3 matrice de tests (boots + scénarios)
+                ↓
+Phase 4 nettoyage, docs, push CI
+```
+
+Lots A et B d'abord : ils couvrent la majorité du temps de jeu et dépendent
+le plus des fonctions de mouvement/combat du contrôleur. C et D peuvent
+avancer en parallèle s'ils ne touchent pas les mêmes fichiers du contrôleur.
+
+## 6. Risques et parades
+
+| Risque | Parade |
+| --- | --- |
+| Erreurs de compilation sur les builds 1.x/Ch2 (membres absents) | Gater chaque accès par `Has...()`/`IsAvailable()` ; ne pas appeler une méthode fatale si absente |
+| Budget 15 ms dépassé avec 99 bots | Profiler par bot, réduire les traces, garder l'étalement `Index % 8`, vérifier `deferred` dans le bilan |
+| Bots bloqués dans les bâtiments/terrain | Priorité au déblocage et au navmesh du contrôleur ; tester sur plusieurs types de POI |
+| Horloge de spawn dépassée | Tester `bots.maxSpawnsPerTick` 1 et 4, vérifier `SpawnsThisTick` |
+| Régression sur les bots natifs Chapitre 2 | Ne pas modifier le mutateur Phoebe ; `testbot` délègue sur ce chemin ; garder la limite documentée |
+| Conflit avec `CoreClient.dll` | Interdiction de le modifier ; tout reste dans le serveur et les ancrages `#if WITH_SERVER_CODE` |
+
+## 7. Definition of done
+
+- [ ] Compilation `Core.sln` Release x64 propre (3 DLL, 0 erreur).
+- [ ] Boots headless 10.40 + Chapitre 2 + régressions ciblées : `Server ready`, `CustomBots: match init`, aucune nouvelle erreur.
+- [ ] Les lots A à D exécutent leurs décisions en jeu ; chaque test d'acceptation observé.
+- [ ] `testbot` conforme (loadout complet ou limite Ch2 documentée).
+- [ ] `bots_config.json` pilote nombre, difficulté, debug ; bornes respectées.
+- [ ] 99 bots : budget cerveau < 15 ms/frame, ≤ 4 spawns/tick.
+- [ ] Docs 01-05 et CHANGELOG à jour ; commit poussé sur `main` après rebase ; rapport honnête live/statique.
