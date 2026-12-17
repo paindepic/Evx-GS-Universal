@@ -5178,9 +5178,13 @@ const FCoreAthenaBotConsumable* FCoreAthenaBotController::GetConsumableInfo(UFor
     Info->Shield = NumberOf(Ability, L"ShieldingAmount", 0.0f);
     Info->ShieldCap = NumberOf(Ability, L"SmallShieldCap", 100.0f);
     const float TriggerDuration = NumberOf(Ability, L"TriggerDuration", 0.0f);
+#if WITH_SERVER_CODE
     const int32_t HealKind = CustomHealKindOf(Weapon);
     const float FallbackUseTime = HealKind > 0 ? CustomBots::HealUseTimeFor(static_cast<CustomBots::EHealItem>(HealKind)) : 2.0f;
     Info->UseTime = FMath::Max(TriggerDuration > 0.0f ? TriggerDuration : FallbackUseTime, 0.5f);
+#else
+    Info->UseTime = FMath::Max(TriggerDuration > 0.0f ? TriggerDuration : 2.0f, 0.5f);
+#endif
     // The Chug Jug's ability gives its shield in its graph ("Gives full health and shield", Athena_SuperMedkit).
     if (AbilityClass->GetName().Contains(L"SuperMedkit", ESearchCase::CaseSensitive))
     {
@@ -7749,12 +7753,14 @@ bool FCoreAthenaBotController::Storm(float Now)
     {
         return false;
     }
+#if WITH_SERVER_CODE
     if (CustomBots::IsEnabled() && Now >= NextCustomStormLogAt)
     {
         NextCustomStormLogAt = Now + 5.0f;
         const float DistanceToCircle = FMath::Max(Dist2D(Location, Center) - Radius, 0.0f);
         UE_LOG(LogAthenaBots, Log, TEXT("Battle Royale bots: %s runs to the safe zone (%.0f m to the circle)"), *BotName, DistanceToCircle / 100.0f);
     }
+#endif
     // Given up on the way in (TryToUnstuck's GiveUp: held in one place, no nearer in 15 s), it walks the detour first, as
     // ChooseGoal has it walk one for any other goal. Storm ran ahead of ChooseGoal and set the same goal again, so
     // the give-up did nothing: whole squads ran the same path round a basement or a pit until the storm took them
