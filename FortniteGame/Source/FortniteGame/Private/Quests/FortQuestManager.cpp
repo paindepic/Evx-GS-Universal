@@ -12,6 +12,7 @@
 #include "Athena/GameDataBR.h"
 #include "Athena/Mutators/FortAthenaMutator.h"
 #include "Building/BuildingActor.h"
+#include "CompatRules.h"
 #include "Configuration.h"
 #include "Containers/Map.h"
 #include "Containers/ScriptArray.h"
@@ -366,6 +367,35 @@ static void BroadcastQuestObjectiveStateChanged(AFortPlayerController* PlayerCon
     }
 }
 
+// 13.40 (CL-14113327) replaces SelfCompletedUpdatedQuest and AssistedPlayerUpdatedQuest with HandleQuestUpdated, the same
+// eight parameters (AssistingPlayer null for the owner's own objective). It sends Client_DisplayQuestUpdate itself; guard
+// its signature before calling it so a build with a different shape skips the toast instead of writing bad parameters.
+static void ShowObjectiveCountWithHandleQuestUpdated(UFunction* Function, UFortQuestManager* QuestManager, AFortPlayerController* PlayerController, UFortItemDefinition* QuestDefinition,
+    FName BackendName, int32_t Count, int32_t DeltaChange, bool bObjectiveCompleted, bool bQuestStateCompleted)
+{
+    Reflection::FParams Params(Function, true);
+    if (!Params.Has(L"QuestOwner") || !Params.Has(L"QuestDef") || !Params.Has(L"BackendName") || !Params.Has(L"CompletionCount")
+        || !Params.Has(L"DeltaChange") || !Params.Has(L"AssistingPlayer") || !Params.Has(L"ObjectiveCompleted") || !Params.Has(L"QuestCompleted"))
+    {
+        static bool bLoggedSignature = false;
+        if (!bLoggedSignature)
+        {
+            bLoggedSignature = true;
+            UE_LOG(LogFortQuest, Warning, TEXT("Quests: HandleQuestUpdated lacks one of its eight parameters in this build, so the quest toast is skipped"));
+        }
+        return;
+    }
+    Params.Set(L"QuestOwner", PlayerController);
+    Params.Set(L"QuestDef", static_cast<const UFortItemDefinition*>(QuestDefinition));
+    Params.Set(L"BackendName", BackendName);
+    Params.Set(L"CompletionCount", Count);
+    Params.Set(L"DeltaChange", DeltaChange);
+    Params.Set(L"AssistingPlayer", static_cast<AFortPlayerState*>(nullptr));
+    Params.Set(L"ObjectiveCompleted", bObjectiveCompleted);
+    Params.Set(L"QuestCompleted", bQuestStateCompleted);
+    Params.Call(QuestManager);
+}
+
 // The objective's new count shows on the player's client, as SendStatEventWithTags gives it (1.9 0x866A00, 1.9.1
 // 0x869010: the entry for the quest and objective, else a new one). 4.4.2 keeps it unchanged (0xFC0690: find by Quest
 // and BackendName, else add, then StatValue), and its client shows the toast again (gone on 4.0-4.2, #320): the
@@ -420,7 +450,11 @@ static void ShowObjectiveCount(UFortQuestManager* QuestManager, AFortPlayerContr
     const bool bObjectiveCompleted = static_cast<int32_t>(Objective->Count) <= Count;
     const uint8_t State = static_cast<uint8_t>(Quest->quest_state);
     const bool bQuestStateCompleted = State == static_cast<uint8_t>(EFortQuestState::GetCompleted()) || State == static_cast<uint8_t>(EFortQuestState::GetClaimed());
-    if (UFunction* SelfCompletedUpdatedQuest = UFortQuestManager::FindStaticFunction_SelfCompletedUpdatedQuest())
+    UFunction* const SelfCompletedUpdatedQuest = UFortQuestManager::FindStaticFunction_SelfCompletedUpdatedQuest();
+    UFunction* const HandleQuestUpdated = SelfCompletedUpdatedQuest ? nullptr : UFortQuestManager::FindStaticFunction_HandleQuestUpdated();
+    switch (FortCompat::ChooseQuestToastRoute(SelfCompletedUpdatedQuest != nullptr, HandleQuestUpdated != nullptr))
+    {
+    case FortCompat::EQuestToastRoute::SelfCompletedUpdatedQuest:
     {
         Reflection::FParams Params(SelfCompletedUpdatedQuest, true);
         Params.Set(L"QuestOwner", PlayerController);
@@ -431,6 +465,22 @@ static void ShowObjectiveCount(UFortQuestManager* QuestManager, AFortPlayerContr
         Params.Set(L"ObjectiveCompleted", bObjectiveCompleted);
         Params.Set(L"QuestCompleted", bQuestStateCompleted);
         Params.Call(QuestManager);
+        break;
+    }
+    case FortCompat::EQuestToastRoute::HandleQuestUpdated:
+    {
+        static bool bLoggedRoute = false;
+        if (!bLoggedRoute)
+        {
+            bLoggedRoute = true;
+            UE_LOG(LogFortQuest, Log, TEXT("Quests: %s's objective toasts use HandleQuestUpdated (SelfCompletedUpdatedQuest is absent in this build)"), *PlayerController->GetName());
+        }
+        ShowObjectiveCountWithHandleQuestUpdated(HandleQuestUpdated, QuestManager, PlayerController, QuestDefinition, BackendName, Count, DeltaChange, bObjectiveCompleted, bQuestStateCompleted);
+        break;
+    }
+    case FortCompat::EQuestToastRoute::None:
+    default:
+        break;
     }
     BroadcastQuestObjectiveStateChanged(PlayerController, Quest, Definition, BackendName, Count, Count - DeltaChange, bObjectiveCompleted, bQuestStateCompleted);
 }

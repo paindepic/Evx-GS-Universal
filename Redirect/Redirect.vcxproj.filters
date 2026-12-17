@@ -604,6 +604,9 @@
     <ClInclude Include="..\Core\Public\BackendRequest.h">
       <Filter>Core\Public</Filter>
     </ClInclude>
+    <ClInclude Include="..\Core\Public\CompatRules.h">
+      <Filter>Core\Public</Filter>
+    </ClInclude>
     <ClInclude Include="..\Core\Public\Configuration.h">
       <Filter>Core\Public</Filter>
     </ClInclude>

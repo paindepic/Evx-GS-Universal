@@ -114,6 +114,7 @@ class UAthenaAIServiceManager : public UObject
 
 public:
     DefineUProperty(TArray<UObject*>, AIServices)
+    static bool HasAIServices() { return Member_AIServices.IsAvailable(); }
 };
 
 // An entry of the manager's PlayerBots and PlayerBotsRestartLeft: 0x10 in 11.00 and 11.01 (the controller, then 21.40's

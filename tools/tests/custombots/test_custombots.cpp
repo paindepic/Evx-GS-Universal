@@ -9,6 +9,7 @@
 #include <string>
 
 #include "Athena/FortPlayerPawnAthena.h"
+#include "CompatRules.h"
 #include "CustomBots/CustomBotsBrain.h"
 #include "CustomBots/CustomBotsBuildFight.h"
 #include "CustomBots/CustomBotsCombat.h"
@@ -977,6 +978,24 @@ namespace
         Check(ChooseHealItem(20.0f, 0.0f, 0, 0, 0, 0, 0, 50.0f, 35.0f, 40.0f) == EHealItem::None, "missing heal item ignored", __LINE__);
     }
 
+    void TestCompatRules()
+    {
+        using namespace FortCompat;
+        Check(ChooseQuestToastRoute(true, true) == EQuestToastRoute::SelfCompletedUpdatedQuest, "quest route keeps SelfCompletedUpdatedQuest when both exist", __LINE__);
+        Check(ChooseQuestToastRoute(true, false) == EQuestToastRoute::SelfCompletedUpdatedQuest, "quest route 12.41 uses SelfCompletedUpdatedQuest", __LINE__);
+        Check(ChooseQuestToastRoute(false, true) == EQuestToastRoute::HandleQuestUpdated, "quest route 13.40 falls back to HandleQuestUpdated", __LINE__);
+        Check(ChooseQuestToastRoute(false, false) == EQuestToastRoute::None, "quest route with neither function sends nothing", __LINE__);
+
+        Check(!ShouldCarryCreativeRemoveGuid(false), "12.41 ServerGiveCreativeItem carries no remove guid", __LINE__);
+        Check(ShouldCarryCreativeRemoveGuid(true), "13.40 ServerGiveCreativeItem carries the remove guid", __LINE__);
+        Check(!ShouldRemoveCreativeItem(false, true), "creative removal is skipped without the ItemToRemoveGuid parameter", __LINE__);
+        Check(!ShouldRemoveCreativeItem(true, false), "creative removal is skipped for an empty guid", __LINE__);
+        Check(ShouldRemoveCreativeItem(true, true), "creative removal runs for a valid guid when the parameter exists", __LINE__);
+
+        Check(SelectMutatorPayload(false, 42) == 0, "12.41 ServerSelectMutatorItem ignores the payload register", __LINE__);
+        Check(SelectMutatorPayload(true, 42) == 42, "13.40 ServerSelectMutatorItem forwards PayloadData", __LINE__);
+    }
+
     void TestReactionsAndSummary()
     {
         using namespace CustomBots;
@@ -1156,6 +1175,7 @@ int main()
     TestLoad99Bots();
     TestMissingActorsAndInvalidInputs();
     TestReactionsAndSummary();
+    TestCompatRules();
     if (Failures == 0)
     {
         std::printf("CustomBots tests OK\n");

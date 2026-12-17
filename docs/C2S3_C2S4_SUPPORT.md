@@ -66,8 +66,12 @@ non vérifié en jeu. Aucun client ni serveur n'a été lancé pour l'écrire.
     le hook ne le lit que si la UFunction possède ce paramètre ;
     `AFortAthenaMutator::OnMutatorItemSelected` le transmet au 3e entier de
     `CallVirtual`.
-  - `ServerGiveCreativeItem` prend `const FGuid& ItemToRemoveGuid` (13.40),
-    ignoré sans effet de bord.
+  - `ServerGiveCreativeItem` prend `const FGuid& ItemToRemoveGuid` (13.40) :
+    quand la signature le porte et que le GUID est valide, l'objet ciblé est
+    retiré de l'inventaire (`RemoveInventoryItem`) avant l'ajout du nouvel
+    objet, comme `CreativeItemToRemoveWhenAddingInventoryItem` ; sur les
+    builds à un seul paramètre, le hook transmet un GUID nul sans lire le
+    registre absent.
 - Renommages de propriétés (noms récents prioritaires, anciens en repli) :
   `FortWorldManager` (`FFortPlayerEarnedItemCaches::PlayerID` → `PlayerId`),
   `FortMissionManager` (`FEarnedBadgePlayerData`), `FortQuestManager`
@@ -81,6 +85,25 @@ non vérifié en jeu. Aucun client ni serveur n'a été lancé pour l'écrire.
   ajoutés en fin (`bAddAsUnique`, `bReplaceExistingEntry`) restent lus sans
   casser les anciens builds. Le changement de type du contrôleur en 14.30
   (`AController*`) ne change pas le pointeur reçu (un contrôleur Athena).
+
+### Quêtes, signatures et variantes
+
+- **Quêtes** : quand `UFortQuestManager::SelfCompletedUpdatedQuest` n'existe
+  plus (13.40+), le toast passe par `UFortQuestManager::HandleQuestUpdated`
+  (mêmes 8 paramètres que l'ancien, `AssistingPlayer` nul), qui envoie
+  `AFortPlayerControllerAthena::Client_DisplayQuestUpdate` au client. La
+  garde vérifie la présence des 8 paramètres et une seule ligne de log
+  signale le chemin au premier toast. 12.41 et avant gardent
+  `SelfCompletedUpdatedQuest` inchangé.
+- **Présence des variantes** : `ServerGiveCreativeItem` (guid optionnel),
+  `ServerSelectMutatorItem` (`PayloadData` optionnel),
+  `ClientNotifyMatchEntered` (2 chaînes, 3 chaînes ou structure),
+  `AddActorsToIndicatedList` (`bAddAsUnique`, `bAllowOwningPlayer`) et
+  `UAthenaAIServiceManager` (`AIServices`) sont lus par présence plutôt que
+  par une forme unique. En 14.30, `bReplaceExistingEntry` des listes
+  indiquées/stencil n'est pas honoré (les entrées existantes sont
+  remplacées), et les builds intermédiaires sans SDK public restent couverts
+  par ces présences.
 
 ### Butin, interactions et RPC 13.40+
 
@@ -157,7 +180,10 @@ présentes dans les SDK 13.40/14.30 :
 - `ServerHandlePickupInfo` reconstruit le comportement des anciens RPC de
   ramassage à partir du SDK ; les drapeaux `bUseRequestedSwap` / fly time /
   son n'ont pas été validés par un vrai client.
-- `ServerGiveCreativeItem` ignore `ItemToRemoveGuid` ; les accesseurs de
+- `ServerGiveCreativeItem` retire l'objet de `ItemToRemoveGuid` avant
+  l'ajout (best guess : `CreativeItemToRemoveWhenAddingInventoryItem`) ;
+  l'ordre exact et le comportement d'Epic (retrait avant/après ajout, cas
+  d'inventaire plein) n'ont pas été validés en jeu. Les accesseurs de
   CustomBots vers les nouvelles signatures de mutateurs et d'indicated actors
   n'ont pas été exercés.
 - Les mécaniques saisonnières (marées/eau, zone Stark, pouvoirs Marvel,
@@ -167,10 +193,18 @@ présentes dans les SDK 13.40/14.30 :
   (`Antelope`, `Goat`, `SimpleCar`, `WaterJackal`) ; la conduite réelle d'une
   voiture (physique, sièges, sortie) n'a pas été testée, seule la logique
   `ChooseVehicleKind` est couverte par le test portable.
-- Le fallback `Client_DisplayQuestUpdate` n'est pas réimplémenté quand
-  `SelfCompletedUpdatedQuest` disparaît en 13.40 : les toasts de quête
-  peuvent manquer même si la progression reste synchronisée.
-- Les variantes intermédiaires 13.xx / 14.xx ne sont pas vérifiées.
+- Le fallback des toasts de quête 13.40+ passe par
+  `UFortQuestManager::HandleQuestUpdated` (l'équivalent SDK de
+  `SelfCompletedUpdatedQuest`, qui appelle `Client_DisplayQuestUpdate`) ; le
+  chemin réel n'a pas été validé en jeu. Si `HandleQuestUpdated` a une autre
+  forme en 14.60 ou si son corps y est vide, le toast peut manquer même si la
+  progression reste synchronisée.
+- Les variantes intermédiaires 13.xx / 14.xx n'ont pas de SDK public (seuls
+  12.41, 13.40 et 14.30 sont comparés) : les signatures optionnelles sont
+  acceptées par présence, mais les builds entre ces points et 14.60 restent
+  non testés ; en 14.30, `bReplaceExistingEntry` des listes indiquées/stencil
+  n'est pas honoré (les entrées existantes sont remplacées) et
+  `FFortPickupRequestInfo` garde la disposition 13.40/14.30 (0x24).
 
 ## 6. Vérification portable
 
@@ -181,9 +215,13 @@ bash tools/tests/custombots/run_tests.sh
 ```
 
 Il compile le module CustomBots (g++) et vérifie les règles pures (dont
-`ChooseVehicleKind` avec `Car`) et le JSON d'exemple. Résultat attendu :
-`CustomBots tests OK` et `bots_config.example.json OK`. Il ne compile pas les
-fichiers FortniteGame (MSVC/Windows), couverts par la CI GitHub Actions.
+`ChooseVehicleKind` avec `Car`) ainsi que `Core/Public/CompatRules.h` :
+choix du fallback de toast de quête (`SelfCompletedUpdatedQuest` /
+`HandleQuestUpdated`), portée et retrait du GUID créatif, payload de
+`ServerSelectMutatorItem` ; il valide
+aussi le JSON d'exemple. Résultat attendu : `CustomBots tests OK` et
+`bots_config.example.json OK`. Il ne compile pas les fichiers FortniteGame
+(MSVC/Windows), couverts par la CI GitHub Actions.
 
 ## 7. Checklist de test en jeu pour Orlan
 
@@ -208,8 +246,9 @@ disponible ; garder les logs de boot et de match.
       CustomBots sur une longue rotation.
 - [ ] Objets de saison S3 (kit de réparation, fusil de chasse, etc.) et
       règles de réanimation/équipes conformes.
-- [ ] Vérifier les toasts de quête (fallback non réimplémenté) si un joueur
-      accomplit un objectif.
+- [ ] Quêtes : accomplir un objectif ; le toast s'affiche une fois (log
+      `HandleQuestUpdated` au premier toast, pas de ligne
+      `SelfCompletedUpdatedQuest`), progression synchronisée.
 
 ### Partie standard (S4 14.x)
 - [ ] Carte S4, zone Stark et POI ; bus, tempête et phases conformes.
@@ -218,6 +257,14 @@ disponible ; garder les logs de boot et de match.
       saison S4 ; règles de match et réanimation.
 - [ ] Aucun crash sur les RPC de mutateur (`ServerSelectMutatorItem` avec
       payload) ni sur les événements de match (`ClientNotifyMatchEntered`).
+- [ ] Quêtes : même contrôle des toasts et de la progression qu'en S3.
+
+### Créatif (si testé)
+- [ ] Prendre un objet dans l'inventaire Créatif en remplaçant un objet
+      existant (13.40+) : l'ancien objet est retiré, le nouveau ajouté une
+      seule fois, quick bar à jour ; log « the item to swap out was removed ».
+- [ ] Prendre un objet sans GUID de retrait valide (ou build ≤12.41) : aucun
+      retrait, comportement inchangé.
 
 ### Bots natifs et CustomBots
 - [ ] Bots natifs Phoebe actifs (saut du bus, atterrissage, combat, butin,
@@ -234,8 +281,10 @@ disponible ; garder les logs de boot et de match.
 ### Non-régression 10.40 et 12.x
 - [ ] 10.40 : boot, match, bus/tempête, butin, bots/backport, CustomBots
       inchangés ; aucune nouvelle ligne d'avertissement.
-- [ ] 12.41 (et 12.x disponible) : ramassage via les anciens RPC, mutateurs,
-      quêtes, `ClientNotifyMatchEntered` à 2 chaînes, comportement inchangé.
+- [ ] 12.41 (et 12.x disponible) : ramassage via les anciens RPC, mutateurs
+      sans payload, quêtes via l'ancien toast (aucune ligne
+      `HandleQuestUpdated`), `ServerGiveCreativeItem` sans retrait,
+      `ClientNotifyMatchEntered` à 2 chaînes, comportement inchangé.
 
 ### À noter dans le rapport
 - Build exact (CL), version DLL, crash éventuel avec la pile, lignes

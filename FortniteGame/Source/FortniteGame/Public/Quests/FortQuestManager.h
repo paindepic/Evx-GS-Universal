@@ -158,6 +158,9 @@ class UFortQuestManager : public UObject
     DefineUFunction(SendComplexCustomStatEven)
     // 8.00 on: sends the quest owner's client Client_DisplayQuestUpdate_Self, which shows the challenge toast.
     DefineUFunction(SelfCompletedUpdatedQuest)
+    // 13.40 (CL-14113327) replaces SelfCompletedUpdatedQuest and AssistedPlayerUpdatedQuest: same eight parameters,
+    // AssistingPlayer null for the owner's own objective; sends Client_DisplayQuestUpdate itself.
+    DefineUFunction(HandleQuestUpdated)
     // 11.00: InitQuests binds it to the player controller's OnPlayerPawnPossessed (CL-9562734 +0x1BC5A90); its exec
     // (CL-9603448 +0x1E45FB0) reads the pawn and calls the shared empty function, so Core's native runs instead.
     DefineUFunction(InitializeQuestAbilities)

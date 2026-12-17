@@ -34,7 +34,7 @@ UAthenaAISystem* UAthenaAISystem::Get(const UWorld* World)
 
 UObject* UAthenaAISystem::GetLootAIService() const
 {
-    if (!Member_AIServiceManager.IsAvailable() || !UAthenaAIServiceManager::StaticClass() || !UAthenaAIServiceLoot::StaticClass())
+    if (!Member_AIServiceManager.IsAvailable() || !UAthenaAIServiceManager::StaticClass() || !UAthenaAIServiceManager::HasAIServices() || !UAthenaAIServiceLoot::StaticClass())
     {
         return nullptr;
     }

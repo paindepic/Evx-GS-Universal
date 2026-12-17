@@ -16,6 +16,7 @@
 #include "Creative/FortVolume.h"
 #include "Engine/Engine.h"
 #include "Engine/World.h"
+#include "CompatRules.h"
 #include "Containers/Map.h"
 #include "Containers/Set.h"
 #include "Containers/UnrealString.h"
@@ -1816,12 +1817,20 @@ void AFortPlayerControllerAthena::ClientCycleQuickBarToCreativeItem(const FGuid&
     }
 }
 
+// 13.40 (CL-14113327) adds const FGuid& ItemToRemoveGuid; 10.40-12.41 take CreativeItem only.
+static bool CreativeGiveTakesRemoveGuid()
+{
+    static const bool bTakes = AFortPlayerControllerAthena::FindStaticFunction_ServerGiveCreativeItem()
+        && AFortPlayerControllerAthena::FindStaticFunction_ServerGiveCreativeItem()->FindPropertyByName(FName(L"ItemToRemoveGuid", FNAME_Find)) != nullptr;
+    return bTakes;
+}
+
 void AFortPlayerControllerAthena::ServerGiveCreativeItem_Implementation(const FFortItemEntry& CreativeItem, const FGuid& ItemToRemoveGuid)
 {
 #if WITH_SERVER_CODE
-    (void)ItemToRemoveGuid;
     // The Creative inventory's pick (UFortCreativeItemListMenu): the item goes into the player's inventory and their
-    // quick bar moves to it (ClientCycleQuickBarToCreativeItem). Only in a Creative match.
+    // quick bar moves to it (ClientCycleQuickBarToCreativeItem). 13.40's ItemToRemoveGuid names the item to swap out
+    // (UFortWorldItem* CreativeItemToRemoveWhenAddingInventoryItem) before the new one is added. Only in a Creative match.
     UFortWorldItemDefinition* Definition = Cast<UFortWorldItemDefinition>(static_cast<UFortItemDefinition*>(CreativeItem.ItemDefinition));
     AFortInventory* Inventory = WorldInventory;
     if (!Definition || !Inventory || !IsCreativeMatch(this))
@@ -1841,6 +1850,13 @@ void AFortPlayerControllerAthena::ServerGiveCreativeItem_Implementation(const FF
     {
         Entry->LoadFullClip();
     }
+    const bool bTakesRemoveGuid = CreativeGiveTakesRemoveGuid();
+    const bool bRemoveItem = FortCompat::ShouldRemoveCreativeItem(bTakesRemoveGuid, bTakesRemoveGuid && ItemToRemoveGuid.IsValid()) && HasInventoryRemovalHook();
+    bool bRemovedItem = false;
+    if (bRemoveItem)
+    {
+        bRemovedItem = RemoveInventoryItem(ItemToRemoveGuid, -1, true, true);
+    }
     TArray<UFortWorldItem*> NewItems;
     const int32_t Added = Inventory->AddWorldItemCopy(this, *Entry, Count, Count, &NewItems);
     EntryStruct->DestroyStruct(Entry);
@@ -1849,7 +1865,8 @@ void AFortPlayerControllerAthena::ServerGiveCreativeItem_Implementation(const FF
         const FFortItemEntry& NewEntry = NewItems[0]->ItemEntry;
         ClientCycleQuickBarToCreativeItem(NewEntry.ItemGuid, Definition);
     }
-    UE_LOG(LogFortCreative, Log, TEXT("Creative: %s takes %s x%d from the Creative inventory (%d added)"), *PlayerNameOf(this), *Definition->GetName(), Count, Added);
+    UE_LOG(LogFortCreative, Log, TEXT("Creative: %s takes %s x%d from the Creative inventory (%d added%s)"), *PlayerNameOf(this), *Definition->GetName(), Count, Added,
+        bRemoveItem ? (bRemovedItem ? L", the item to swap out was removed" : L", the item to swap out was not removed") : L"");
 #endif
 }
 
@@ -2134,7 +2151,9 @@ void AFortPlayerControllerAthena::ServerToggleAutoRestartMinigame_Implementation
 
 void AFortPlayerControllerAthena::ServerGiveCreativeItem_ImplementationHK(AFortPlayerControllerAthena* This, const FFortItemEntry& CreativeItem, const FGuid& ItemToRemoveGuid)
 {
-    This->ServerGiveCreativeItem_Implementation(CreativeItem, ItemToRemoveGuid);
+    // The older dispatch leaves the third argument register unset: pass a zero guid where the build has no such param.
+    static const FGuid NoRemoveGuid;
+    This->ServerGiveCreativeItem_Implementation(CreativeItem, FortCompat::ShouldCarryCreativeRemoveGuid(CreativeGiveTakesRemoveGuid()) ? ItemToRemoveGuid : NoRemoveGuid);
 }
 
 void AFortPlayerControllerAthena::ServerReloadCreativePlot_ImplementationHK(AFortPlayerControllerAthena* This)

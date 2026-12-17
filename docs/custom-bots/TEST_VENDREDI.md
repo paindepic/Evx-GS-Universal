@@ -275,6 +275,11 @@ visible, ce qui était attendu et la ligne de journal correspondante.
       mythiques, eau/marées, voitures + carburant, zone Stark/pouvoirs Marvel/
       drones, règles de match, bots natifs et CustomBots (dont véhicules
       `Car`), puis non-régression 10.40 et 12.x.
+    - **v1.13.1 — quêtes et créatif 13.40+** : sur 13.40 / 14.x, vérifier que
+      les toasts de quête s'affichent (log `HandleQuestUpdated`), que prendre
+      un objet créatif avec un GUID de retrait retire bien l'ancien objet, et
+      qu'en 10.40 / 12.41 les quêtes et le créatif restent sur l'ancien
+      comportement (aucune ligne `HandleQuestUpdated`).
     - À noter si ça rate : toute ligne `takes over`/`hands ... back` répétée ou
       absente, bot figé ou muet, double mouvement, téléportation, nombre de
       bots différent, équipe incorrecte, crash, boucle d'avertissements, log

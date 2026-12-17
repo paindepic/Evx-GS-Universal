@@ -106,6 +106,7 @@
     <ClInclude Include="UnsafeEnvironment.h" />
     <ClInclude Include="XmppClient.h" />
     <ClInclude Include="..\Core\Public\BackendRequest.h" />
+    <ClInclude Include="..\Core\Public\CompatRules.h" />
     <ClInclude Include="..\Core\Public\Configuration.h" />
     <ClInclude Include="..\Core\Public\CrashLog.h" />
     <ClInclude Include="..\Core\Public\Diagnostics.h" />

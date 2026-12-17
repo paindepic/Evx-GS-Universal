@@ -10,6 +10,7 @@ trap 'rm -rf "$out"' EXIT
 cxx="${CXX:-g++}"
 "$cxx" -std=c++20 -O2 -Wall -Wextra -Wno-unused-parameter -Werror \
     -I tools/tests/custombots/stubs \
+    -I Core/Public \
     -I Engine/Source/Runtime/Core/Public \
     -I Server \
     tools/tests/custombots/test_custombots.cpp \

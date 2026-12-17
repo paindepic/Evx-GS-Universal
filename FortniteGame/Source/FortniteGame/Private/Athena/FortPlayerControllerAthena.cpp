@@ -11,6 +11,7 @@
 #include "Athena/FortPlayerControllerAthenaXPComponent.h"
 #include "Quests/FortQuestManager.h"
 #include "Athena/Tutorial/FortAthenaTutorialBase.h"
+#include "CompatRules.h"
 #include "Containers/Map.h"
 #include "Engine/World.h"
 #include "GameFramework/PlayerState.h"
@@ -977,7 +978,7 @@ void AFortPlayerControllerAthena::ServerSelectMutatorItem_ImplementationHK(AFort
 {
     // 12.21 to 12.41 have two parameters; 13.40 adds PayloadData, whose register is garbage on the older dispatch.
     static const bool bTakesPayload = FindStaticFunction_ServerSelectMutatorItem() && FindStaticFunction_ServerSelectMutatorItem()->FindPropertyByName(FName(L"PayloadData", FNAME_Find)) != nullptr;
-    This->ServerSelectMutatorItem_Implementation(Mutator, ItemIndex, bTakesPayload ? PayloadData : 0);
+    This->ServerSelectMutatorItem_Implementation(Mutator, ItemIndex, FortCompat::SelectMutatorPayload(bTakesPayload, PayloadData));
 }
 
 void AFortPlayerControllerAthena::HookPlayerStateRpcVTables()

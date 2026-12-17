@@ -2,6 +2,32 @@
 
 > **Projet en alpha — en construction et en test. Rien n'est garanti.**
 
+## [v1.13.1] — 17 décembre 2026
+
+### Chapitre 2 S3/S4 — dernière passe statique (quêtes, créatif, signatures)
+
+- **Toasts de quête 13.40+** : quand `SelfCompletedUpdatedQuest` a disparu,
+  le toast passe par `UFortQuestManager::HandleQuestUpdated` (mêmes 8
+  paramètres, `AssistingPlayer` nul), avec garde de présence des 8 paramètres
+  et une seule ligne de log au premier toast ; cette fonction envoie
+  elle-même `AFortPlayerControllerAthena::Client_DisplayQuestUpdate`. 12.41
+  et avant gardent `SelfCompletedUpdatedQuest`.
+- **`ServerGiveCreativeItem`** : `ItemToRemoveGuid` (13.40+) n'est plus
+  ignoré ; si la signature le porte et que le GUID est valide, l'objet ciblé
+  est retiré avant l'ajout (`RemoveInventoryItem`), avec un guid nul passé
+  sur les builds à un seul paramètre (10.40–12.41 inchangés).
+- **Signatures et structures** : `ServerSelectMutatorItem` sélectionne le
+  payload par présence ; `UAthenaAIServiceManager::AIServices` est gardé par
+  présence ; audit des signatures optionnelles (`ClientNotifyMatchEntered`,
+  indicated actors) — `bReplaceExistingEntry` (14.30) reste ignoré et
+  documenté.
+- **Test portable** : `Core/Public/CompatRules.h` regroupe les décisions
+  pures (fallback de quête, portée et retrait du guid créatif, payload de
+  mutateur), couvertes par `bash tools/tests/custombots/run_tests.sh`.
+- **Documentation** : `docs/C2S3_C2S4_SUPPORT.md` (§3, §5, §6, §7) et
+  `docs/custom-bots/TEST_VENDREDI.md` mis à jour. Vérification : test portable
+  vert, compilation MSVC par la CI ; aucun boot ni test de jeu.
+
 ## [v1.13.0] — 17 décembre 2026
 
 ### Chapitre 2 Saison 3 (13.xx) et Saison 4 (14.xx)
