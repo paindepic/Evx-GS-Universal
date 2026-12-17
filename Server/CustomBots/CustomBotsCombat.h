@@ -80,8 +80,12 @@ namespace CustomBots
     // Close-quarters jump: target in sight within 350 uu (melee range) and the jump cooldown has passed.
     bool ShouldMeleeJump(float Distance, bool bTargetVisible, float Now, float NextJumpAt, bool bConfigEnabled);
 
-    // Jump combat: target in sight within 1800 uu and the jump cooldown has passed (the most frequent combat family).
+    // Jump combat: target in sight within 3000 uu (30 m) and the jump cooldown has passed (the most frequent combat family).
     bool ShouldCombatJump(float Distance, bool bTargetVisible, float Now, float NextJumpAt, bool bConfigEnabled);
+
+    // Human first-shot reaction: with CustomBots on, the game's DelayBeforeFirstShot is capped at MaxReactionSeconds
+    // (never below zero). With CustomBots off, the base delay is returned unchanged.
+    float FirstShotDelay(float BaseDelaySeconds, float MaxReactionSeconds, bool bCustomBotsEnabled);
 
     // Infinite stairs ban: the number of ramp floors may never pass MaxFloors (2 to 3).
     bool CanAddRampFloor(const FCombatMemory& Memory, int32_t MaxFloors);

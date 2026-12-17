@@ -436,6 +436,46 @@ bool AFortAthenaAIBotController::RunBehaviorTree(UObject* BTAsset)
     return Natives::AFortAthenaAIBotController_StartBehaviorTree(reinterpret_cast<AActor*>(this), BTAsset);
 }
 
+bool AFortAthenaAIBotController::StopNativeBrain()
+{
+#if WITH_SERVER_CODE
+    AActor* const Self = reinterpret_cast<AActor*>(this);
+    UObject* const Brain = BrainOf(Self);
+    UFunction* const StopLogic = Brain ? Brain->FindFunction(FName(L"StopLogic")) : nullptr;
+    if (!StopLogic)
+    {
+        return false;
+    }
+    Reflection::FParams StopParams(StopLogic, true);
+    return StopParams.Call(Brain);
+#else
+    return false;
+#endif
+}
+
+bool AFortAthenaAIBotController::StartNativeBrain()
+{
+#if WITH_SERVER_CODE
+    AActor* const Self = reinterpret_cast<AActor*>(this);
+    if (IsBrainRunning(Self))
+    {
+        return true;
+    }
+    return RunBehaviorTree(nullptr);
+#else
+    return false;
+#endif
+}
+
+bool AFortAthenaAIBotController::IsNativeBrainRunning() const
+{
+#if WITH_SERVER_CODE
+    return IsBrainRunning(reinterpret_cast<AActor*>(const_cast<AFortAthenaAIBotController*>(this)));
+#else
+    return false;
+#endif
+}
+
 bool AFortAthenaAIBotController::ExitAircraft()
 {
 #if WITH_SERVER_CODE
@@ -1775,7 +1815,8 @@ void AFortAthenaAIBotController::BindPossessedPawnDied(AController* Controller, 
     // picks whom the dead bot spectates and runs the dead-bot handler 11.00 bound natively (0x113B6B0): still no DeathInfo,
     // ClientReportKill or kill (#916). That body stays; Core's half is a second function beside it on the same delegate.
     AFortAthenaAIBotController* Bot = Pawn ? Cast<AFortAthenaAIBotController>(reinterpret_cast<UObject*>(Controller)) : nullptr;
-    if (!Bot || FCoreAthenaBotManager::IsBotPawn(reinterpret_cast<UObject*>(Pawn)) || !AFortPlayerStateAthena::HasSetDeathInfo())
+    FCoreAthenaBotManager* const CoreBots = FCoreAthenaBotManager::Get();
+    if (!Bot || (CoreBots && CoreBots->IsCoreBotPawn(reinterpret_cast<UObject*>(Pawn))) || !AFortPlayerStateAthena::HasSetDeathInfo())
     {
         return;
     }
@@ -2129,7 +2170,7 @@ bool AFortAthenaAIBotController::AddPlayerBotKill(AFortGameModeAthena* GameMode,
         return false;
     }
     FCoreAthenaBotManager* const CoreBots = FCoreAthenaBotManager::Get();
-    if (CoreBots && CoreBots->FindBot(KillerState))
+    if (CoreBots && CoreBots->FindCoreBot(KillerState))
     {
         return false;
     }

@@ -472,6 +472,7 @@ namespace
             Config.TargetMemorySeconds = FMath::Max(ReadFloat(Combat, L"targetMemorySeconds", Config.TargetMemorySeconds), 0.0f);
             Config.HearingRadius = FMath::Max(ReadFloat(Combat, L"hearingRadius", Config.HearingRadius), 0.0f);
             Config.ShotReactionRadius = FMath::Clamp(ReadFloat(Combat, L"shotReactionRadius", Config.ShotReactionRadius), 0.0f, Config.HearingRadius);
+            Config.ReactionDelaySeconds = FMath::Clamp(ReadFloat(Combat, L"reactionDelaySeconds", Config.ReactionDelaySeconds), 0.1f, 1.5f);
             Config.bTurboBuildDefensive = ReadBool(Combat, L"turboBuildDefensive", Config.bTurboBuildDefensive);
             Config.TurboBuildWindow = FMath::Max(ReadFloat(Combat, L"turboBuildWindow", Config.TurboBuildWindow), 0.0f);
             Config.TurboBuildCooldown = FMath::Max(ReadFloat(Combat, L"turboBuildCooldown", Config.TurboBuildCooldown), 0.0f);

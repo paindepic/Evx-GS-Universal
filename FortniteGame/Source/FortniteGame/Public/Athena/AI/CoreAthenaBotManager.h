@@ -17,6 +17,8 @@ class ABuildingContainer;
 class AController;
 class FCoreAthenaBotManager;
 class AFortAthenaAircraft;
+class AFortAthenaAIBotController;
+class AFortAthenaMutator_Bots;
 class AFortGameModeAthena;
 class AFortGameStateAthena;
 class AFortPawn;
@@ -88,11 +90,13 @@ struct FCoreAthenaBotLandingSpot
 // match's counts. Not a UObject (3.0 has no such class): one per Battle Royale game mode, updated every frame by its
 // tick function while the match has bots (SetTickEnabled).
 //
-// Bots only exist on builds without Epic's own (every build before 8.30, which has AFortAthenaAIBotController): a build
-// with native player bots never uses this backport (HasNativePlayerBots). They're off unless the admin panel's "Force
-// player AIs" (bots on teams of their own) or "Fill players' teams with bots" (bots in the empty places of players' teams
-// in duos and squads, PlayerTeamSlots) is on. The second is for every build: on one with native player bots it is the
-// native system's to do, which Core doesn't drive yet, so this backport leaves it alone there too.
+// On builds without Epic's own bots (before 8.30, HasNativePlayerBots false), the backport creates and drives Core bots
+// (PlayerBots). On builds with native player bots (Chapter 2 / 12.x), Epic's Phoebe mutator creates the bots; the
+// manager wraps each AFortAthenaAIBotController in NativeBots and the same CustomBots brain drives them through the
+// native bridge (FCoreAthenaBotController::bNativeBridge). They're off unless the admin panel's "Force player AIs"
+// (bots on teams of their own) or "Fill players' teams with bots" (bots in the empty places of players' teams in duos
+// and squads, PlayerTeamSlots) is on. On native builds this backport leaves the match's own counts, death and respawn
+// to the game.
 //
 // The manager's tick function: the bots think every frame, as 8.30's do in their AAIController's components (the
 // behaviour tree's and the path following's tick functions). Registered with the match's persistent level while the
@@ -116,7 +120,8 @@ public:
     static void Create(AFortGameModeAthena* GameMode);
     static FCoreAthenaBotManager* Get();
 
-    // Whether Core runs the build's own Phoebe player bots instead of the backport (none yet; see the definition).
+    // Whether the build runs Epic's own Phoebe player bots (Chapter 2 / 12.x: the native controller class, a playlist
+    // Phoebe mutator and BT_Phoebe are present; false on 10.40 and earlier).
     static bool HasNativePlayerBots();
     // A sandbox playlist (11.00+): Creative-mode ones (12.00's Playlist_BattleLab: bEnableCreativeMode, GameType Creative,
     // players pick their own teams, bots come from Bot Grenades) or one with a single team. Epic gave them no player bots
@@ -262,6 +267,17 @@ public:
     const TArray<TWeakObjectPtr<AFortPawn>>& GetEnemyPawns() const { return EnemyPawns; }
     // Server/CustomBots: the match's bot controllers, for the overlay brain (read-only).
     const TArray<TUniquePtr<FCoreAthenaBotController>>& GetBots() const { return PlayerBots; }
+    // Core's bots and the wrappers around Epic's native bots, for CustomBots (the overlay brain).
+    void GetAllBots(TArray<FCoreAthenaBotController*>& OutBots) const;
+    // Native bridge: Epic's AFortAthenaAIBotController (BP_Phoebe_Mutator_C) bots, registered on configure and by scan.
+    void RegisterNativeBot(AFortAthenaAIBotController* Bot);
+    FCoreAthenaBotController* FindNativeBotByController(const AFortAthenaAIBotController* Bot) const;
+    FCoreAthenaBotController* FindCoreBot(const UObject* PawnOrPlayerState) const;
+    bool IsCoreBotPawn(const UObject* Object) const;
+    FString PickNativeBotName();
+    void ApplyNativeBotCountToMutator(AFortAthenaMutator_Bots* Mutator);
+    void MarkNativeTestBot(AFortAthenaAIBotController* Bot);
+    void SyncNativeBotInventory(AFortAthenaAIBotController* Bot);
     // Server/CustomBots: "cheat testbot" spawns one test bot at Location facing Yaw; null when the tick's spawn cap
     // (bots.maxSpawnsPerTick, 1 to 4) is reached or no team is free.
     FCoreAthenaBotController* SpawnTestBot(const FVector& Location, float Yaw);
@@ -470,6 +486,11 @@ private:
     // Epic's own bots (11.00+): Force player AIs (or Fill players' teams) puts their mutator on a match's playlist that has
     // none of its own, once per match.
     void ForceNativeBots(bool bMatchPlaylist, bool bChanged);
+    void ScanNativeBots();
+    void RefreshNativeBots(float Now);
+    void ApplyNativeBotCount();
+    void ApplyNativeTeamSize();
+    void EnforceNativeBotLimit();
     bool bNativeBotsSettled = false;
     bool bEnabled = false;
     bool bHasSettings = false;
@@ -479,6 +500,16 @@ private:
     // The players whose fill choice a warmup answer has given (SetFillAnswered).
     TSet<FString> FillAnsweredAccounts;
     TArray<TUniquePtr<FCoreAthenaBotController>> PlayerBots;
+    // Native bridge: wrappers around Epic's AFortAthenaAIBotController bots (BP_Phoebe_Mutator_C).
+    TArray<TUniquePtr<FCoreAthenaBotController>> NativeBots;
+    TSet<FString> NativeUsedNames;
+    int32_t NativePlaylistTeamSize = 0;
+    int32_t NativeTeamsAppliedFor = -1;
+    int32_t NativeTeamsAppliedCount = -1;
+    float NextNativeScan = 0.0f;
+    float NextNativeCountApply = 0.0f;
+    float NextNativeTeamApply = 0.0f;
+    bool bNativeScanLogged = false;
     int32_t NextBotIndex = 0;
     // Spawns started in the current Tick (the CPU guard: 4 per tick at most); test bot names Bot_1, Bot_2...
     int32_t SpawnsThisTick = 0;

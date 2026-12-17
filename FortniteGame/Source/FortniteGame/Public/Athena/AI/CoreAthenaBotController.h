@@ -18,6 +18,7 @@ class APlayerState;
 class ABuildingContainer;
 class ABuildingSMActor;
 class AFortAthenaAircraft;
+class AFortAthenaAIBotController;
 class AFortAthenaVehicle;
 class AFortGameModeAthena;
 class AFortInventory;
@@ -416,6 +417,7 @@ public:
     AFortPlayerPawnAthena* GetPawn() const;
     AFortPlayerStateAthena* GetPlayerState() const;
     uint8_t GetTeam() const { return Team; }
+    void SetTeam(uint8_t InTeam) { Team = InTeam; }
     // The bot's squad within its team (AFortPlayerStateAthena::SquadId), 0 for none: in a large team game (Teams of 20,
     // HasSquadsInTeams) a team is several squads, and the bot's teammates for its squad play are its squad's.
     uint8_t GetSquad() const { return Squad; }
@@ -478,6 +480,24 @@ public:
     // (11.00+) is its name row's account id from 12.21 (UFortServerBotManagerAthena::AssignBotUniqueId), so match results
     // and rewards pass bots by bIsABot too. The game state's team and squad maps are keyed by it.
     static bool MakeUniqueId(APlayerState* State, const FString& Id);
+
+    // Native bridge: drives Epic's AFortAthenaAIBotController (BP_Phoebe_Mutator_C) through the same brain.
+    void InitNative(AFortAthenaAIBotController* InNative);
+    void OnNativeConfigured();
+    void RefreshNative(float Now);
+    bool TakeOverNative(float Now);
+    void ReleaseNative();
+    void OnNativePawnLost(AFortPlayerPawnAthena* DeadPawn);
+    void MarkNativeGone();
+    void ResetNativeForNewPawn();
+    bool ImportNativeInventory();
+    void SyncNativeBotInventory();
+    bool IsNativeBridge() const { return bNativeBridge; }
+    bool IsNativeTakenOver() const { return bNativeTakenOver; }
+    bool IsNativeSurplus() const { return bNativeSurplus; }
+    void SetNativeSurplus(bool bInSurplus) { bNativeSurplus = bInSurplus; }
+    bool IsNativeGone() const { return bNativeGone; }
+    AFortAthenaAIBotController* GetNativeController() const;
 
     void Tick(float Now, float DeltaSeconds);
     // The bot's team's score and place onto its player state (TeamScore, TeamScorePlacement), as the game mode's team
@@ -1071,8 +1091,16 @@ private:
     TMap<UFortItemDefinition*, FGuid> SpectatorConsumableGuids;
     TMap<UFortItemDefinition*, FGuid> SpectatorUtilityGuids;
     TMap<UFortItemDefinition*, FGuid> SpectatorTrapGuids;
+    TMap<UFortItemDefinition*, FGuid> SpectatorAmmoGuids;
     FGuid SpectatorMaterialGuids[3];
     FGuid SpectatorPickaxeGuid;
+    // Native bridge: the Epic controller this wrapper drives (null for Core's own bots).
+    TWeakObjectPtr<AFortAthenaAIBotController> NativeController;
+    bool bNativeBridge = false;
+    bool bNativeSkillsInitialized = false;
+    bool bNativeTakenOver = false;
+    bool bNativeSurplus = false;
+    bool bNativeGone = false;
     // The bot's inventory, looked for once (none where the build has none).
     TWeakObjectPtr<AFortInventory> SpectatorInventoryPtr;
     bool bSpectatorInventoryLooked = false;

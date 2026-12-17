@@ -11,6 +11,24 @@ Principe : aucun tir à travers un mur. Le contrôleur de base trace déjà ses
 tirs (`HasClearShot` : canal Visibility puis canal d'arme) ; le module applique
 la même règle à la perception et à la décision.
 
+## 0. Pont aux bots natifs Phoebe (Chapitre 2 / 12.x)
+
+Sur les builds à bots natifs (`HasNativePlayerBots()` vrai), les directives
+CustomBots ne sont plus réservées aux bots Core : le wrapper
+`FCoreAthenaBotController` du contrôleur natif `AFortAthenaAIBotController`
+(`bNativeBridge`) reçoit le même `SetCustomBotsDirective` toutes les 0,20 s et
+applique le même cerveau au pawn Phoebe. Le BT Epic reste actif pour
+l'échauffement, le bus, le skydive et l'atterrissage ; au premier sol stable,
+`StopNativeBrain()` l'arrête et CustomBots pilote le pawn avec son inventaire
+natif importé (mêmes GUIDs). Toutes les règles de ce document s'appliquent
+alors en 1:1 : ciblage joueurs et autres bots, poursuite, réaction rapide
+plafonnée à 0,50 s, sauts en fight, strafe, mur au premier tir, build fight,
+retraite 40/0, soins à couvert, tempête, sortie de véhicule, rechargement et
+bilan de fin de match. Les tirs et dégâts passent par le flux natif du jeu
+(`UsesGameDamage` vrai sur ces builds), sans téléportation ni protection
+artificielle ; à la mort, le jeu natif garde le drop, le respawn et le
+comptage. Si CustomBots est désactivé, le wrapper relance le BT Epic.
+
 ## 1. Cône de vision
 
 `IsInVisionCone(ViewerLocation, ViewerYaw, TargetLocation, ConeDegrees)` :
@@ -137,15 +155,34 @@ bruit a été retenu dans les 5 s (`bEnemyPresent`).
   `CustomBots: <bot> hears gunfire from <source> (player|bot) at <distance> uu:
   no active target -> hunt` ou `target <cible> (active, kept)`.
 
-### 4.4 Combat crédible
+### 4.4 Combat crédible, réactif et toujours actif
 
 - Les tirs ratés restent possibles (pas de visée parfaite ajoutée) et les
-déplacements/strafes existants sont conservés.
+déplacements/strafes sont renforcés : en combat, le bot strafe latéralement
+  à 0,95 d'intensité, change de côté toutes les 0,45 à 1,05 s (50/50), recule
+  sous 6 m et pousse au corps-à-corps.
+- **Réaction humaine** : `FirstShotDelay(Delay, MaxReactionSeconds, bCustomBotsEnabled)`
+  plafonne le `DelayBeforeFirstShot` du jeu à `combat.reactionDelaySeconds`
+  (0,50 s par défaut) quand CustomBots est actif. Un bot moyen passe ainsi de
+  1,2 s à ~0,5 s (+ sa réaction visuelle de 0,1 à 0,15 s), un sniper de 2-4 s
+  à ~0,5 s, et un elite garde ses 0,3 s. Sans CustomBots, le délai d'origine
+  reste intact.
+- **Aucun bot ignoré** : avec CustomBots, `WillEngageBot` renvoie vrai pour
+  tout bot ennemi visible ; le tirage à 30 % qui laissait passer les autres
+  bots est désactivé. Les joueurs restent classés devant, mais un bot ennemi
+  n'est plus laissé de côté, même sans joueur dans la partie.
+- **Chasse entre bots** : `Investigate` demande une seule arme chargée (au lieu
+  de deux) et accepte les bots ennemis comme cibles au même titre que les
+  joueurs (100 m, trois poursuivants max par cible), en plus des gardes MANG.
 - Saut au corps-à-corps : `ShouldMeleeJump(Distance, bTargetVisible, Now,
   NextJumpAt, bConfigEnabled)` est vrai pour une cible visible à ≤ 350 uu quand
   `combat.meleeJump` est actif et le cooldown écoulé ; `CustomBotsMeleeJump`
-  (appelé dans `Tick`) déclenche `ACharacter::Jump` avec un cooldown de
-  1,1 s.
+  (appelé dans `Tick`) déclenche `ACharacter::Jump` avec un cooldown aléatoire
+  de 1,0 à 1,5 s.
+- Saut en combat armé : `ShouldCombatJump` autorise le saut jusqu'à 3000 uu
+  (30 m) contre une cible visible, avec un cooldown aléatoire de 0,85 à 1,85 s
+  pour un rythme moins mécanique ; en l'air, le strafe continue et la visée
+  ajoute une erreur latérale.
 - Soin de bouclier après certains kills : `ShouldShieldAfterKill(Kills,
   bHasShieldItem, Shield, MaxShield)` est vrai après chaque deuxième kill
   (2, 4, 6…) si un objet de bouclier est porté et que le bouclier n'est pas
@@ -269,13 +306,13 @@ accroupissement par à-coups (`Crouch`/`UnCrouch` via les fonctions réfléchies
 
 ## 7bis. Saut au corps-à-corps et soin de bouclier après les kills
 
-- **Saut au corps-à-corps** : `ShouldMeleeJump(Distance, bTargetVisible, Now,
-  NextJumpAt, bConfigEnabled)` (≤ 350 uu, cible visible, cooldown écoulé,
-  `combat.meleeJump` actif). `CustomBotsMeleeJump` est appelé dans `Tick`,
+- **Saut au corps-à-corps et en combat armé** : `ShouldMeleeJump` (≤ 350 uu)
+  et `ShouldCombatJump` (≤ 3000 uu), cible visible, cooldown écoulé,
+  `combat.meleeJump` actif. `CustomBotsMeleeJump` est appelé dans `Tick`,
   vérifie que le bot est debout, en marche, sans soin/récolte/réanimation/
-  véhicule, puis appelle `Character->Jump()` avec un cooldown de 1,1 s. Log
-  limité : `Battle Royale bots: <bot> jumps at <cible> in melee range (<dist>
-  uu)`.
+  véhicule, puis appelle `Character->Jump()` (cooldown 1,0-1,5 s au
+  corps-à-corps, 0,85-1,85 s au tir). Log limité : `Battle Royale bots: <bot>
+  jumps in combat at <cible> (<dist> uu, melee|ranged)`.
 - **Soin de bouclier après certains kills** : `AddKill` pose
   `bCustomShieldAfterKill`; `ShouldShieldAfterKill(Kills, bHasShieldItem,
   Shield, MaxShield)` est vrai après chaque deuxième kill (2, 4, 6…) avec un
@@ -290,8 +327,8 @@ accroupissement par à-coups (`Crouch`/`UnCrouch` via les fonctions réfléchies
 `ShouldEngageUnarmedDuel(bSelfArmed, bOtherArmed, Distance, MaxDistance)`
 est vrai quand les deux combattants sont sans arme et à `combat.unarmedMeleeRange`
 (600 uu) ou moins. `RangeAttack` et `UpdateCurrentTarget` l'utilisent :
-- `UpdateCurrentTarget` accepte la cible bot sans arme malgré le tirage
-  `WillEngageBot` qui l'ignorait auparavant ;
+- `UpdateCurrentTarget` accepte la cible bot sans arme ; avec CustomBots,
+  `WillEngageBot` renvoie de toute façon vrai pour tout bot ennemi ;
 - `RangeAttack` ne retourne plus faux pour un bot sans arme dans ce cas et
   laisse le contrôleur de base sortir la pioche et frapper.
 
@@ -377,7 +414,8 @@ infinie ni de bot perché hors de portée.
 | `combat.targetMemorySeconds` | 5.0 | durée de mémoire d'une cible |
 | `combat.hearingRadius` | 8000.0 | rayon d'écoute du bruit tiers (uu) |
 | `combat.shotReactionRadius` | 2500.0 | rayon de réaction aux tirs (uu, 25 m ; borné à `hearingRadius`) : un bot sans cible active va vers la source |
-| `combat.meleeJump` | true | saut au corps-à-corps contre une cible visible à ≤ 350 uu |
+| `combat.reactionDelaySeconds` | 0.50 | plafond du délai avant le premier tir (s, borné 0,1-1,5) : réaction humaine ; l'elite garde son délai plus court |
+| `combat.meleeJump` | true | saut en combat contre une cible visible : corps-à-corps ≤ 350 uu, tir ≤ 3000 uu (30 m) |
 | `combat.unarmedMeleeRange` | 600.0 | portée (uu) sous laquelle deux bots sans arme se battent à la pioche |
 | `combat.turboBuildDefensive` | true | active le Turbo-Build défensif |
 | `combat.turboBuildWindow` | 1.5 | fenêtre après un dégât (s) |
@@ -425,8 +463,11 @@ Tests unitaires de logique (à faire sur Windows ou par un harness) :
   est cassé, hors cooldown et dans la bonne phase ;
 - `ShouldMeleeJump` : ≤ 350 uu visible → vrai, 351 uu ou sans vue → faux,
   respect du cooldown et de `meleeJump` ;
-- `ShouldCombatJump` : ≤ 1800 uu visible → vrai, 1801 uu ou sans vue → faux,
+- `ShouldCombatJump` : ≤ 3000 uu visible → vrai, 3001 uu ou sans vue → faux,
   respect du cooldown et de `meleeJump` (combat en saut) ;
+- `FirstShotDelay` : 1,09 s ou 1,20 s plafonné à 0,50 s, sniper 4,00 s
+  plafonné à 0,50 s, elite 0,30 s conservé, 1,09 s inchangé sans CustomBots,
+  borne basse 0,05 s et délai négatif ramené à 0 ;
 - `ShouldShieldAfterKill` / `ChooseShieldAfterKill` : soin après 2e/4e kill
   seulement, petit bouclier sous 50 puis potion sous 100 ;
 - `FMatchSummary` : comptage des états (None/invalide ignorés), format

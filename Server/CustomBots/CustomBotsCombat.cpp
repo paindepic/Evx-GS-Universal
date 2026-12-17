@@ -150,7 +150,18 @@ namespace CustomBots
 
     bool ShouldCombatJump(float Distance, bool bTargetVisible, float Now, float NextJumpAt, bool bConfigEnabled)
     {
-        return bConfigEnabled && bTargetVisible && Distance >= 0.0f && Distance <= 1800.0f && Now >= NextJumpAt;
+        return bConfigEnabled && bTargetVisible && Distance >= 0.0f && Distance <= 3000.0f && Now >= NextJumpAt;
+    }
+
+    float FirstShotDelay(float BaseDelaySeconds, float MaxReactionSeconds, bool bCustomBotsEnabled)
+    {
+        const float Base = std::isfinite(BaseDelaySeconds) ? FMath::Max(BaseDelaySeconds, 0.0f) : 0.0f;
+        if (!bCustomBotsEnabled)
+        {
+            return Base;
+        }
+        const float Cap = std::isfinite(MaxReactionSeconds) ? FMath::Clamp(MaxReactionSeconds, 0.05f, 1.5f) : 0.50f;
+        return FMath::Min(Base, Cap);
     }
 
     bool CanAddRampFloor(const FCombatMemory& Memory, int32_t MaxFloors)

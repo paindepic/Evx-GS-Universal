@@ -26,10 +26,10 @@ namespace CustomBots
         // --- Brain and CPU cadence (01_BRAIN_AND_STATES.md) ---
         // Seconds between two brain updates of one bot. Bots are staggered inside this interval.
         float ThinkIntervalSeconds = 0.20f;
-        // Strict per-frame wall-clock budget for the brain, in milliseconds (99 bots).
+        // Strict per-frame wall-clock budget for the brain, in milliseconds (100 bots).
         float FrameBudgetMs = 15.0f;
         // Highest number of bot contexts the layer keeps.
-        int32_t MaxBots = 99;
+        int32_t MaxBots = 100;
 
         // Difficulty mix: percentages of the bot list per difficulty (sum handled as relative weights).
         bool bDifficultyMixEnabled = true;
@@ -59,6 +59,9 @@ namespace CustomBots
         float HearingRadius = 8000.0f;
         // Gunfire heard inside this radius (25 m by default) sends a bot with no active target to its source.
         float ShotReactionRadius = 2500.0f;
+        // Human first-shot reaction: caps the game's DelayBeforeFirstShot (1.2 s at medium skill, 2-4 s for a sniper)
+        // so a bot reacts and fires in about half a second while keeping the faster elite value.
+        float ReactionDelaySeconds = 0.50f;
         bool bTurboBuildDefensive = true;
         float TurboBuildWindow = 1.5f;
         float TurboBuildCooldown = 0.35f;

@@ -280,6 +280,16 @@ void UFortServerBotManagerAthena::GetBotName(FString& OutName, FString& OutAccou
         NamesFor = TWeakObjectPtr<UFortServerBotManagerAthena>(this);
         UsedNames.Empty();
     }
+    if (FCoreAthenaBotManager* const CoreBots = FCoreAthenaBotManager::Get())
+    {
+        const FString Picked = CoreBots->PickNativeBotName();
+        if (!Picked.IsEmpty())
+        {
+            OutName = Picked;
+            UsedNames.Add(OutName);
+            return;
+        }
+    }
     // 12.21+ rows also carry the account id of the player the name was taken from (UniqueId, the shipped tables'
     // UniqueID column). Read by reflection: older rows have no such member.
     const UScriptStruct* const RowStruct = Table ? static_cast<UScriptStruct*>(Table->RowStruct) : nullptr;
@@ -574,6 +584,10 @@ void UFortServerBotManagerAthena::OnBotConfigured(AFortAthenaAIBotController* Bo
     if (!GameMode)
     {
         return;
+    }
+    if (FCoreAthenaBotManager* const CoreBots = FCoreAthenaBotManager::Get())
+    {
+        CoreBots->RegisterNativeBot(Bot);
     }
     GameMode->UpdateTeamXPlayersLeft();
     AFortPlayerStateAthena* const State = Cast<AFortPlayerStateAthena>(reinterpret_cast<UObject*>(static_cast<APlayerState*>(reinterpret_cast<AController*>(Bot)->PlayerState)));

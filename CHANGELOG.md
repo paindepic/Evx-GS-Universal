@@ -2,6 +2,50 @@
 
 > **Projet en alpha — en construction et en test. Rien n'est garanti.**
 
+## [v1.12.0] — 17 décembre 2026
+
+### CustomBots — Pont aux bots natifs Phoebe, combat réactif et sauts
+
+- **Bots ennemis toujours combattus** : avec CustomBots, `WillEngageBot`
+  renvoie vrai pour tout bot ennemi visible ; le tirage à 30 % qui laissait
+  les bots s'ignorer est désactivé. Les joueurs restent classés devant, mais
+  les bots se combattent aussi dans une partie sans joueur.
+- **Chasse entre bots** : `Investigate` demande une seule arme chargée au lieu
+  de deux et accepte les bots ennemis comme cibles (100 m, trois poursuivants
+  max par cible), en plus des gardes MANG. Un bot avec une seule arme va donc
+  au combat au lieu de vaquer au loot.
+- **Réaction humaine** : `FirstShotDelay` plafonne le délai avant le premier
+  tir à `combat.reactionDelaySeconds` (0,50 s par défaut, réglable 0,1-1,5 s,
+  clé ajoutée aussi dans `bots_config.example.json` et le message
+  `reloadbotsconfig`). Un bot moyen passe de 1,2 s à ~0,5 s, un sniper de 2-4 s
+  à ~0,5 s ; l'elite garde ses 0,3 s et le comportement sans CustomBots est
+  inchangé.
+- **Sauts en fight** : `ShouldCombatJump` passe de 18 m à 30 m (3000 uu) et le
+  cooldown devient aléatoire (0,85-1,85 s au tir, 1,0-1,5 s au corps-à-corps)
+  pour un rythme moins mécanique ; le strafe aérien continue pendant le saut.
+- **Mouvement en combat** : le strafe latéral change de côté toutes les 0,45
+  à 1,05 s (50/50) à 0,95 d'intensité, au lieu de 0,9-2,2 s à 60 % de
+  conservation de côté.
+- **Vérification** : tests portables g++ et validation JSON.
+- **Pont natif Phoebe (Chapitre 2 / 12.x)** : les bots natifs
+  `AFortAthenaAIBotController` créés par `BP_Phoebe_Mutator_C` sont enregistrés
+  dans `FCoreAthenaBotManager::NativeBots` et pilotés par le même cerveau
+  CustomBots via `FCoreAthenaBotController` (`bNativeBridge`). Le BT Epic gère
+  l'échauffement, le bus, le skydive et l'atterrissage ; au sol, CustomBots
+  arrête le BT (`StopNativeBrain`), importe l'inventaire natif et applique
+  toutes les directives (ciblage joueurs/bots, poursuite, réaction 0,50 s,
+  sauts, strafe, mur au premier tir, build fight, retraite 40/0, soins,
+  tempête, véhicule, rechargement, bilan). Le tick du manager est activé sur
+  ces builds quand CustomBots est actif ; `bots.count`, `team.teamSize`, la
+  difficulté, les noms lisibles et `testbot` passent par le pont. Les morts,
+  drops, respawns et la condition de victoire restent ceux du jeu natif ; si
+  CustomBots est désactivé, le BT Epic est relancé.
+- **Portée** : CustomBots sur les bots Core (10.40 et builds sans Phoebe) et
+  sur les bots natifs Phoebe (Chapitre 2 / 12.x) via le pont. Comportement en
+  match réel non vérifié dans cet environnement.
+
+Evx ❤️
+
 ## [v1.11.1] — 17 décembre 2026
 
 ### CustomBots — Nettoyage et préparation du test

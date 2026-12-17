@@ -1,6 +1,7 @@
 #include "pch.h"
 #include "Athena/Mutators/FortAthenaMutator_Bots.h"
 #include "Athena/AI/FortServerBotManagerAthena.h"
+#include "Athena/AI/CoreAthenaBotManager.h"
 #include "Athena/FortGameModeAthena.h"
 #include "Athena/FortGameStateAthena.h"
 #include "Athena/FortPlaylistAthena.h"
@@ -356,6 +357,10 @@ AFortAthenaMutator_Bots* AFortAthenaMutator_Bots::SpawnPhoebeMutator(AFortGameMo
         }
         // Before its BeginPlay, which hands it to the server bot manager (SetBotMutator).
         ForcedMutator = TWeakObjectPtr<AFortAthenaMutator_Bots>(Mutator);
+        if (FCoreAthenaBotManager* const CoreBots = FCoreAthenaBotManager::Get())
+        {
+            CoreBots->ApplyNativeBotCountToMutator(Mutator);
+        }
         UGameplayStatics::FinishSpawningActor(Mutator, SpawnTransform);
         // Handed to the spawning policy manager here if it is already up; else as the game mode spawns it
         // (AFortGameModeAthena::SpawnSpawningPolicyManager), which the mutator's BeginPlay may only reach after this.
@@ -447,6 +452,10 @@ AFortAthenaMutator_Bots* AFortAthenaMutator_Bots::SpawnPhoebeMutator(AFortGameMo
         GameMode->ServerBotManagerClass = ManagerClass;
     }
     Mutator->GetMember_BasePlacementQuery().SetPath(BaseQuery->GetPathName());
+    if (FCoreAthenaBotManager* const CoreBots = FCoreAthenaBotManager::Get())
+    {
+        CoreBots->ApplyNativeBotCountToMutator(Mutator);
+    }
     UGameplayStatics::FinishSpawningActor(Mutator, SpawnTransform);
     UObject* Manager = GameMode->GetServerBotManager();
     UE_LOG(LogAthenaBots, Log, TEXT("Battle Royale bots: %s spawns Phoebe (%s, %d bots at most, from game phase %d); the game mode's server bot manager is %s"), *Mutator->GetName(),

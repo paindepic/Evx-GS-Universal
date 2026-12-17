@@ -9,7 +9,7 @@
   "brain": {
     "thinkIntervalSeconds": 0.20,
     "frameBudgetMs": 15.0,
-    "maxBots": 99
+    "maxBots": 100
   },
   "difficulty": {
     "enabled": true,
@@ -37,6 +37,7 @@
     "targetMemorySeconds": 5.0,
     "hearingRadius": 8000.0,
     "shotReactionRadius": 2500.0,
+    "reactionDelaySeconds": 0.50,
     "turboBuildDefensive": true,
     "turboBuildWindow": 1.5,
     "turboBuildCooldown": 0.35,

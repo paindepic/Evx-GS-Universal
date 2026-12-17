@@ -120,9 +120,10 @@ toujours en dernier pour que la grille structurelle le soutienne.
   - à la fin du beat, il passe au suivant ; le pattern se termine quand tous
     les beats sont joués ou dès que l'ennemi est bien en dessous et visible ;
   - un beat dont aucune pièce n'a pu être posée devient un beat de déplacement.
-- **Combat en saut** : `ShouldCombatJump` autorise un saut jusqu'à 18 m
-  (`CustomBotsMeleeJump`, cooldown 0,8 s) ; en l'air, `RangeAttack` ajoute une
-  erreur latérale à la visée pour que certaines balles ratent.
+- **Combat en saut** : `ShouldCombatJump` autorise un saut jusqu'à 30 m
+  (`CustomBotsMeleeJump`, cooldown aléatoire 0,85-1,85 s) ; en l'air, le
+  strafe continue et `RangeAttack` ajoute une erreur latérale à la visée pour
+  que certaines balles ratent.
 - **Sniper posté** : quand la famille `sniper-posted` est active et que la
   cible est visible à au moins 12 m, `RangeAttack` reste en place et tire au
   lieu de poursuivre.
@@ -149,7 +150,7 @@ Vérifié localement (g++ sur le module pur) : 12 patterns par bot et par
 graine, 99 bots aux 99 graines et aux 1 188 patterns uniques, familles
 couvertes, boîte rare sous 25 PV avec tirage 0,12, `jump-fight` majoritaire
 (> 40 % des tirages), phases par vivants (50 / 20), `ShouldCombatJump`
-jusqu'à 1800 uu et scénario de charge 99 bots (1800 ticks, 178 200 mises à
+jusqu'à 3000 uu et scénario de charge 99 bots (1800 ticks, 178 200 mises à
 jour du cerveau) : temps moyen du cerveau par bot et par tick, tick moyen,
 tick max et reports sous le budget de 15 ms (chiffres dans le journal du test
 et la réponse de livraison). Non vérifié en jeu : la pose réelle des cinq

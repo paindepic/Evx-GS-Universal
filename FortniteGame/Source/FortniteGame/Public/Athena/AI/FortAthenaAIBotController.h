@@ -97,6 +97,10 @@ public:
     // Has the bot's controller hear its pawn's death through OnPossesedPawnDied (AFortPawn::OnDied), where the build has
     // Epic's own bots (beside the build's own function of that name from 11.20). Bound once per pawn (AddUniqueDynamic).
     static void BindPossessedPawnDied(AController* Controller, AFortPawn* Pawn);
+    // Native bridge: stops or restarts Epic's behavior tree (StopLogic / RunBehaviorTree) for CustomBots.
+    bool StopNativeBrain();
+    bool StartNativeBrain();
+    bool IsNativeBrainRunning() const;
     // A Core backport bot's controller hears its pawn's OnFortPlayerDied (FCoreAthenaBotController::OnFortPlayerDied).
     // Bound before anything else on the new pawn, so it runs first in the broadcast. False where it can't be bound.
     static bool BindCoreBotFortPlayerDied(AController* Controller, AFortPlayerPawnAthena* Pawn);

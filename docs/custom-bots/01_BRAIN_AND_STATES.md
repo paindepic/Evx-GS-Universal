@@ -81,9 +81,25 @@ fichiers partagés est entourée de `#if WITH_SERVER_CODE`.
   `CustomBots::OnMatchEnded`, qui journalise le bilan CPU et remet le runtime
   à zéro.
 - Les bots Core (10.40 et builds sans Phoebe) sont créés, possédés et mis à
-  jour par `FCoreAthenaBotManager` et `FCoreAthenaBotController`. Les builds à
-  bots natifs Epic (Chapitre 2) gardent leur propre mutateur Phoebe : la
-  couche `CustomBots` ne remplace pas le cycle de match, elle s'y branche.
+  jour par `FCoreAthenaBotManager` et `FCoreAthenaBotController`.
+- **Pont natif Phoebe (Chapitre 2 / 12.x)** : les pawns créés par
+  `BP_Phoebe_Mutator_C` via `AFortAthenaAIBotController` sont enregistrés dans
+  `FCoreAthenaBotManager::NativeBots` (à la configuration du bot et par scan
+  périodique). Chaque wrapper `FCoreAthenaBotController` (`bNativeBridge`)
+  laisse le BT Epic gérer l'échauffement, le bus, le skydive et l'atterrissage,
+  puis prend le relais au sol : `StopNativeBrain()` arrête le BT Epic,
+  l'inventaire natif est importé dans l'état virtuel du cerveau, puis le tick
+  du contrôleur, les directives CustomBots et `FollowPath` (navmesh natif via
+  `MoveTowards`/`MoveToLocation`) pilotent le même pawn sans le recréer ni le
+  téléporter. À la mort, le jeu natif garde la main (drop, respawn, comptage,
+  condition de victoire) ; `OnBotConfigured` réinitialise le wrapper pour le
+  pawn suivant. Si CustomBots est désactivé, le wrapper rend la main au BT
+  Epic (`ReleaseNative()`).
+- Sur ces builds, le tick du manager est activé par `Create`/`SetSettings`
+  dès que CustomBots est actif ; `bots.count`, `team.teamSize`, la difficulté
+  (`InitializeSkills`), les noms lisibles (`PickNativeBotName`) et `testbot`
+  passent par le pont. Les bots natifs au-delà de `bots.count` sont marqués
+  surplus (non pilotés, BT Epic relancé) sans détruire leur contrôleur.
 
 ### 0.4 Réflexion UE4 dans Evx
 
@@ -155,7 +171,7 @@ Règles appliquées :
 | # | Ancre | Fonction hôte | Appel ajouté |
 | --- | --- | --- | --- |
 | 1 | Init match | `FCoreAthenaBotManager::Create` (`CoreAthenaBotManager.cpp`) | `CustomBots::OnMatchInit(GameMode)` |
-| 2 | Tick cadencé 0,20 s | `FCoreAthenaBotManager::Tick`, juste après `RefreshEnemies(Now)` | `CustomBots::OnManagerTick(Now, DeltaSeconds)` |
+| 2 | Tick cadencé 0,20 s | `FCoreAthenaBotManager::Tick`, juste après `RefreshEnemies(Now)` (les wrappers natifs pris en relais sont ensuite tickés dans la même frame) | `CustomBots::OnManagerTick(Now, DeltaSeconds)` |
 | 3 | ProcessEvent (tirs / dégâts) | `FCoreAthenaBotManager::ApplyBotDamage`, contrôle de baisse de vie/bouclier dans `FCoreAthenaBotController::Tick` et `FCoreAthenaBotController::FireShot` | `CustomBots::OnBotDamaged(Victim, Attacker, Damage)` ; `CustomBots::OnBotFired(Shooter)` |
 | 4 | Fin de match | `FCoreAthenaBotManager::Tick`, branche `EAthenaGamePhase::GetEndGame` (état « fin de match » / `GetEndGame`) | `CustomBots::OnMatchEnded()` |
 
@@ -240,12 +256,13 @@ La ligne produite est
 `CustomBots: match summary: N bots, states [LOOT 2, HUNT 5], M brain updates,
 avg ... ms, max ... ms, D deferred reports`.
 
-### 2.5 Budget CPU : < 15 ms/frame pour 99 bots, max 4 spawns/tick
+### 2.5 Budget CPU : < 15 ms/frame pour 100 bots, max 4 spawns/tick
 
-- **Plafond** : `brain.maxBots = 99` contextes au maximum ; `bots.count` est
+- **Plafond** : `brain.maxBots = 100` contextes au maximum (les 100 bots
+  natifs d'une partie Phoebe tiennent dans le runtime) ; `bots.count` est
   borné 0-100 (`0` = panneau/backend, `> 0` = nombre imposé).
-- **Cadence** : 0,20 s par bot, étalée en 8 tranches de 25 ms. À 99 bots,
-  cela fait environ 495 mises à jour/s, soit ~16,5 cerveaux par frame à 30 Hz.
+- **Cadence** : 0,20 s par bot, étalée en 8 tranches de 25 ms. À 100 bots,
+  cela fait environ 500 mises à jour/s, soit ~16,7 cerveaux par frame à 30 Hz.
 - **Budget strict par frame** : en début de boucle, `FrameStartMs =
   FPlatformTime::Seconds() * 1000`. Avant chaque bot dû, si
   `FPlatformTime::Seconds() * 1000 - FrameStartMs >= brain.frameBudgetMs`
@@ -262,7 +279,7 @@ avg ... ms, max ... ms, D deferred reports`.
   cône de vision, aucune allocation dans `ChooseState`, pas de trace pour les
   ennemis hors cône ou hors portée.
 - **Mesure** : `OnMatchEnded` affiche moyenne, maximum et nombre de reports ;
-  un budget < 15 ms/frame pour 99 bots est l'objectif de référence.
+  un budget < 15 ms/frame pour 100 bots est l'objectif de référence.
 
 ## 3. Machine à 9 états
 
@@ -419,7 +436,7 @@ Structure JSON complète (toutes les clés, valeur = défaut) :
   "brain": {
     "thinkIntervalSeconds": 0.20,
     "frameBudgetMs": 15.0,
-    "maxBots": 99
+    "maxBots": 100
   },
   "difficulty": {
     "enabled": true,
@@ -447,6 +464,7 @@ Structure JSON complète (toutes les clés, valeur = défaut) :
     "targetMemorySeconds": 5.0,
     "hearingRadius": 8000.0,
     "shotReactionRadius": 2500.0,
+    "reactionDelaySeconds": 0.50,
     "turboBuildDefensive": true,
     "turboBuildWindow": 1.5,
     "turboBuildCooldown": 0.35,
@@ -517,7 +535,7 @@ Clés principales :
 | `bots.maxSpawnsPerTick` | `4` | Plafond de spawns par tick (borné 1-4) : garde-fou CPU appliqué à `RegisterBot` et `SpawnTestBot`. |
 | `brain.thinkIntervalSeconds` | `0.20` | Période du cerveau par bot (min 0,01 s). |
 | `brain.frameBudgetMs` | `15.0` | Budget CPU strict par frame pour le cerveau (min 0,25 ms). |
-| `brain.maxBots` | `99` | Nombre maximum de contextes suivis (1-256). |
+| `brain.maxBots` | `100` | Nombre maximum de contextes suivis (1-256). |
 | `difficulty.*` | 40 / 40 / 20, niveaux 4 / 7 / 9 | Mix de difficulté par partie ; `enabled: false` conserve le niveau du panneau. |
 | `team.testBotCommandEnabled` | `true` | Autorise la commande `testbot`. |
 | `combat.buildPhaseLightAlive` | `50` | Seuil de vivants (joueurs + bots) sous lequel les patterns légers commencent ; au-dessus, aucun build. |
@@ -526,7 +544,8 @@ Clés principales :
 | `combat.buildFightTurtleHealth` | `25.0` | Seuil de vie très basse pour la boîte rare. |
 | `combat.buildFightBoxChance` | `0.12` | Probabilité de choisir la boîte quand la vie est sous le seuil. |
 | `combat.shotReactionRadius` | `2500.0` | Rayon de réaction aux tirs (uu, 25 m) : un bot sans cible active va vers la source. |
-| `combat.meleeJump` | `true` | Saut au corps-à-corps (≤ 350 uu) contre une cible visible. |
+| `combat.reactionDelaySeconds` | `0.50` | Plafond du délai avant le premier tir (s) : réaction humaine d'environ 0,5 s ; les bots elite gardent 0,3 s. |
+| `combat.meleeJump` | `true` | Saut en combat contre une cible visible : corps-à-corps ≤ 350 uu, tir ≤ 3000 uu (30 m). |
 | `combat.bossHuntingEnabled` | `true` | Active la chasse aux boss et sbires MANG (12.00+). |
 | `combat.bossHuntRange` | `35000` | Portée de chasse d'un garde (uu, 350 m). |
 | `combat.bossMaxHunters` | `4` | Bots maximum poursuivant le même garde. |
@@ -558,7 +577,10 @@ les documents 02 à 05. Clés de compatibilité acceptées : `debugLog` et
      `SpawnBot` (mutateur Phoebe, 1 bot) puis `GivePhoebeTestBotLoadout` :
      fusil et pompe chargés en main (`SwapGrantedItems`), 300 munitions par
      arme, 3 Medkits, 6 Bandages et 500 bois/pierre/métal dans
-     l'`AFortInventory` du contrôleur `AFortAthenaAIBotController` ;
+     l'`AFortInventory` du contrôleur `AFortAthenaAIBotController` ; le wrapper
+     natif est marqué `testbot` (`MarkNativeTestBot`, jamais surplus) et son
+     inventaire est resynchronisé (`SyncNativeBotInventory`) si le pont l'a
+     déjà pris en relais ;
   4. sinon appelle `FCoreAthenaBotManager::SpawnTestBot(Spot, Yaw + 180°)` :
      - `Spot` = position du joueur + 250 uu dans sa direction ;
      - création du contrôleur (`FortAthenaAIBotController` ou `AAIController`),
@@ -606,7 +628,7 @@ nouvelles valeurs sont lues sans redémarrer le serveur ni recompiler :
 
 - fichier valide → confirmation dans le chat
   (`bots_config.json reloaded: enabled|disabled, shotReactionRadius ...,
-  meleeJump ..., buildSeed ..., buildPhaseLightAlive ...,
+  reactionDelaySeconds ..., meleeJump ..., buildSeed ..., buildPhaseLightAlive ...,
   buildPhaseFullAlive ..., criticalRetreatHealth ..., stormContactDistance ...,
   reviveSafeEnemyDistance ...`) et nouvelles valeurs actives ;
 - fichier absent ou JSON invalide → l'ancienne configuration reste active,
@@ -620,7 +642,7 @@ réglages lus ensuite (rayon de réaction, saut, soins, construction, etc.).
 Au démarrage d'un match (`OnMatchInit`) :
 
 ```text
-CustomBots: match init (enabled true, think 0.2 s, budget 15 ms, max bots 99, difficulty mix 40/40/20 % at levels 4/7/9)
+CustomBots: match init (enabled true, think 0.2 s, budget 15 ms, max bots 100, difficulty mix 40/40/20 % at levels 4/7/9)
 ```
 
 Avec `"debug": true`, chaque changement d'état :
@@ -643,7 +665,7 @@ Critères d'acceptation :
 
 - [ ] `Evx.sln` Release | x64 compile sur Windows (MSVC v143, MSBuild 2022) et produit les trois DLL Evx (et leurs copies `Core*.dll`).
 - [ ] Au boot d'un match avec bots : la ligne `CustomBots: match init` apparaît, aucune erreur.
-- [ ] Avec 99 bots : aucun frame au-dessus du budget de 15 ms pour le cerveau, reports comptés ; jamais plus de 4 spawns par tick.
+- [ ] Avec 100 bots : aucun frame au-dessus du budget de 15 ms pour le cerveau, reports comptés ; jamais plus de 4 spawns par tick.
 - [ ] Mix 40/40/20 : les indices 0-3, 4-7, 8-9 de chaque tranche de 10 reçoivent les niveaux 4, 7, 9.
 - [ ] `cheat testbot` fait apparaître `Sparring Lucas` à ~2,5 m devant le joueur, armé (AR + pompe + soins) avec 500 matériaux.
 - [ ] Avec `"debug": true`, la plaque au-dessus de `Lucas` affiche `[HUNT] Lucas`, `[TURBO-BUILD] Lucas` ou `[HEAL] Lucas` selon l'état ; couper `debug` restaure `Lucas`.
@@ -702,7 +724,7 @@ Intégration des exécuteurs (mise à jour) :
   balayage `AmmoCount` de secours, bruits de pas lus dans `NoiseEvents`,
   constructions des bots dans `CustomBots::OnNoise`, réaction à moins de
   `shotReactionRadius` (2500 uu) avec log court, mur défensif au premier tir
-  remplacé quand il casse, saut au corps-à-corps (`meleeJump`), soin de
+  remplacé quand il casse, saut en combat (`meleeJump`, ≤ 30 m au tir), soin de
   bouclier après chaque deuxième kill, bilan de match `FMatchSummary` et
   commande `reloadbotsconfig` (docs 01, 03, 05).
 - **survie, tempête, équipe et identité (v1.10.0)** : retraite critique à
@@ -742,10 +764,10 @@ Limites connues et travail restant :
   l'appel natif `ReplaceBuildingActor` avec `Placer` nul n'est pas vérifié en
   boot. Les véhicules sont branchés pour les Quadcrasher, Driftboard, Baller
   et Motorboat (Chapitre 2, dormant en 10.40) mais non vérifiés en match.
-- Sur les builds à bots natifs Epic (Chapitre 2), `testbot` donne le loadout
-  (AR, pompe, soins, gadgets utilitaires, piège, 500 matériaux) à l'inventaire
-  du bot Phoebe, mais cela n'a été vérifié que statiquement (ni compilation ni
-  boot 12.x ici).
+- Sur les builds à bots natifs Epic (Chapitre 2), le pont natif pilote les
+  pawns Phoebe avec le même cerveau et les mêmes directives, et `testbot`
+  donne le loadout au bot Phoebe en le marquant testbot ; cela n'a été vérifié
+  que statiquement (ni compilation ni boot 12.x ici).
 - Le rendu du libellé passe par la plaque de nom du player state (pas de
   composant texte 3D séparé, absent du dépôt).
 - Aucune compilation MSVC ni test en jeu n'a pu être exécuté dans cet

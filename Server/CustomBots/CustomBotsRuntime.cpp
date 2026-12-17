@@ -207,9 +207,9 @@ namespace
         if (!Watch)
         {
             FCoreAthenaBotManager* const Manager = FCoreAthenaBotManager::Get();
-            if (Manager && Manager->FindBot(reinterpret_cast<const UObject*>(Pawn)))
+            if (Manager && Manager->IsCoreBotPawn(reinterpret_cast<const UObject*>(Pawn)))
             {
-                // Core bots already report their shots through OnBotFired (FireShot).
+                // Core bots already report their shots through OnBotFired (FireShot). Native bots are watched too.
                 return;
             }
             Watch = &GPawnWatches[GPawnWatches.Emplace()];
@@ -848,7 +848,8 @@ namespace CustomBots
         ScanGameNoiseQueue(*Manager, Now);
         RefreshWeaponWatchers(*Manager);
         PollWeaponWatchers();
-        const TArray<TUniquePtr<FCoreAthenaBotController>>& Bots = Manager->GetBots();
+        TArray<FCoreAthenaBotController*> Bots;
+        Manager->GetAllBots(Bots);
         const int32_t Count = FMath::Min(Bots.Num(), Config.MaxBots);
         while (GRuntime.Bots.Num() < Count)
         {
@@ -858,7 +859,7 @@ namespace CustomBots
         const double FrameStartMs = FPlatformTime::Seconds() * 1000.0;
         for (int32_t Index = 0; Index < Count; ++Index)
         {
-            FCoreAthenaBotController* const Bot = Bots[Index].Get();
+            FCoreAthenaBotController* const Bot = Bots[Index];
             if (!Bot)
             {
                 continue;

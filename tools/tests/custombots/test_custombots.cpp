@@ -919,6 +919,7 @@ namespace
         using namespace CustomBots;
         const FConfig Defaults;
         Check(Near(Defaults.ShotReactionRadius, 2500.0f), "default shotReactionRadius 2500", __LINE__);
+        Check(Near(Defaults.ReactionDelaySeconds, 0.50f), "default reactionDelaySeconds 0.50", __LINE__);
         Check(Defaults.bMeleeJump, "default meleeJump on", __LINE__);
         Check(Near(Defaults.BuildFightTurtleHealth, 25.0f), "default buildFightTurtleHealth 25", __LINE__);
         Check(Near(Defaults.BuildFightBoxChance, 0.12f), "default buildFightBoxChance 0.12", __LINE__);
@@ -985,14 +986,23 @@ namespace
         Check(!ShouldMeleeJump(200.0f, true, 5.0f, 0.0f, false), "melee jump config off", __LINE__);
         Check(!ShouldMeleeJump(-1.0f, true, 5.0f, 0.0f, true), "melee jump negative distance", __LINE__);
 
-        // Ranged combat jump (jump fights), up to 1800 uu.
+        // Ranged combat jump (jump fights), up to 3000 uu (30 m).
         Check(ShouldCombatJump(900.0f, true, 5.0f, 4.0f, true), "combat jump in range", __LINE__);
-        Check(ShouldCombatJump(1800.0f, true, 5.0f, 5.0f, true), "combat jump at limit", __LINE__);
-        Check(!ShouldCombatJump(1801.0f, true, 5.0f, 0.0f, true), "combat jump too far", __LINE__);
+        Check(ShouldCombatJump(3000.0f, true, 5.0f, 5.0f, true), "combat jump at limit", __LINE__);
+        Check(!ShouldCombatJump(3001.0f, true, 5.0f, 0.0f, true), "combat jump too far", __LINE__);
         Check(!ShouldCombatJump(900.0f, false, 5.0f, 0.0f, true), "combat jump needs sight", __LINE__);
         Check(!ShouldCombatJump(900.0f, true, 5.0f, 6.0f, true), "combat jump cooldown", __LINE__);
         Check(!ShouldCombatJump(900.0f, true, 5.0f, 0.0f, false), "combat jump config off", __LINE__);
         Check(!ShouldCombatJump(-1.0f, true, 5.0f, 0.0f, true), "combat jump negative distance", __LINE__);
+
+        // Human first-shot reaction: capped at 0.50 s by default, elite's faster value is kept.
+        Check(Near(FirstShotDelay(1.09f, 0.50f, true), 0.50f), "medium first shot capped", __LINE__);
+        Check(Near(FirstShotDelay(1.20f, 0.50f, true), 0.50f), "slow weapon first shot capped", __LINE__);
+        Check(Near(FirstShotDelay(0.30f, 0.50f, true), 0.30f), "elite first shot kept", __LINE__);
+        Check(Near(FirstShotDelay(4.00f, 0.50f, true), 0.50f), "sniper first shot capped", __LINE__);
+        Check(Near(FirstShotDelay(1.09f, 0.50f, false), 1.09f), "base first shot without CustomBots", __LINE__);
+        Check(Near(FirstShotDelay(1.09f, 0.0f, true), 0.05f), "first shot cap floor", __LINE__);
+        Check(Near(FirstShotDelay(-1.0f, 0.50f, true), 0.0f), "negative first shot safe", __LINE__);
 
         // Shield heal after every second kill.
         Check(ShouldShieldAfterKill(2, true, 0.0f, 100.0f), "shield after second kill", __LINE__);

@@ -36,13 +36,19 @@ visible, ce qui était attendu et la ligne de journal correspondante.
      véhicule, sort dans un mur, le vide ou sous le véhicule ; ligne
      `leaves its ...` ou `found no ground beside ...`.
 
-5. **Combat par classe et distance**
+5. **Combat par classe, sauts et mouvement**
    - Preuve : pompe à 7-14 m, fusil d'assaut à 25-80 m, pistolet 8-40 m,
      PM 10-32 m, sniper à 55-220 m (recule sous 20 m), lance-roquettes à
      25-70 m (recule sous 6 m) ; aucun tir à travers un mur ; sur cible
-     mobile ou en saut, certaines balles ratent sans laser parfait.
+     mobile ou en saut, certaines balles ratent sans laser parfait ; les bots
+     sautent pendant les échanges (jusqu'à 30 m), se déplacent latéralement
+     en changeant de côté souvent, ripostent en environ 0,5 s et ne laissent
+     aucun bot ennemi en vue sans riposte ; deux équipes de bots se combattent
+     même sans joueur dans la partie.
    - À noter si ça rate : arme tenue, distance approximative, bot qui tire
-     trop loin ou ne tire pas, tirs à travers un obstacle, dégâts incohérents.
+     trop loin ou ne tire pas, bot immobile ou sans saut en fight, bot ennemi
+     ignoré, aucun combat entre bots sans joueur, tirs à travers un obstacle,
+     dégâts incohérents.
 
 6. **Sons, impacts et flash**
    - Preuve : chaque tir produit un son et un impact visibles, avec flash de

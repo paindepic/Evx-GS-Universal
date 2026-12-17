@@ -7,6 +7,7 @@
 #endif
 #include "Athena/AI/CoreAthenaBotManager.h"
 #include "Athena/Mutators/FortAthenaMutator_Bots.h"
+#include "Athena/Mutators/FortAthenaMutator_SpawningPolicyData.h"
 #include "Athena/Mutators/FortAthenaMutator_Ashton.h"
 #include "AIController.h"
 #include "Athena/AI/AthenaNavSystem.h"
@@ -642,6 +643,10 @@ void FCoreAthenaBotManager::Create(AFortGameModeAthena* GameMode)
     UAthenaNavSystem::ResetForNewMatch();
     FCoreAthenaBotController::ResetForNewMatch();
     CustomBots::OnMatchInit(GameMode);
+    if (HasNativePlayerBots() && CustomBots::IsEnabled())
+    {
+        Instance->SetTickEnabled(true);
+    }
     static bool bReplicatesHealth = false;
     if (!bReplicatesHealth)
     {
@@ -921,15 +926,13 @@ bool FCoreAthenaBotManager::HasNativePlayerBots()
     // UFortServerBotManagerAthena) but doesn't run them, so the classes alone don't mark native bots. A build with no
     // changelist in its version string falls back to the class.
     //
-    // Native Phoebe is used only on a build where Core has made it spawn bots, and that is none yet: 10.40 (CL-9380822)
-    // has Phoebe's assets (BT_Phoebe loads) but Epic enabled no bots in any of its modes, and its spawning policy can't
-    // place bots in the warmup (EQS_Phoebe_BaseNavigation runs once, around FortQueryContext_AthenaCurrentSafeZoneCenter,
-    // which gives nothing until SafeZonePhase >= 0, and the island has no navmesh). So every build runs the backport. The
-    // native spawn code (CreateServerBotManager's restore, AFortAthenaMutator_Bots::SpawnPhoebeMutator, SetSettings' native
-    // branch) stays compiled and unused there; see D:\CoreWork\HANDOFF.md, "native Phoebe bots, part 3".
-    // Chapter 2 (11.00 CL-9603448) is where Epic's bots went live: its Battle Royale playlists place them (ModifierList
-    // GameplayMod_Phoebe_DM_*, whose Mutators are BP_Phoebe_Mutator_DM_* and FortAthenaMutator_BotsWinCondition) and its
-    // paks have the island's navmesh level (Apollo_Nav_Gameplay). A build with Epic's mutator Blueprint runs Phoebe.
+    // 10.40 (CL-9380822) has Phoebe's assets (BT_Phoebe loads) but Epic enabled no bots in any of its modes, and its
+    // spawning policy can't place bots in the warmup (EQS_Phoebe_BaseNavigation runs once, around
+    // FortQueryContext_AthenaCurrentSafeZoneCenter, which gives nothing until SafeZonePhase >= 0, and the island has no
+    // navmesh): 10.40 runs the Core backport. Chapter 2 (11.00 CL-9603448) is where Epic's bots went live: its Battle
+    // Royale playlists place them (ModifierList GameplayMod_Phoebe_DM_*, whose Mutators are BP_Phoebe_Mutator_DM_* and
+    // FortAthenaMutator_BotsWinCondition) and its paks have the island's navmesh level (Apollo_Nav_Gameplay). A build
+    // with Epic's mutator Blueprint runs native Phoebe, which the CustomBots native bridge drives.
     static const bool bNative = []
     {
         const uint32_t Changelist = Packed::Changelist();
@@ -1025,14 +1028,11 @@ void FCoreAthenaBotManager::SetSettings(bool bInEnabled, const FCoreAthenaBotSet
     FCoreAthenaBotSettings Effective = InSettings;
     bool bEffectiveEnabled = bInEnabled;
 #if WITH_SERVER_CODE
-    if (!HasNativePlayerBots())
+    const int32_t SetupCount = CustomBots::GetConfiguredBotCount();
+    if (SetupCount > 0)
     {
-        const int32_t SetupCount = CustomBots::GetConfiguredBotCount();
-        if (SetupCount > 0)
-        {
-            Effective.Count = SetupCount;
-            bEffectiveEnabled = true;
-        }
+        Effective.Count = SetupCount;
+        bEffectiveEnabled = true;
     }
 #endif
     // Against the panel's switch, not bEnabled, which Epic's own bots keep off: every warmup report's answer counted as a
@@ -1045,11 +1045,18 @@ void FCoreAthenaBotManager::SetSettings(bool bInEnabled, const FCoreAthenaBotSet
     bSettingsEnabled = bEffectiveEnabled;
     if (HasNativePlayerBots())
     {
-        // Epic's own bots (Phoebe, 11.00+): the backport stays off. The playlists Epic gave bots place their own mutator,
-        // with no setting needed.
+        // Epic's own bots (Phoebe, 11.00+): the backport stays off; CustomBots drives those native bots through its
+        // bridge (FCoreAthenaBotController::bNativeBridge).
         bEnabled = false;
-        Settings = InSettings;
-        if (bInEnabled)
+        Settings = Effective;
+        if (CustomBots::IsEnabled())
+        {
+            SetTickEnabled(true);
+            ApplyNativeBotCount();
+            ApplyNativeTeamSize();
+            EnforceNativeBotLimit();
+        }
+        if (bInEnabled || (CustomBots::IsEnabled() && Effective.Count > 0))
         {
             ForceNativeBots(bMatchPlaylist, bChanged);
         }
@@ -1247,13 +1254,25 @@ int32_t FCoreAthenaBotManager::GetAliveBotCount() const
     // A respawning bot was counted out between its death and its respawn: the game state's PlayersLeft, which
     // UpdateCounts sets from this each frame, dropped by one and came back (CoreV2 #432). Where the playlist doesn't
     // bring players back, no bot waits to respawn and this is the bots alive.
-    return static_cast<int32_t>(Algo::CountIf(PlayerBots, [](const auto& Bot) { return Bot->IsInMatch(); }));
+    int32_t Count = static_cast<int32_t>(Algo::CountIf(PlayerBots, [](const auto& Bot) { return Bot->IsInMatch(); }));
+    for (const auto& Bot : NativeBots)
+    {
+        if (!Bot->IsNativeGone() && Bot->IsInMatch())
+        {
+            ++Count;
+        }
+    }
+    return Count;
 }
 
 int32_t FCoreAthenaBotManager::GiveItemToBots(UFortItemDefinition* Definition, int32_t Count, bool bInfiniteAmmo)
 {
     int32_t Given = 0;
     for (const auto& Bot : PlayerBots)
+    {
+        Given += Bot->IsInMatch() && Bot->GiveGrantedItem(Definition, Count, bInfiniteAmmo) ? 1 : 0;
+    }
+    for (const auto& Bot : NativeBots)
     {
         Given += Bot->IsInMatch() && Bot->GiveGrantedItem(Definition, Count, bInfiniteAmmo) ? 1 : 0;
     }
@@ -1264,6 +1283,10 @@ int32_t FCoreAthenaBotManager::RemoveItemFromBots(UFortItemDefinition* Definitio
 {
     int32_t Removed = 0;
     for (const auto& Bot : PlayerBots)
+    {
+        Removed += Bot->IsInMatch() && Bot->RemoveGrantedItem(Definition) ? 1 : 0;
+    }
+    for (const auto& Bot : NativeBots)
     {
         Removed += Bot->IsInMatch() && Bot->RemoveGrantedItem(Definition) ? 1 : 0;
     }
@@ -1284,12 +1307,471 @@ FCoreAthenaBotController* FCoreAthenaBotManager::FindBot(const UObject* PawnOrPl
             return Bot.Get();
         }
     }
+    for (const auto& Bot : NativeBots)
+    {
+        if (reinterpret_cast<const UObject*>(Bot->GetPawn()) == PawnOrPlayerState || reinterpret_cast<const UObject*>(Bot->GetPlayerState()) == PawnOrPlayerState
+            || reinterpret_cast<const UObject*>(Bot->GetController()) == PawnOrPlayerState)
+        {
+            return Bot.Get();
+        }
+    }
     return nullptr;
+}
+
+FCoreAthenaBotController* FCoreAthenaBotManager::FindCoreBot(const UObject* PawnOrPlayerState) const
+{
+    if (!PawnOrPlayerState)
+    {
+        return nullptr;
+    }
+    for (const auto& Bot : PlayerBots)
+    {
+        if (reinterpret_cast<const UObject*>(Bot->GetPawn()) == PawnOrPlayerState || reinterpret_cast<const UObject*>(Bot->GetPlayerState()) == PawnOrPlayerState
+            || reinterpret_cast<const UObject*>(Bot->GetController()) == PawnOrPlayerState)
+        {
+            return Bot.Get();
+        }
+    }
+    return nullptr;
+}
+
+bool FCoreAthenaBotManager::IsCoreBotPawn(const UObject* Object) const
+{
+    return FindCoreBot(Object) != nullptr;
+}
+
+void FCoreAthenaBotManager::GetAllBots(TArray<FCoreAthenaBotController*>& OutBots) const
+{
+    OutBots.Reset();
+    OutBots.Reserve(PlayerBots.Num() + NativeBots.Num());
+    for (const auto& Bot : PlayerBots)
+    {
+        OutBots.Add(Bot.Get());
+    }
+    for (const auto& Bot : NativeBots)
+    {
+        OutBots.Add(Bot.Get());
+    }
 }
 
 bool FCoreAthenaBotManager::IsBotPawn(const UObject* Object)
 {
     return Instance && Instance->FindBot(Object) != nullptr;
+}
+
+FCoreAthenaBotController* FCoreAthenaBotManager::FindNativeBotByController(const AFortAthenaAIBotController* Bot) const
+{
+    for (const auto& Wrapper : NativeBots)
+    {
+        if (Wrapper->GetNativeController() == Bot)
+        {
+            return Wrapper.Get();
+        }
+    }
+    return nullptr;
+}
+
+FString FCoreAthenaBotManager::PickNativeBotName()
+{
+    if (!CustomBots::IsEnabled())
+    {
+        return FString();
+    }
+    ShuffleBotNames();
+    for (int32_t Slot = 0; Slot < NumReadableBotNames; ++Slot)
+    {
+        const FString Candidate(ReadableBotNames[NameOrder[Slot]]);
+        if (TakenBotNames.Contains(Candidate) || NativeUsedNames.Contains(Candidate) || !CustomBots::IsReadableBotName(*Candidate))
+        {
+            continue;
+        }
+        NativeUsedNames.Add(Candidate);
+        return Candidate;
+    }
+    for (int32_t Slot = 0; Slot < NumReadableBotNames; ++Slot)
+    {
+        const FString Candidate(ReadableBotNames[NameOrder[Slot]]);
+        if (!NativeUsedNames.Contains(Candidate))
+        {
+            NativeUsedNames.Add(Candidate);
+            return Candidate;
+        }
+    }
+    return FString();
+}
+
+void FCoreAthenaBotManager::ApplyNativeBotCountToMutator(AFortAthenaMutator_Bots* Mutator)
+{
+#if WITH_SERVER_CODE
+    if (!Mutator || !HasNativePlayerBots() || !CustomBots::IsEnabled())
+    {
+        return;
+    }
+    const int32_t Wanted = CustomBots::GetConfiguredBotCount();
+    if (Wanted <= 0)
+    {
+        return;
+    }
+    TArray<UFortAthenaMutator_SpawningPolicyData*> Targets;
+    const auto AddTargets = [&Targets](const TArray<UObject*>& Items)
+    {
+        for (UObject* Item : Items)
+        {
+            UFortAthenaMutator_SpawningPolicyData* Data = Cast<UFortAthenaMutator_SpawningPolicyData>(Item);
+            if (Data && !Targets.Contains(Data))
+            {
+                Targets.Add(Data);
+            }
+        }
+    };
+    if (AFortAthenaMutator_Bots::IsAvailable())
+    {
+        AddTargets(Mutator->BotSpawningDataItems);
+    }
+    if (FMMRSpawningBotsRuntimeInfo::HasELOSpawningInfos())
+    {
+        AddTargets(Mutator->CachedMMRSpawningInfo.ELOSpawningInfos);
+    }
+    float Total = 0.0f;
+    for (UFortAthenaMutator_SpawningPolicyData* Data : Targets)
+    {
+        Total += FMath::Max(Data->NumItemsToSpawn.Value, 0.0f);
+    }
+    if (Targets.Num() == 0 || Total <= 0.0f)
+    {
+        return;
+    }
+    float Assigned = 0.0f;
+    bool bChanged = false;
+    for (int32_t Index = 0; Index < Targets.Num(); ++Index)
+    {
+        UFortAthenaMutator_SpawningPolicyData* Data = Targets[Index];
+        const float Old = FMath::Max(Data->NumItemsToSpawn.Value, 0.0f);
+        const float NewValue = Index == Targets.Num() - 1 ? static_cast<float>(Wanted) - Assigned : Old * static_cast<float>(Wanted) / Total;
+        if (!FMath::IsNearlyEqual(Data->NumItemsToSpawn.Value, NewValue, 0.001f))
+        {
+            bChanged = true;
+        }
+        Data->NumItemsToSpawn.Value = NewValue;
+        Assigned += NewValue;
+    }
+    if (bChanged)
+    {
+        UE_LOG(LogAthenaBots, Log, TEXT("CustomBots: bots.count %d applied to %s's %d spawning item(s) (was %.0f total)"), Wanted, *Mutator->GetName(), Targets.Num(), Total);
+    }
+#endif
+}
+
+void FCoreAthenaBotManager::RegisterNativeBot(AFortAthenaAIBotController* Bot)
+{
+#if WITH_SERVER_CODE
+    if (!Bot || Bot->IsPendingKill() || !HasNativePlayerBots() || !Bot->IsAnAthenaGameParticipant())
+    {
+        return;
+    }
+    if (FCoreAthenaBotController* Existing = FindNativeBotByController(Bot))
+    {
+        NativeTeamsAppliedCount = -1;
+        Existing->OnNativeConfigured();
+        return;
+    }
+    TUniquePtr<FCoreAthenaBotController> Wrapper = MakeUnique<FCoreAthenaBotController>(this, static_cast<AAIController*>(Bot), NextBotIndex, 0);
+    FCoreAthenaBotController* Added = Wrapper.Get();
+    ++NextBotIndex;
+    Added->InitNative(Bot);
+    NativeBots.Add(MoveTemp(Wrapper));
+    Added->OnNativeConfigured();
+    if (CustomBots::IsEnabled())
+    {
+        SetTickEnabled(true);
+    }
+    EnforceNativeBotLimit();
+    if (!bNativeScanLogged)
+    {
+        bNativeScanLogged = true;
+        UE_LOG(LogAthenaBots, Log, TEXT("CustomBots: native bridge registered %s (%s)"), *Added->GetBotName(), *Bot->GetName());
+    }
+#else
+    (void)Bot;
+#endif
+}
+
+void FCoreAthenaBotManager::ScanNativeBots()
+{
+#if WITH_SERVER_CODE
+    // OnBotConfigured registers every bot configured after the bridge starts; a bot spawned before that (or on a
+    // build whose configure doesn't call it) is picked up by this once-a-second scan of the native controllers.
+    if (!HasNativePlayerBots())
+    {
+        return;
+    }
+    AFortGameModeAthena* Athena = GetGameMode();
+    UClass* const BotClass = Athena ? AFortAthenaAIBotController::StaticClass() : nullptr;
+    if (!Athena || !BotClass)
+    {
+        return;
+    }
+    for (AActor* Actor : UGameplayStatics::GetAllActorsOfClass(Athena, BotClass))
+    {
+        AFortAthenaAIBotController* Bot = Cast<AFortAthenaAIBotController>(Actor);
+        if (!Bot || Bot->IsPendingKill() || !Bot->IsAnAthenaGameParticipant())
+        {
+            continue;
+        }
+        if (!FindNativeBotByController(Bot))
+        {
+            RegisterNativeBot(Bot);
+        }
+    }
+#endif
+}
+
+void FCoreAthenaBotManager::RefreshNativeBots(float Now)
+{
+#if WITH_SERVER_CODE
+    if (!HasNativePlayerBots())
+    {
+        return;
+    }
+    for (const auto& Bot : NativeBots)
+    {
+        if (!Bot->IsNativeGone())
+        {
+            Bot->RefreshNative(Now);
+        }
+    }
+#endif
+}
+
+void FCoreAthenaBotManager::EnforceNativeBotLimit()
+{
+#if WITH_SERVER_CODE
+    if (!HasNativePlayerBots())
+    {
+        return;
+    }
+    const int32_t Wanted = CustomBots::IsEnabled() ? CustomBots::GetConfiguredBotCount() : 0;
+    int32_t Active = 0;
+    for (const auto& Bot : NativeBots)
+    {
+        if (Bot->IsNativeGone())
+        {
+            continue;
+        }
+        const bool bTest = Bot->IsTestBot();
+        const bool bSurplus = !bTest && Wanted > 0 && Active >= Wanted;
+        if (!bTest)
+        {
+            ++Active;
+        }
+        if (Bot->IsNativeSurplus() != bSurplus)
+        {
+            Bot->SetNativeSurplus(bSurplus);
+            if (bSurplus)
+            {
+                Bot->ReleaseNative();
+            }
+        }
+    }
+#endif
+}
+
+void FCoreAthenaBotManager::ApplyNativeBotCount()
+{
+#if WITH_SERVER_CODE
+    // The Phoebe mutator can be spawned before or after the first settings answer, and its spawning data items are
+    // only filled on its BeginPlay: reapply bots.count until the bus leaves.
+    if (!HasNativePlayerBots() || !CustomBots::IsEnabled())
+    {
+        return;
+    }
+    const int32_t Wanted = CustomBots::GetConfiguredBotCount();
+    if (Wanted <= 0)
+    {
+        return;
+    }
+    AFortGameModeAthena* Athena = GetGameMode();
+    if (!Athena)
+    {
+        return;
+    }
+    for (AActor* Actor : UGameplayStatics::GetAllActorsOfClass(Athena, AFortAthenaMutator_Bots::StaticClass()))
+    {
+        if (AFortAthenaMutator_Bots* Mutator = Cast<AFortAthenaMutator_Bots>(Actor))
+        {
+            ApplyNativeBotCountToMutator(Mutator);
+        }
+    }
+#endif
+}
+
+void FCoreAthenaBotManager::ApplyNativeTeamSize()
+{
+#if WITH_SERVER_CODE
+    if (!HasNativePlayerBots() || !CustomBots::IsEnabled())
+    {
+        return;
+    }
+    const int32_t WantedTeamSize = CustomBots::GetConfig().TeamSize;
+    if (WantedTeamSize <= 0 || NativePlaylistTeamSize <= 0 || WantedTeamSize == NativePlaylistTeamSize || NativePlaylistTeamSize > MaxSquadSize)
+    {
+        return;
+    }
+    AFortGameModeAthena* Athena = GetGameMode();
+    AFortGameStateAthena* GameState = AthenaGameStateOf(Athena);
+    if (!Athena || !GameState || !AFortTeamInfo::HasTeamMembers())
+    {
+        return;
+    }
+    if (NativeTeamsAppliedFor == WantedTeamSize && NativeTeamsAppliedCount == NativeBots.Num())
+    {
+        return;
+    }
+    struct FNativeTeamSlot
+    {
+        AFortTeamInfo* Team = nullptr;
+        int32_t Bots = 0;
+    };
+    TArray<FNativeTeamSlot> FreeTeams;
+    for (AActor* Actor : UGameplayStatics::GetAllActorsOfClass(Athena, AFortTeamInfo::StaticClass()))
+    {
+        AFortTeamInfo* Team = Cast<AFortTeamInfo>(Actor);
+        if (!Team)
+        {
+            continue;
+        }
+        bool bHasHuman = false;
+        int32_t BotsOnTeam = 0;
+        for (AController* Member : Team->GetMember_TeamMembers())
+        {
+            if (!Member)
+            {
+                continue;
+            }
+            if (Cast<AFortPlayerControllerAthena>(reinterpret_cast<UObject*>(Member)))
+            {
+                bHasHuman = true;
+                break;
+            }
+            if (Cast<AFortAthenaAIBotController>(reinterpret_cast<UObject*>(Member)))
+            {
+                ++BotsOnTeam;
+            }
+        }
+        if (!bHasHuman)
+        {
+            for (APlayerState* PS : static_cast<const TArray<APlayerState*>&>(GameState->PlayerArray))
+            {
+                AFortPlayerStateAthena* State = Cast<AFortPlayerStateAthena>(reinterpret_cast<UObject*>(PS));
+                if (State && static_cast<uint8_t>(State->TeamIndex) == static_cast<uint8_t>(Team->Team)
+                    && Cast<AFortPlayerControllerAthena>(reinterpret_cast<UObject*>(State->GetOwner())))
+                {
+                    bHasHuman = true;
+                    break;
+                }
+            }
+        }
+        if (!bHasHuman && BotsOnTeam < WantedTeamSize)
+        {
+            FreeTeams.Add({ Team, BotsOnTeam });
+        }
+    }
+    Algo::Sort(FreeTeams, [](const FNativeTeamSlot& A, const FNativeTeamSlot& B) { return static_cast<uint8_t>(A.Team->Team) < static_cast<uint8_t>(B.Team->Team); });
+    TArray<FCoreAthenaBotController*> Bots;
+    for (const auto& Bot : NativeBots)
+    {
+        if (!Bot->IsNativeGone() && Bot->IsInMatch() && !Bot->IsNativeSurplus() && Bot->GetPlayerState())
+        {
+            Bots.Add(Bot.Get());
+        }
+    }
+    if (Bots.Num() == 0 || FreeTeams.Num() == 0)
+    {
+        // No free team yet (teams are created around the bus): retry on the next pass.
+        return;
+    }
+    int32_t SlotIndex = 0;
+    int32_t Moved = 0;
+    int32_t Failed = 0;
+    bool bExhausted = false;
+    for (FCoreAthenaBotController* BotEntry : Bots)
+    {
+        while (SlotIndex < FreeTeams.Num() && FreeTeams[SlotIndex].Bots >= WantedTeamSize)
+        {
+            ++SlotIndex;
+        }
+        if (SlotIndex >= FreeTeams.Num())
+        {
+            bExhausted = true;
+            break;
+        }
+        FNativeTeamSlot& Slot = FreeTeams[SlotIndex];
+        AFortPlayerStateAthena* State = BotEntry->GetPlayerState();
+        const uint8_t DesiredSquad = static_cast<uint8_t>(Slot.Bots / MaxSquadSize + 1);
+        if (static_cast<uint8_t>(State->TeamIndex) != static_cast<uint8_t>(Slot.Team->Team)
+            || !AFortPlayerStateAthena::HasSquadId() || static_cast<uint8_t>(State->SquadId) != DesiredSquad)
+        {
+            if (Athena->PlaceBotOnTeam(State, Slot.Team, DesiredSquad))
+            {
+                GameState->AddPlayerStateToGameMemberInfo(State);
+                BotEntry->SetTeam(static_cast<uint8_t>(Slot.Team->Team));
+                BotEntry->SetSquad(DesiredSquad);
+                ++Slot.Bots;
+                ++Moved;
+            }
+            else
+            {
+                ++Failed;
+            }
+        }
+        else
+        {
+            ++Slot.Bots;
+        }
+    }
+    if (Failed == 0 && !bExhausted)
+    {
+        NativeTeamsAppliedFor = WantedTeamSize;
+        NativeTeamsAppliedCount = NativeBots.Num();
+    }
+    if (Moved > 0 || Failed > 0)
+    {
+        UE_LOG(LogAthenaBots, Log, TEXT("CustomBots: native bots grouped into teams of %d (%d free team(s), %d bot(s), %d moved, %d failed)"),
+            WantedTeamSize, FreeTeams.Num(), Bots.Num(), Moved, Failed);
+    }
+#endif
+}
+
+void FCoreAthenaBotManager::MarkNativeTestBot(AFortAthenaAIBotController* Bot)
+{
+#if WITH_SERVER_CODE
+    if (!Bot)
+    {
+        return;
+    }
+    FCoreAthenaBotController* Wrapper = FindNativeBotByController(Bot);
+    if (!Wrapper)
+    {
+        RegisterNativeBot(Bot);
+        Wrapper = FindNativeBotByController(Bot);
+    }
+    if (Wrapper)
+    {
+        Wrapper->SetTestBot(true);
+        Wrapper->SetNativeSurplus(false);
+        SetTickEnabled(true);
+    }
+#endif
+}
+
+void FCoreAthenaBotManager::SyncNativeBotInventory(AFortAthenaAIBotController* Bot)
+{
+#if WITH_SERVER_CODE
+    if (FCoreAthenaBotController* Wrapper = FindNativeBotByController(Bot))
+    {
+        Wrapper->SyncNativeBotInventory();
+    }
+#endif
 }
 
 int32_t FCoreAthenaBotManager::BotKillsOf(const AFortPlayerStateAthena* PlayerState)
@@ -1406,6 +1888,11 @@ void FCoreAthenaBotManager::AddKillEventTags(const UObject* Target, AController*
 
 bool FCoreAthenaBotManager::ShouldHoldNativeWinCheck() const
 {
+    // Native bots (11.00+): the game's own win check counts them and ends the match.
+    if (HasNativePlayerBots())
+    {
+        return false;
+    }
     // An Endgame match (8.50) is won by its mutator (MutatorControlled: the stones, the villains' respawns), which the
     // game's removal asks; the bots' last-team check stands aside there.
     if (IsMutatorControlledMatch())
@@ -1463,9 +1950,14 @@ FCoreAthenaBotManager::FScopedTeamAliveBots::~FScopedTeamAliveBots()
 
 void FCoreAthenaBotManager::OnPlayerRemoved(AFortPlayerStateAthena* KillerState, APawn* FinisherPawn, const UFortWeaponItemDefinition* FinishingWeapon, uint8_t DeathCause)
 {
-    if (FCoreAthenaBotController* Killer = FindBot(KillerState))
+    if (FCoreAthenaBotController* Killer = FindCoreBot(KillerState))
     {
         Killer->AddKill();
+    }
+    // Native bots (11.00+): AddPlayerBotKill already counted the kill and the game keeps its own counts and win check.
+    if (HasNativePlayerBots())
+    {
+        return;
     }
     UpdateCounts();
     CheckWinConditionLastManStanding(FinisherPawn, FinishingWeapon, DeathCause);
@@ -1473,7 +1965,7 @@ void FCoreAthenaBotManager::OnPlayerRemoved(AFortPlayerStateAthena* KillerState,
 
 void FCoreAthenaBotManager::OnRespawningPlayerKilled(AFortPlayerStateAthena* KillerState)
 {
-    if (FCoreAthenaBotController* Killer = FindBot(KillerState))
+    if (FCoreAthenaBotController* Killer = FindCoreBot(KillerState))
     {
         Killer->AddKill();
     }
@@ -1492,7 +1984,7 @@ void FCoreAthenaBotManager::PostTeamChange()
     // PawnPendingDestroy (controller slot 0xD3, 0xC656F0) leaves a TeamSwitchSuicide death alone too. So the switch only
     // changes which teams are in: the counts, and the most teams the match has had (MostTeamsAlive), no win check. The
     // same on 6.02 (PreTeamChange 0xBD7220).
-    if (!bAircraftStarted || bMatchEnded)
+    if (!bAircraftStarted || bMatchEnded || HasNativePlayerBots())
     {
         return;
     }
@@ -1710,6 +2202,13 @@ TArray<uint8_t> FCoreAthenaBotManager::AliveTeams(bool bIncludeHumans) const
             AddTeam(Teams, Bot->GetTeam());
         }
     }
+    for (const auto& Bot : NativeBots)
+    {
+        if (!Bot->IsNativeGone() && Bot->IsInMatch())
+        {
+            AddTeam(Teams, Bot->GetTeam());
+        }
+    }
     AFortGameModeAthena* Athena = GetGameMode();
     if (bIncludeHumans && Athena)
     {
@@ -1761,7 +2260,24 @@ void FCoreAthenaBotManager::Tick()
     }
     LastFrameStart = FrameStart;
     LastFrameIo = FrameIo;
-    if (!bEnabled && PlayerBots.Num() == 0)
+    if (HasNativePlayerBots())
+    {
+        if (!CustomBots::IsEnabled())
+        {
+            // Hand any native bot still driven by the bridge back to Epic's behavior tree before stopping the update.
+            for (const auto& Bot : NativeBots)
+            {
+                if (!Bot->IsNativeGone())
+                {
+                    Bot->RefreshNative(Now);
+                }
+            }
+            SetTickEnabled(false);
+            return;
+        }
+        // CustomBots is on: keep ticking even before the first native bot is registered (the scan finds it).
+    }
+    else if (!bEnabled && PlayerBots.Num() == 0 && !CustomBots::IsEnabled())
     {
         // The backend turned the bots off and the warmup's are gone: nothing to update until it turns them on again.
         SetTickEnabled(false);
@@ -1780,7 +2296,22 @@ void FCoreAthenaBotManager::Tick()
         UE_LOG(LogAthenaBots, Log, TEXT("Battle Royale bots: the match is in %s with %d bots"), *GameState->GamePhase.ToString(), GetAliveBotCount());
         if (Phase == EAthenaGamePhase::GetAircraft() && !bAircraftStarted)
         {
-            OnAircraftPhaseStarted(Now);
+            if (HasNativePlayerBots())
+            {
+                // Epic's native bots ride the game's own bus and drop; Core only needs the loot and POI lists its brain uses.
+                bAircraftStarted = true;
+                BotsAtStart = GetAliveBotCount();
+                HumansAtStart = Athena ? Athena->AlivePlayers.Num() : 0;
+                MostTeamsAlive = AliveTeams(true).Num();
+                RefreshLoot(Now);
+                GatherContainers();
+                GatherLandingSpots();
+                UE_LOG(LogAthenaBots, Log, TEXT("Battle Royale bots: the bus left with %d native bot(s), CustomBots bridge %s"), GetAliveBotCount(), CustomBots::IsEnabled() ? L"active" : L"idle");
+            }
+            else
+            {
+                OnAircraftPhaseStarted(Now);
+            }
         }
         if (Phase == EAthenaGamePhase::GetEndGame())
         {
@@ -1791,7 +2322,7 @@ void FCoreAthenaBotManager::Tick()
             CustomBots::OnMatchEnded();
         }
     }
-    if (Phase == EAthenaGamePhase::GetWarmup())
+    if (Phase == EAthenaGamePhase::GetWarmup() && !HasNativePlayerBots())
     {
         TickWarmup(Now);
         UpdateCounts();
@@ -1800,6 +2331,26 @@ void FCoreAthenaBotManager::Tick()
     if (bHasNavigation)
     {
         UAthenaNavSystem::Tick(World);
+    }
+    if (HasNativePlayerBots())
+    {
+        if (Now >= NextNativeScan)
+        {
+            NextNativeScan = Now + 1.0f;
+            ScanNativeBots();
+        }
+        if (!bAircraftStarted && Now >= NextNativeCountApply)
+        {
+            NextNativeCountApply = Now + 1.0f;
+            ApplyNativeBotCount();
+        }
+        EnforceNativeBotLimit();
+        RefreshNativeBots(Now);
+        if (Now >= NextNativeTeamApply)
+        {
+            NextNativeTeamApply = Now + 2.0f;
+            ApplyNativeTeamSize();
+        }
     }
     RefreshEnemies(Now);
     CustomBots::OnManagerTick(Now, DeltaSeconds);
@@ -1811,7 +2362,7 @@ void FCoreAthenaBotManager::Tick()
         RefreshLoot(Now);
         LootRefreshMsMax = FMath::Max(LootRefreshMsMax, (FPlatformTime::Seconds() - LootStart) * 1000.0);
     }
-    if (bAircraftStarted && !bLandingAssigned && !bMatchEnded)
+    if (bAircraftStarted && !bLandingAssigned && !bMatchEnded && !HasNativePlayerBots())
     {
         UpdateFlightPath(Now);
     }
@@ -1845,10 +2396,39 @@ void FCoreAthenaBotManager::Tick()
             }
         }
     }
+    if (HasNativePlayerBots() && !bMatchEnded)
+    {
+        for (int32_t Index = 0; Index < NativeBots.Num(); ++Index)
+        {
+            FCoreAthenaBotController* Bot = NativeBots[Index].Get();
+            if (!Bot || !Bot->IsNativeTakenOver())
+            {
+                continue;
+            }
+            const double BotStart = FPlatformTime::Seconds();
+            Bot->BeginUpdateSteps();
+            Bot->Tick(Now, DeltaSeconds);
+            const double BotMs = (FPlatformTime::Seconds() - BotStart) * 1000.0;
+            if (BotMs > BotTickMsMax)
+            {
+                BotTickMsMax = BotMs;
+                SlowestBotTick = Bot->GetBotName();
+            }
+            if (BotMs >= LoadingUpdateMs && SlowUpdatesLogged < MaxSlowUpdateLogs)
+            {
+                const FProcessIo BotIo = Bot->GetUpdateStepsIo();
+                if (BotMs >= SlowUpdateMs || BotIo.ReadBytes >= LoadingUpdateBytes)
+                {
+                    ++SlowUpdatesLogged;
+                    Bot->LogSlowUpdate(BotMs, BotIo);
+                }
+            }
+        }
+    }
     // The counts only: the win is checked where the game checks it, as someone is taken out (OnPlayerRemoved,
     // RemoveFromAliveBots), not every frame. A frame's look at the teams also saw a Playground team switch as a team
-    // gone and ended the match with a win (#411's log; PostTeamChange).
-    if (bAircraftStarted && !bMatchEnded)
+    // gone and ended the match with a win (#411's log; PostTeamChange). The native game keeps its own counts.
+    if (bAircraftStarted && !bMatchEnded && !HasNativePlayerBots())
     {
         UpdateCounts();
     }
@@ -1940,12 +2520,38 @@ void FCoreAthenaBotManager::ReadPlaylistTeams()
     int32_t Teams = Athena ? Athena->GetNumTeams() : 0;
     int32_t TeamSize = Athena ? Athena->GetPlayersPerTeam() : 0;
 #if WITH_SERVER_CODE
+    if (HasNativePlayerBots())
+    {
+        NativePlaylistTeamSize = 0;
+        AFortGameStateAthena* GameState = AthenaGameStateOf(Athena);
+        UFortPlaylistAthena* Playlist = GameState && AFortGameStateAthena::HasCurrentPlaylist() ? GameState->GetCurrentPlaylist() : nullptr;
+        if (Playlist && UFortPlaylistAthena::HasTeamSizes())
+        {
+            NativePlaylistTeamSize = Playlist->MaxTeamSize;
+            int32_t EffectiveTeamSize = NativePlaylistTeamSize;
+            if (CustomBots::IsEnabled())
+            {
+                const int32_t Configured = CustomBots::GetConfig().TeamSize;
+                if (Configured > 0)
+                {
+                    EffectiveTeamSize = Configured;
+                }
+            }
+            if (Playlist->MaxTeamCount > 0 && EffectiveTeamSize > 0)
+            {
+                Teams = Playlist->MaxTeamCount;
+                TeamSize = EffectiveTeamSize;
+            }
+        }
+    }
     // CustomBots: team.teamSize (2 = duos by default) when the playlist gives no team size (bots-only match without a
     // playlist) or in a -CoreBotMatch test match. A normal Solo/Duos/Squads playlist keeps the playlist's own size.
-    if (CustomBots::IsEnabled())
+    // Native builds without readable playlist team sizes use the configured size as the fallback too.
+    if (CustomBots::IsEnabled() && (!HasNativePlayerBots() || NativePlaylistTeamSize <= 0))
     {
         const int32_t Configured = CustomBots::GetConfig().TeamSize;
-        if (Configured > 0 && (Teams <= 0 || TeamSize <= 0 || Configuration::Get().bBotMatch))
+        const bool bUseConfigured = HasNativePlayerBots() || Teams <= 0 || TeamSize <= 0 || Configuration::Get().bBotMatch;
+        if (Configured > 0 && bUseConfigured)
         {
             TeamSize = Configured;
             Teams = 100 / TeamSize;
@@ -3097,7 +3703,12 @@ const FCoreAthenaBotLandingSpot* FCoreAthenaBotManager::GetPOI(int32_t Index) co
 
 int32_t FCoreAthenaBotManager::CountHuntersOf(const AFortPawn* Target, const FCoreAthenaBotController* Except) const
 {
-    return static_cast<int32_t>(Algo::CountIf(PlayerBots, [Target, Except](const auto& Bot) { return Bot.Get() != Except && Bot->IsAlive() && Bot->GetHuntTarget() == Target; }));
+    int32_t Count = static_cast<int32_t>(Algo::CountIf(PlayerBots, [Target, Except](const auto& Bot) { return Bot.Get() != Except && Bot->IsAlive() && Bot->GetHuntTarget() == Target; }));
+    Count += static_cast<int32_t>(Algo::CountIf(NativeBots, [Target, Except](const auto& Bot)
+    {
+        return !Bot->IsNativeGone() && Bot.Get() != Except && Bot->IsAlive() && Bot->GetHuntTarget() == Target;
+    }));
+    return Count;
 }
 
 void FCoreAthenaBotManager::UpdateFlightPath(float Now)
@@ -3495,6 +4106,11 @@ void FCoreAthenaBotManager::UpdateTeamPlayersLeft(AFortGameModeAthena* Athena, A
 void FCoreAthenaBotManager::RemoveFromAliveBots(FCoreAthenaBotController* Bot, AFortPlayerStateAthena* KillerState)
 {
 #if WITH_SERVER_CODE
+    if (Bot && Bot->IsNativeBridge())
+    {
+        // Epic's native bot: the game handles its death, drop, respawn and counts.
+        return;
+    }
     // 21.40's AFortGameModeAthena::RemoveFromAliveBots. The team's place is the teams left when its last player is out
     // (counted before this bot is).
     AFortGameModeAthena* Athena = GetGameMode();
@@ -3754,7 +4370,7 @@ bool FCoreAthenaBotManager::IsInvulnerable(AFortPawn* Victim)
 
 bool FCoreAthenaBotManager::UsesGameDamage(const AFortPawn* Victim) const
 {
-    return Victim && (!IsBotPawn(reinterpret_cast<const UObject*>(Victim)) || GetTeamSize() <= 1);
+    return Victim && (HasNativePlayerBots() || !IsBotPawn(reinterpret_cast<const UObject*>(Victim)) || GetTeamSize() <= 1);
 }
 
 void FCoreAthenaBotManager::NoteBotHit(FCoreAthenaBotController* Attacker, AFortPawn* Victim)
@@ -3777,6 +4393,13 @@ TArray<FCoreAthenaBotController*> FCoreAthenaBotManager::TeammatesOf(const FCore
     for (const auto& Other : PlayerBots)
     {
         if (Other.Get() != Bot && Other->IsAlive() && SquadKeyOf(Other.Get()) == SquadKeyOf(Bot))
+        {
+            Teammates.Add(Other.Get());
+        }
+    }
+    for (const auto& Other : NativeBots)
+    {
+        if (!Other->IsNativeGone() && Other.Get() != Bot && Other->IsAlive() && SquadKeyOf(Other.Get()) == SquadKeyOf(Bot))
         {
             Teammates.Add(Other.Get());
         }
@@ -3884,6 +4507,13 @@ bool FCoreAthenaBotManager::HasStandingTeammate(const FCoreAthenaBotController* 
             return true;
         }
     }
+    for (const auto& Other : NativeBots)
+    {
+        if (!Other->IsNativeGone() && Other.Get() != Bot && Other->GetTeam() == Bot->GetTeam() && Standing(reinterpret_cast<AFortPawn*>(Other->GetPawn())))
+        {
+            return true;
+        }
+    }
     AFortGameModeAthena* Athena = GetGameMode();
     if (!Athena)
     {
@@ -3906,7 +4536,14 @@ bool FCoreAthenaBotManager::HasPlayersTeamBotsLeft(uint8_t Team) const
 {
     // A bot waiting to respawn is still the team's (#432).
     const bool bSquads = HasSquadsInTeams();
-    return Algo::AnyOf(PlayerBots, [Team, bSquads](const auto& Bot) { return Bot->IsInMatch() && (bSquads || Bot->IsOnPlayersTeam()) && Bot->GetTeam() == Team; });
+    if (Algo::AnyOf(PlayerBots, [Team, bSquads](const auto& Bot) { return Bot->IsInMatch() && (bSquads || Bot->IsOnPlayersTeam()) && Bot->GetTeam() == Team; }))
+    {
+        return true;
+    }
+    return Algo::AnyOf(NativeBots, [Team, bSquads](const auto& Bot)
+    {
+        return !Bot->IsNativeGone() && Bot->IsInMatch() && (bSquads || Bot->IsOnPlayersTeam()) && Bot->GetTeam() == Team;
+    });
 }
 
 void FCoreAthenaBotManager::SetPlayersTeamPlace(uint8_t Team, int32_t Place)
@@ -4165,6 +4802,11 @@ AFortPlayerStateAthena* FCoreAthenaBotManager::LastBotAttackerOf(const AFortPawn
 void FCoreAthenaBotManager::CheckWinConditionLastManStanding(APawn* FinisherPawn, const UFortWeaponItemDefinition* FinishingWeapon, uint8_t DeathCause)
 {
 #if WITH_SERVER_CODE
+    if (HasNativePlayerBots())
+    {
+        // Epic's native bots: the game keeps the alive teams, places and win condition.
+        return;
+    }
     // 21.40's AFortGameModeAthena::CheckWinConditionLastManStanding, for a match with bots in it: the game's own check
     // only sees its alive players. A team is left alone: its players win (the game's StartEndGamePhase), or, a bots'
     // team, it takes place 1 and the match ends. Bots never keep a match going: once its players are all out, it ends.
@@ -4329,6 +4971,13 @@ void FCoreAthenaBotManager::RefreshEnemies(float Now)
     for (const auto& Bot : PlayerBots)
     {
         if (Bot->IsAlive() && Bot->GetPawn())
+        {
+            EnemyPawns.Emplace(reinterpret_cast<AFortPawn*>(Bot->GetPawn()));
+        }
+    }
+    for (const auto& Bot : NativeBots)
+    {
+        if (!Bot->IsNativeGone() && Bot->IsAlive() && Bot->GetPawn())
         {
             EnemyPawns.Emplace(reinterpret_cast<AFortPawn*>(Bot->GetPawn()));
         }
@@ -4571,7 +5220,7 @@ void FCoreAthenaBotManager::RefreshLoot(float Now)
 
 void FCoreAthenaBotManager::LogSummary(float Now)
 {
-    if (Now < NextSummaryLog || PlayerBots.Num() == 0)
+    if (Now < NextSummaryLog || (PlayerBots.Num() == 0 && NativeBots.Num() == 0))
     {
         return;
     }
@@ -4586,6 +5235,13 @@ void FCoreAthenaBotManager::LogSummary(float Now)
         if (bHasNavigation && Bot->GetState() == ECoreAthenaBotState::Landed && Bot->GetPawn() && UAthenaNavSystem::IsOnNavMesh(World, LocationOf(reinterpret_cast<const AActor*>(Bot->GetPawn()))))
         {
             ++OnNavMesh;
+        }
+    }
+    for (const auto& Bot : NativeBots)
+    {
+        if (!Bot->IsNativeGone())
+        {
+            ++ByState[static_cast<int32_t>(Bot->GetState())];
         }
     }
     AFortGameStateAthena* GameState = AthenaGameStateOf(Athena);

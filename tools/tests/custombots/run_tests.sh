@@ -40,6 +40,8 @@ if config["combat"].get("boxEditEnabled") is not True:
     raise SystemExit("bots_config.example.json: boxEditEnabled must be true (enabled by default; false disables wall edit)")
 if config["combat"].get("shotReactionRadius") != 2500.0:
     raise SystemExit("bots_config.example.json: shotReactionRadius must be 2500.0")
+if config["combat"].get("reactionDelaySeconds") != 0.5:
+    raise SystemExit("bots_config.example.json: reactionDelaySeconds must be 0.50")
 if config["combat"].get("meleeJump") is not True:
     raise SystemExit("bots_config.example.json: meleeJump must be true")
 if config["combat"].get("buildFightTurtleHealth") != 25.0:
@@ -66,6 +68,8 @@ if config["survival"].get("criticalRetreatShield") != 0.0:
     raise SystemExit("bots_config.example.json: criticalRetreatShield must be 0.0")
 if config["survival"].get("stormContactDistance") != 600.0:
     raise SystemExit("bots_config.example.json: stormContactDistance must be 600.0")
+if config["brain"].get("maxBots") != 100:
+    raise SystemExit("bots_config.example.json: brain.maxBots must be 100 (covers 100 native Phoebe bots)")
 if config["team"].get("teamSize") != 2:
     raise SystemExit("bots_config.example.json: teamSize must be 2 (duos by default)")
 if config["team"].get("reviveSafeEnemyDistance") != 5000.0:

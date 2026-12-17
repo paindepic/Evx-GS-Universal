@@ -124,6 +124,9 @@ Comportement :
     définitions de ressources de `UFortGameData` ;
   - si le contrôleur du bot n'expose pas d'inventaire
     (`AFortAthenaAIBotController::HasInventory`), message explicite ;
+  - le wrapper natif est marqué `testbot` (`MarkNativeTestBot`, jamais
+    compté comme surplus) et son inventaire est resynchronisé
+    (`SyncNativeBotInventory`) si le pont CustomBots l'a déjà pris en relais ;
   - seul le bot de test est touché, aucun autre comportement ne change.
 - Sur les builds 10.40 et suivants à backport Core, appelle
   `FCoreAthenaBotManager::SpawnTestBot(Spot, Yaw + 180°)` :
@@ -158,9 +161,8 @@ Comportement :
 
 - fichier valide → les nouvelles valeurs remplacent la configuration active
   sans redémarrer le serveur ; réponse chat
-  `bots_config.json reloaded: enabled|disabled, shotReactionRadius ...,
-  meleeJump ..., buildSeed ..., buildPhaseLightAlive ...,
-  buildPhaseFullAlive ..., criticalRetreatHealth ..., stormContactDistance ...,
+    `bots_config.json reloaded: enabled|disabled, shotReactionRadius ...,
+  reactionDelaySeconds ..., meleeJump ..., buildSeed ..., buildPhaseLightAlive ..., buildPhaseFullAlive ..., criticalRetreatHealth ..., stormContactDistance ...,
   reviveSafeEnemyDistance ...` et ligne de journal
   `CustomBots: loaded <chemin> (...)` ;
 - fichier absent ou JSON invalide → l'ancienne configuration reste active ;
@@ -262,8 +264,9 @@ Tests de logique :
 - Réaction et combat (v1.8.0) : `NoteGunfireNoise`, `HasRecentGunfire`,
   `ShouldReactToGunfire`, `ShouldBuildDefensiveWall`,
   `ShouldReplaceDefensiveWall`, `ShouldMeleeJump`, `ShouldCombatJump`,
+  `FirstShotDelay`,
   `ShouldShieldAfterKill`, `ChooseShieldAfterKill`, défauts
-  `shotReactionRadius = 2500`, `meleeJump = true`, `buildSeed = 0`,
+  `shotReactionRadius = 2500`, `reactionDelaySeconds = 0.50`, `meleeJump = true`, `buildSeed = 0`,
   `buildPhaseLightAlive = 50`, `buildPhaseFullAlive = 20` (voir doc 03).
 
 En match (Windows, après compilation) :
@@ -272,7 +275,8 @@ En match (Windows, après compilation) :
       joueur, armé (AR, pompe, soins) avec 500 matériaux, sur 10.40 via le
       backport Core.
 - [ ] Sur Chapitre 2 (bots natifs), `cheat testbot` donne au bot Phoebe le
-      même loadout (fusil + pompe en main, soins, 500 matériaux).
+      même loadout (fusil + pompe en main, soins, 500 matériaux), le marque
+      `testbot` et le pont CustomBots le pilote.
 - [ ] Avec `"debug": true`, la plaque au-dessus de `Lucas` affiche
       `[HUNT] Lucas`, `[TURBO-BUILD] Lucas` ou `[HEAL] Lucas` selon l'état ;
       couper `debug` restaure `Lucas`.
@@ -319,6 +323,6 @@ Déjà assuré par le contrôleur/manager de base : gestion des escouades
 d'équipe et de bot (`TakeTeamScore`, `AddBotKill`, `AddTeamKillScore`), skins
 par défaut ou aléatoires.
 
-Reste : le loadout Chapitre 2 de `testbot` (`GivePhoebeTestBotLoadout`) n'a
-été vérifié que statiquement : ni la compilation MSVC ni un boot sur un build
-12.x n'ont été réalisés ici.
+Reste : le loadout Chapitre 2 de `testbot` (`GivePhoebeTestBotLoadout`) et
+son câblage au pont (`MarkNativeTestBot`, `SyncNativeBotInventory`) n'ont été
+vérifiés que statiquement : ni un boot sur un build 12.x n'a été réalisé ici.

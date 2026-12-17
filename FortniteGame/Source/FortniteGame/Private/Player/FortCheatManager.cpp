@@ -2987,6 +2987,11 @@ static int32_t GivePhoebeTestBotLoadout(APawn* BotPawn)
     }
     // The consumables take their slots here (weapons were laid out by the swap).
     Bot->UpdateSlotItems();
+    if (FCoreAthenaBotManager* const Manager = FCoreAthenaBotManager::Get())
+    {
+        Manager->MarkNativeTestBot(Bot);
+        Manager->SyncNativeBotInventory(Bot);
+    }
     return Added;
 #else
     return 0;
@@ -3160,8 +3165,15 @@ void UFortCheatManager::ReloadBotsConfig(const FString& Arguments)
         return;
     }
     const CustomBots::FConfig& Config = CustomBots::GetConfig();
-    Reply(FString::Printf(TEXT("bots_config.json reloaded: %s, shotReactionRadius %.0f, meleeJump %s, buildSeed %u, buildPhaseLightAlive %d, buildPhaseFullAlive %d, criticalRetreatHealth %.0f, stormContactDistance %.0f, reviveSafeEnemyDistance %.0f"),
-        Config.bEnabled ? TEXT("enabled") : TEXT("disabled"), static_cast<double>(Config.ShotReactionRadius), Config.bMeleeJump ? TEXT("on") : TEXT("off"),
+    if (Config.bEnabled && FCoreAthenaBotManager::HasNativePlayerBots())
+    {
+        if (FCoreAthenaBotManager* const Manager = FCoreAthenaBotManager::Get())
+        {
+            Manager->SetTickEnabled(true);
+        }
+    }
+    Reply(FString::Printf(TEXT("bots_config.json reloaded: %s, shotReactionRadius %.0f, reactionDelaySeconds %.2f, meleeJump %s, buildSeed %u, buildPhaseLightAlive %d, buildPhaseFullAlive %d, criticalRetreatHealth %.0f, stormContactDistance %.0f, reviveSafeEnemyDistance %.0f"),
+        Config.bEnabled ? TEXT("enabled") : TEXT("disabled"), static_cast<double>(Config.ShotReactionRadius), static_cast<double>(Config.ReactionDelaySeconds), Config.bMeleeJump ? TEXT("on") : TEXT("off"),
         Config.BuildSeed, Config.BuildPhaseLightAlive, Config.BuildPhaseFullAlive, static_cast<double>(Config.CriticalRetreatHealth),
         static_cast<double>(Config.StormContactDistance), static_cast<double>(Config.ReviveSafeEnemyDistance)));
 #else
