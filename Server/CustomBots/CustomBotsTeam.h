@@ -24,9 +24,6 @@ namespace CustomBots
     // Rejects technical strings such as Bot_1, [HUNT] Name or names with digits and underscores.
     bool IsReadableBotName(const wchar_t* Name);
 
-    // The debug label shown above a bot: "[STATE] Name".
-    FString FormatOverheadLabel(EBrainState State, const FString& BotName);
-
     // The same label for a live display state (including TURBO-BUILD and HEAL).
     FString FormatDebugLabel(const wchar_t* StateLabel, const FString& BotName);
 }

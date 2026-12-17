@@ -23,17 +23,6 @@ namespace CustomBots
         }
     }
 
-    const wchar_t* DifficultyName(EDifficulty Difficulty)
-    {
-        switch (Difficulty)
-        {
-        case EDifficulty::Medium: return L"Medium";
-        case EDifficulty::Good: return L"Good";
-        case EDifficulty::Elite: return L"Elite";
-        default: return L"Unknown";
-        }
-    }
-
     void RecordMatchState(FMatchSummary& Summary, EBrainState State)
     {
         const int32_t Index = static_cast<int32_t>(State);

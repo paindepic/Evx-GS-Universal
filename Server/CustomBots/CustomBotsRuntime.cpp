@@ -425,6 +425,15 @@ namespace
         {
             GAmmoChangedHandler = AddDelegateNative(AFortWeapon::StaticClass(), L"CustomBotsHandleAmmoChanged", &execCustomBotsAmmoChanged, L"OnLocalAmmoChanged");
         }
+        // One warning at most, never per tick: the ammo scan in OnManagerTick covers a missing delegate.
+        static bool bWarnedMissingDelegate = false;
+        if (!bWarnedMissingDelegate && (!GWeaponEquippedHandler || !GAmmoChangedHandler))
+        {
+            bWarnedMissingDelegate = true;
+            Log::Warning(L"CustomBots: gunfire delegate missing ({}); the ammo scanning fallback is in use",
+                !GWeaponEquippedHandler && !GAmmoChangedHandler ? L"weapon equipped and ammo changed"
+                    : !GWeaponEquippedHandler ? L"weapon equipped" : L"ammo changed");
+        }
     }
 
     // The label above the bot's head: brain state, or the two live overlays
@@ -471,8 +480,6 @@ namespace
         Runtime.Combat.RampFloors = Bot.GetCustomRampFloors();
 
         CustomBots::FBotSnapshot Snapshot;
-        Snapshot.Now = Now;
-        Snapshot.Location = Location;
         Snapshot.Health = Pawn->GetHealth();
         Snapshot.Shield = Pawn->GetShield();
         Snapshot.Materials = Bot.GetMaterialCount();
@@ -533,13 +540,11 @@ namespace
                 CustomBots::NoteTargetSeen(Runtime.Combat, Enemy, EnemyLocation, Now);
                 Snapshot.bEnemyVisible = true;
                 Snapshot.EnemyLocation = EnemyLocation;
-                Snapshot.EnemyDistance = Distance;
                 BestEnemyDistance = Distance;
             }
             if (!Snapshot.bEnemyVisible && Snapshot.EnemyLocation.SizeSquared() <= 0.0f)
             {
                 Snapshot.EnemyLocation = EnemyLocation;
-                Snapshot.EnemyDistance = Distance;
             }
         }
         // MANG bosses and henchmen are fought too, whatever their team.
@@ -563,13 +568,11 @@ namespace
                 CustomBots::NoteTargetSeen(Runtime.Combat, Guard, GuardLocation, Now);
                 Snapshot.bEnemyVisible = true;
                 Snapshot.EnemyLocation = GuardLocation;
-                Snapshot.EnemyDistance = Distance;
                 BestEnemyDistance = Distance;
             }
             if (!Snapshot.bEnemyVisible && Snapshot.EnemyLocation.SizeSquared() <= 0.0f)
             {
                 Snapshot.EnemyLocation = GuardLocation;
-                Snapshot.EnemyDistance = Distance;
             }
         }
         const bool bLiveMemory = CustomBots::HasLiveMemory(Runtime.Combat, Now, Config.TargetMemorySeconds);
@@ -602,18 +605,15 @@ namespace
         {
             // A shot inside shotReactionRadius (25 m by default) with no active target: go to its source.
             Snapshot.EnemyLocation = LocationOf(GunfireSource) + FVector(0.0f, 0.0f, 60.0f);
-            Snapshot.EnemyDistance = Dist3D(Location, Snapshot.EnemyLocation);
         }
         else if (!Snapshot.bEnemyVisible && bLiveMemory)
         {
             Snapshot.EnemyLocation = Runtime.Combat.LastKnownLocation;
-            Snapshot.EnemyDistance = Dist3D(Location, Snapshot.EnemyLocation);
         }
         else if (!Snapshot.bEnemyVisible && bHeardRecently)
         {
             // A heard shot (another bot's gunfire or a hit taken): investigate where the noise came from.
             Snapshot.EnemyLocation = Runtime.Combat.LastHeardLocation;
-            Snapshot.EnemyDistance = Dist3D(Location, Snapshot.EnemyLocation);
         }
         Snapshot.bEnemyPresent = Snapshot.bEnemyVisible || bLiveMemory || bHeardRecently || bReactToGunfire;
 
@@ -722,7 +722,6 @@ namespace
         // Materials: below the target, an objective to swing at (the base controller picks it).
         Snapshot.bNeedsMaterials = Snapshot.Materials < static_cast<int32_t>(Config.MaterialHarvestTarget);
         Snapshot.bHarvestTargetAvailable = Snapshot.bNeedsMaterials && !Snapshot.bEnemyVisible;
-        Snapshot.HarvestLocation = Location;
 
         const CustomBots::EBrainState Previous = Runtime.Brain.State;
         const CustomBots::EBrainState Next = CustomBots::ChooseState(Snapshot, Runtime.Brain);
@@ -731,7 +730,6 @@ namespace
         if (Next != Previous)
         {
             Runtime.Brain.State = Next;
-            Runtime.Brain.StateEnteredAt = Now;
             CustomBots::RecordMatchState(GRuntime.Summary, Next);
             if (Config.bDebugLog)
             {
@@ -815,7 +813,6 @@ namespace
             Config.bEndgameTarp, Config.EndgameTarpMinPhase);
         AFortPawn* const HeardTarget = bReactToGunfire ? GunfireSource : nullptr;
         Bot.SetCustomBotsDirective(static_cast<uint8_t>(Next), FocusLocation, bHasFocus, bTurboBuild, bEndgameTarp, HeardTarget);
-        Runtime.Brain.LastThinkAt = Now;
     }
 }
 
@@ -926,7 +923,7 @@ namespace CustomBots
         UWorld* const World = GameMode ? GameMode->GetWorld() : nullptr;
         const float Now = World ? World->GetTimeSeconds() : 0.0f;
         FCombatMemory& Memory = Runtime->Combat;
-        NoteDamaged(Memory, Attacker, Now);
+        NoteDamaged(Memory, Now);
         // The attacker's position is the gunfire heard on the hit (25 m reaction, 80 m hearing by default).
         if (Attacker)
         {
@@ -1023,25 +1020,5 @@ namespace CustomBots
     int32_t GetMaxSpawnsPerTick()
     {
         return FMath::Clamp(GetConfig().MaxSpawnsPerTick, 1, 4);
-    }
-
-    FString BuildOverheadLabel(const AFortPawn* Pawn)
-    {
-        if (!Pawn || !GetConfig().bEnabled || !GetConfig().bDebugOverheadLabels)
-        {
-            return FString();
-        }
-        FCoreAthenaBotManager* const Manager = FCoreAthenaBotManager::Get();
-        FCoreAthenaBotController* const Bot = Manager ? Manager->FindBot(reinterpret_cast<const UObject*>(Pawn)) : nullptr;
-        if (!Bot)
-        {
-            return FString();
-        }
-        const FBotRuntime* const Runtime = FindRuntime(Bot);
-        if (!Runtime)
-        {
-            return FormatOverheadLabel(EBrainState::None, Bot->GetBotName());
-        }
-        return Runtime->DebugLabel.IsEmpty() ? FormatOverheadLabel(Runtime->Brain.State, Bot->GetBotName()) : Runtime->DebugLabel;
     }
 }

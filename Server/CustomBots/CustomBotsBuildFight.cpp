@@ -341,21 +341,6 @@ namespace
 
 namespace CustomBots
 {
-    const wchar_t* BuildPhaseName(EBuildPhase Phase)
-    {
-        switch (Phase)
-        {
-        case EBuildPhase::None:
-            return L"none";
-        case EBuildPhase::Light:
-            return L"light";
-        case EBuildPhase::Full:
-            return L"full";
-        default:
-            return L"none";
-        }
-    }
-
     EBuildPhase BuildPhaseForAlive(int32_t AlivePlayers, int32_t LightAlive, int32_t FullAlive)
     {
         const int32_t Full = FullAlive < 0 ? 0 : FullAlive;
@@ -379,65 +364,10 @@ namespace CustomBots
         return EBuildPhase::None;
     }
 
-    const wchar_t* BuildFamilyName(EBuildFamily Family)
-    {
-        switch (Family)
-        {
-        case EBuildFamily::SimpleWall:
-            return L"simple-wall";
-        case EBuildFamily::ShortRamp:
-            return L"short-ramp";
-        case EBuildFamily::WallReplace:
-            return L"wall-replace";
-        case EBuildFamily::RampWallHighGround:
-            return L"ramp-wall-high-ground";
-        case EBuildFamily::LowHealthBox:
-            return L"low-health-box";
-        case EBuildFamily::FirstHitWall:
-            return L"first-hit-wall";
-        case EBuildFamily::RampHeightFire:
-            return L"ramp-height-fire";
-        case EBuildFamily::FarRampWall:
-            return L"far-ramp-wall";
-        case EBuildFamily::JumpFight:
-            return L"jump-fight";
-        case EBuildFamily::SniperPosted:
-            return L"sniper-posted";
-        default:
-            return L"simple-wall";
-        }
-    }
-
-    const wchar_t* BuildPieceKindName(EBuildPieceKind Kind)
-    {
-        switch (Kind)
-        {
-        case EBuildPieceKind::Wall:
-            return L"wall";
-        case EBuildPieceKind::Ramp:
-            return L"ramp";
-        case EBuildPieceKind::Floor:
-            return L"floor";
-        case EBuildPieceKind::Roof:
-            return L"roof";
-        case EBuildPieceKind::Cone:
-            return L"cone";
-        default:
-            return L"wall";
-        }
-    }
-
     uint32_t BuildSeedForBot(int32_t BotIndex, uint32_t MatchSeed)
     {
         const uint32_t Lane = static_cast<uint32_t>(BotIndex) & 0xFFu;
         return (MatchSeed & 0xFFFFFF00u) | Lane;
-    }
-
-    uint64_t BuildGrammarCombinationCount()
-    {
-        // 5 piece kinds x 4 orientations x 5 forward offsets x 5 right offsets x 3 levels x 4 target heights x
-        // 16 timings x 10 families x 24 orders x 4 step counts x 3 move modes x 5 piece counts.
-        return 5ull * 4ull * 5ull * 5ull * 3ull * 4ull * 16ull * 10ull * 24ull * 4ull * 3ull * 5ull;
     }
 
     FBuildPattern BuildPatternForSeed(uint32_t Seed, int32_t Index)
@@ -468,61 +398,11 @@ namespace CustomBots
         return Pattern;
     }
 
-    FBuildPatternBook BuildPatternBook(uint32_t Seed)
-    {
-        FBuildPatternBook Book;
-        Book.Seed = Seed;
-        Book.Count = BuildPatternBookSize;
-        for (int32_t Index = 0; Index < BuildPatternBookSize; ++Index)
-        {
-            Book.Patterns[Index] = BuildPatternForSeed(Seed, Index);
-        }
-        return Book;
-    }
-
-    uint64_t BuildPatternSignature(const FBuildPattern& Pattern)
-    {
-        uint64_t Hash = 1469598103934665603ull;
-        const auto Mix = [&Hash](uint64_t Value)
-        {
-            Hash ^= Value;
-            Hash *= 1099511628211ull;
-        };
-        Mix(static_cast<uint64_t>(Pattern.Id));
-        Mix(static_cast<uint64_t>(Pattern.Family));
-        Mix(static_cast<uint64_t>(Pattern.MinPhase));
-        Mix(static_cast<uint64_t>(Pattern.TargetHeight));
-        Mix(static_cast<uint64_t>(Pattern.Orientation));
-        Mix(static_cast<uint64_t>(Pattern.Order));
-        Mix(static_cast<uint64_t>(Pattern.TimingIndex));
-        Mix(static_cast<uint64_t>(Pattern.Timing * 10000.0f));
-        Mix(static_cast<uint64_t>(Pattern.NumSteps));
-        for (int32_t StepIndex = 0; StepIndex < Pattern.NumSteps && StepIndex < BuildPatternMaxSteps; ++StepIndex)
-        {
-            const FBuildStep& Step = Pattern.Steps[StepIndex];
-            Mix(static_cast<uint64_t>(Step.Move));
-            Mix(static_cast<uint64_t>(Step.MoveSeconds * 1000.0f));
-            Mix(static_cast<uint64_t>(Step.PieceDelay * 10000.0f));
-            Mix(static_cast<uint64_t>(Step.NumPieces));
-            for (int32_t PieceIndex = 0; PieceIndex < Step.NumPieces && PieceIndex < BuildPatternMaxPieces; ++PieceIndex)
-            {
-                const FBuildPieceSpec& Piece = Step.Pieces[PieceIndex];
-                Mix(static_cast<uint64_t>(Piece.Kind));
-                Mix(static_cast<uint64_t>(static_cast<int64_t>(Piece.Forward) + 16));
-                Mix(static_cast<uint64_t>(static_cast<int64_t>(Piece.Right) + 16));
-                Mix(static_cast<uint64_t>(static_cast<int64_t>(Piece.Level) + 16));
-                Mix(static_cast<uint64_t>(Piece.Orientation));
-            }
-        }
-        return Hash;
-    }
-
     FBuildFightDecision ChooseBuildFight(const FBuildFightSituation& Situation, uint32_t Seed, int32_t PatternCounter, EBuildPhase Phase,
         int32_t Aggression, float TriggerDistance, int32_t MinMaterials, float BoxHealth, float BoxChance, float Roll)
     {
         FBuildFightDecision Decision;
         Decision.Seed = Seed;
-        Decision.Phase = Phase;
         if (Phase == EBuildPhase::None)
         {
             Decision.NextDecisionDelay = 0.30f;

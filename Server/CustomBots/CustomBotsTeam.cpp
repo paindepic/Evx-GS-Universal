@@ -75,9 +75,4 @@ namespace CustomBots
     {
         return FString::Printf(L"[%s] %s", StateLabel ? StateLabel : L"None", *BotName);
     }
-
-    FString FormatOverheadLabel(EBrainState State, const FString& BotName)
-    {
-        return FormatDebugLabel(StateName(State), BotName);
-    }
 }

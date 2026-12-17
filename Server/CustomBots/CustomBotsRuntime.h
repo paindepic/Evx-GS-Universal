@@ -36,7 +36,4 @@ namespace CustomBots
 
     // bots_config.json: hard cap of bot spawns per server tick (1 to 4).
     int32_t GetMaxSpawnsPerTick();
-
-    // "[STATE] Name" for the debug label above a bot (empty when unknown).
-    FString BuildOverheadLabel(const AFortPawn* Pawn);
 }

@@ -4,10 +4,10 @@
 
 // CustomBots build fight (docs/custom-bots/06_BUILD_FIGHT.md).
 // Pure decisions and a deterministic grammar: no engine calls and no allocation on the hot path.
-// Each bot gets a seed at creation and knows only a small book of patterns generated from it.
+// Each bot gets a seed at creation and uses 12 patterns generated from it on demand.
 namespace CustomBots
 {
-    // A bot's book: 12 patterns out of the computed grammar (more than a billion combinations).
+    // The 12 patterns generated for each bot from its seed.
     constexpr int32_t BuildPatternBookSize = 12;
     constexpr int32_t BuildPatternMaxSteps = 4;
     constexpr int32_t BuildPatternMaxPieces = 8;
@@ -20,7 +20,6 @@ namespace CustomBots
         Full,
         Count
     };
-    const wchar_t* BuildPhaseName(EBuildPhase Phase);
     EBuildPhase BuildPhaseForAlive(int32_t AlivePlayers, int32_t LightAlive, int32_t FullAlive);
 
     enum class EBuildFamily : uint8_t
@@ -37,7 +36,6 @@ namespace CustomBots
         SniperPosted,
         Count
     };
-    const wchar_t* BuildFamilyName(EBuildFamily Family);
 
     enum class EBuildPieceKind : uint8_t
     {
@@ -48,7 +46,6 @@ namespace CustomBots
         Cone,
         Count
     };
-    const wchar_t* BuildPieceKindName(EBuildPieceKind Kind);
 
     enum class EBuildOrientation : uint8_t
     {
@@ -89,7 +86,7 @@ namespace CustomBots
 
     struct FBuildPattern
     {
-        // Index in the bot's book, 0 to BuildPatternBookSize - 1.
+        // Index in the bot's 12 patterns, 0 to BuildPatternBookSize - 1.
         int32_t Id = 0;
         uint32_t Seed = 0;
         EBuildFamily Family = EBuildFamily::SimpleWall;
@@ -103,36 +100,18 @@ namespace CustomBots
         int32_t NumSteps = 0;
     };
 
-    struct FBuildPatternBook
-    {
-        uint32_t Seed = 0;
-        int32_t Count = 0;
-        FBuildPattern Patterns[BuildPatternBookSize];
-    };
-
     // The bot's seed at creation: the low byte is its slot (0-255), so two bots of a lobby never share a lane.
     uint32_t BuildSeedForBot(int32_t BotIndex, uint32_t MatchSeed);
 
-    // Computed size of the grammar (piece kinds x orientations x offsets x levels x heights x timings x families x
-    // orders x step counts x move modes x piece counts), not a table of written patterns.
-    uint64_t BuildGrammarCombinationCount();
-
-    // Deterministic pattern generation from a seed and a book index.
+    // Deterministic generation of pattern Index (0 to BuildPatternBookSize - 1) from a seed.
     FBuildPattern BuildPatternForSeed(uint32_t Seed, int32_t Index);
-    FBuildPatternBook BuildPatternBook(uint32_t Seed);
-
-    // Content hash of a pattern (seed excluded) for tests and logs.
-    uint64_t BuildPatternSignature(const FBuildPattern& Pattern);
 
     struct FBuildFightSituation
     {
         float Health = 100.0f;
-        float Shield = 0.0f;
         float EnemyDistance = 0.0f;
-        float EnemyHeight = 0.0f;
         bool bEnemyVisible = false;
         bool bBeingShot = false;
-        bool bEnemyBoxedIn = false;
         bool bHasWeapon = false;
         bool bHasSniper = false;
         int32_t Materials = 0;
@@ -144,12 +123,11 @@ namespace CustomBots
         int32_t PatternIndex = -1;
         uint32_t Seed = 0;
         EBuildFamily Family = EBuildFamily::SimpleWall;
-        EBuildPhase Phase = EBuildPhase::None;
         float NextDecisionDelay = 0.2f;
         float PatternCooldown = 0.25f;
     };
 
-    // Picks one of the bot's own book patterns for the current living-player phase.
+    // Picks one of the bot's own 12 patterns for the current living-player phase.
     // Light phase: simple wall, short ramp or wall replacement. Full phase: all families, with jump fights the most
     // frequent and the low-health box rare (health <= BoxHealth and Roll < BoxChance).
     FBuildFightDecision ChooseBuildFight(const FBuildFightSituation& Situation, uint32_t Seed, int32_t PatternCounter, EBuildPhase Phase,

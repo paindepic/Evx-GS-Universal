@@ -1,5 +1,8 @@
 # 03 — Combat, Turbo-Build et prise de boîte
 
+> [!WARNING]
+> **Projet en alpha — en construction et en test. Rien n'est garanti.** Les fonctionnalités décrites ici peuvent être incomplètes ou changer ; le comportement en jeu n'est pas garanti.
+
 Code : `CustomBotsCombat.h/.cpp`. Paramètres : section `combat` de
 `bots_config.json`. Mémoire de cible stockée dans `FCombatMemory`
 (`CustomBots::FCombatMemory`), une par bot dans `CustomBotsRuntime`.
@@ -51,11 +54,10 @@ stricte pour appeler `NoteTargetSeen`.
 | `Target` (`TWeakObjectPtr<AFortPawn>`) | dernière cible vue |
 | `LastKnownLocation` | dernière position connue |
 | `LastSeenAt` | temps de la dernière vue |
-| `LastDamagedAt`, `LastAttacker` | dernier dégât reçu et son auteur |
+| `LastDamagedAt` | dernier dégât reçu |
 | `LastHeardAt`, `LastHeardLocation` | dernier bruit retenu (rayon d'écoute) |
-| `NextTurboBuildAt`, `LastTurboBuildAt`, `RampFloors` | état Turbo-Build |
+| `NextTurboBuildAt`, `RampFloors` | état Turbo-Build |
 | `bUsingSmg`, `NextComboSwapAt` | état du combo pompe → PM |
-| `bBoxTakeActive` | prise de boîte en cours |
 
 Fonctions :
 
@@ -66,7 +68,7 @@ Fonctions :
   (défaut 5 s). La cible est poursuivie à sa dernière position pendant 5 s
   même sans ligne de vue ; une cible morte libère la mémoire, et le bot
   ramasse ensuite l'arme tombée.
-- `NoteDamaged(Memory, Attacker, Now)` : mémorise l'heure et l'attaquant.
+- `NoteDamaged(Memory, Now)` : mémorise l'heure du dernier dégât.
 - Appelées depuis `CustomBots::OnBotDamaged` (ancrage 3) et `RunBotThink`.
 
 ## 4. Détection audio, tirs et réaction (v1.8.0)
@@ -94,8 +96,9 @@ bruit a été retenu dans les 5 s (`bEnemyPresent`).
   échauffement).
 - Chaque baisse d'`AmmoCount` ou signal `OnLocalAmmoChanged` appelle
   `NotifyGunfire` ; `PollWeaponWatchers` dans `OnManagerTick` sert de filet de
-  secours en comparant `AmmoCount` au tick précédent si un délégué manque sur
-  un build.
+  secours en comparant   `AmmoCount` au tick précédent si un délégué manque sur un build. Si un
+  délégué manque, un seul avertissement est journalisé (jamais un par tick) et
+  le balayage sert de repli sans crash.
 - `OnBotFired` et `OnBotDamaged` notent aussi le tir pour les bots ennemis
   dans `hearingRadius`.
 
@@ -501,14 +504,14 @@ mettre `boxEditEnabled: false` pour la désactiver. `BoxEditPoint` reste le
 helper de point de visée de la prise de boîte. La compilation et les tests
 portables sont faits par la CI ; aucun boot en match n'a été réalisé ici.
 
-## 6. Build fight (grammaire par graine, v1.9.0)
+## 6. Build fight (patterns par graine, v1.9.0)
 
 Module `CustomBotsBuildFight.h/.cpp` et exécuteur `CustomBotsBuildFightTick`
 dans le contrôleur de base, détaillés dans
 [`06_BUILD_FIGHT.md`](06_BUILD_FIGHT.md). En résumé : chaque bot reçoit une
-graine à la création et un carnet de 12 patterns tirés d'une grammaire
-calculée de plus d'un milliard de combinaisons (murs, rampes, planchers,
-toits, cônes ; ordre, offsets, hauteur, orientation, timing). `ChooseBuildFight`
+graine à la création et 12 patterns par bot générés à la demande depuis la
+graine (`BuildPatternForSeed` : murs, rampes, planchers, toits, cônes ;
+ordre, offsets, hauteur, orientation, timing). `ChooseBuildFight`
 analyse santé, distance, hauteur de l'ennemi, cible visible ou encaissée,
 dégâts récents, arme, sniper et matériaux, puis choisit une famille selon la
 phase par vivants : légère (mur simple, rampe courte, remplacement) ou
@@ -518,8 +521,8 @@ Chaque beat est une file `StartBuildingQueue` aux délais courts suivie d'une
 fenêtre `Push`/`PushJump` honorée par `RangeAttack`, qui continue de tirer et
 pousse le bot vers l'ennemi ; en saut, une erreur de visée en l'air fait
 rater des balles. Les murs avant sont gardés quand `boxEditEnabled` est vrai
-et que l'édition est disponible sur le build ; sinon ils sont ignorés.
-Chaque construction loggue pattern, famille, graine et phase.
+et que l'édition est disponible sur le build ; sinon ils sont ignorés. Les
+logs de debug par pattern ont été retirés en v1.11.1.
 Paramètres : `buildFightEnabled`, `buildFightAggression`,
 `buildFightTriggerDistance`, `buildFightMinMaterials`,
 `buildFightTurtleHealth`, `buildFightBoxChance`, `buildSeed`,

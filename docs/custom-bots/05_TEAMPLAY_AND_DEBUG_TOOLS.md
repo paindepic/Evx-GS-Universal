@@ -1,5 +1,8 @@
 # 05 — Escouade, commandes de debug et outils
 
+> [!WARNING]
+> **Projet en alpha — en construction et en test. Rien n'est garanti.** Les fonctionnalités décrites ici peuvent être incomplètes ou changer ; le comportement en jeu n'est pas garanti.
+
 Code : `CustomBotsTeam.h/.cpp`, `CustomBotsRuntime.h/.cpp` et
 `UFortCheatManager::TestBot` (`FortCheatManager.cpp`). Paramètres : section
 `team` de `bots_config.json`, plus `debug`, `bots.maxSpawnsPerTick` et
@@ -189,9 +192,8 @@ prochains ticks cérébraux et événements utilisent les nouveaux réglages.
   du jeu l'affiche au-dessus de la tête, sans acteur ni composant texte
   supplémentaire. Le nom de base `GetBotName()` reste inchangé.
 - `FormatDebugLabel(StateLabel, BotName)` produit `"[LIBELLÉ] Nom"` ;
-  `FormatOverheadLabel(State, BotName)` produit `"[État] Nom"` à partir de
-  `StateName`. `BuildOverheadLabel(Pawn)` retrouve le contexte par pointeur de
-  bot et retourne le libellé courant (ou vide si le mode debug est inactif).
+  `FormatOverheadLabel` et `BuildOverheadLabel`, jamais appelés en production,
+  ont été retirés en v1.11.1.
 - Journalisation : avec `debug` ou `debugLog` actif, chaque transition écrit
   `CustomBots: <ancien> -> <nouveau> ([LIBELLÉ] Nom)` dans le journal.
 - Depuis la v1.10.0, désactiver `debug` en cours de match (rechargement à
@@ -244,8 +246,6 @@ Tests de logique :
 - `CanEmoteAfterElimination` : combat il y a 2 s → faux ; ennemi à 40 m →
   faux ; ennemi à 50 m, calme 5 s, dans le cercle → vrai ; hors cercle → faux.
 - `FormatDebugLabel(L"HUNT", FString("Lucas"))` → `"[HUNT] Lucas"`.
-- `FormatOverheadLabel(EBrainState::Loot, FString("Lucas"))` →
-  `"[LOOT] Lucas"`.
 - `IsReadableBotName` : `Lucas`, `Emma Stone` → vrai ; `Bot_1`, `[HUNT]
   Lucas`, `Lucas1`, espaces en tête/queue/doubles, une lettre, nul → faux.
 - `IsReviveSafeFromEnemies` : aucun ennemi (-1) ou 50 m → vrai ; 49,99 m →

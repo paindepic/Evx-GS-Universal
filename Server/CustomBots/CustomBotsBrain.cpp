@@ -49,11 +49,6 @@ namespace CustomBots
         return EBrainState::Wander;
     }
 
-    bool IsUrgentState(EBrainState State)
-    {
-        return State == EBrainState::Storm || State == EBrainState::Regroup || State == EBrainState::Hunt;
-    }
-
     EDifficulty DifficultyForIndex(int32_t BotIndex, int32_t MediumPercent, int32_t GoodPercent, int32_t ElitePercent)
     {
         const int32_t Medium = MediumPercent > 0 ? MediumPercent : 0;

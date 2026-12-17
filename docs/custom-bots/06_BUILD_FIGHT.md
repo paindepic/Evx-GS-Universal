@@ -1,6 +1,9 @@
-# 06 — Build fight : graine, grammaire et familles (v1.9.0)
+# 06 — Build fight : graine, familles et exécution
 
-Code : `CustomBotsBuildFight.h/.cpp` (grammaire, carnet et décisions) et
+> [!WARNING]
+> **Projet en alpha — en construction et en test. Rien n'est garanti.** Les fonctionnalités décrites ici peuvent être incomplètes ou changer ; le comportement en jeu n'est pas garanti.
+
+Code : `CustomBotsBuildFight.h/.cpp` (patterns et décisions) et
 l'exécuteur `CustomBotsBuildFightTick` du contrôleur
 (`CoreAthenaBotController.cpp`). Paramètres : section `combat` de
 `bots_config.json`.
@@ -9,16 +12,16 @@ l'exécuteur `CustomBotsBuildFightTick` du contrôleur
 
 Chaque bot reçoit une **graine à sa création** (`BuildSeedForBot(BotIndex,
 BuildSeed)` : l'octet bas est l'emplacement du bot, le reste vient du seed de
-match). Il ne connaît qu'un **carnet de 12 patterns** générés depuis cette
-graine (`BuildPatternBook`) : deux bots d'un même lobby ne partagent jamais la
-même voie, et une même graine redonne exactement les mêmes patterns pendant
-toute la manche.
+match). Il utilise **12 patterns** (indices 0 à 11) générés à la demande depuis
+cette graine (`BuildPatternForSeed`) : deux bots d'un même lobby ne partagent
+jamais la même voie, et une même graine redonne exactement les mêmes patterns
+pendant toute la manche.
 
 Un pattern se décrit par ses **pièces** (mur, rampe, plancher, toit, cône),
 leur **ordre**, leurs **offsets** avant/droite, leur **niveau**, la **hauteur
-visée**, l'**orientation** et le **timing**. Les combinaisons sont **calculées**
-(`BuildGrammarCombinationCount` = 5 × 4 × 5 × 5 × 3 × 4 × 16 × 10 × 24 × 4 × 3
-× 5 = **1 382 400 000**, plus d'un milliard) et non écrites une par une.
+visée**, l'**orientation** et le **timing**. Chaque pattern est généré
+déterministement à partir de la graine et de son index, sans table écrite à la
+main.
 
 Les pièces restent posées par le **placement natif** du contrôleur
 (`StartBuildingQueue` / `TickBuildingQueue`), coûtent des **matériaux** et
@@ -71,17 +74,17 @@ Ordre des tests :
    - `far-ramp-wall` : 10 (si ennemi >= 18 m ou visible) ;
    - `first-hit-wall` : 8 (si le bot est touché).
 
-Le pattern est ensuite choisi dans le carnet du bot pour la famille et
+Le pattern est ensuite choisi parmi les 12 patterns du bot pour la famille et
 l'index `PatternCounter + (Seed & 1)` : les bots varient leurs enchaînements
 au lieu de répéter le même.
 
-## 4. Grammaire et carnet
+## 4. Génération et familles
 
 `BuildPatternForSeed(Seed, Index)` est déterministe et sans allocation.
-Chaque voie (`Seed & 0xFF`) est répartie sur les champs de la grammaire
+Chaque voie (`Seed & 0xFF`) est répartie sur les champs de variation
 (orientation 4, offset droite 5, offset avant 2, timing 8, hauteur 4, ordre
-4) par un pas premier avec 5120 : les 99 voies d'un lobby donnent des
-signatures distinctes, et deux bots voisins ne partagent jamais un pattern au
+4) par un pas premier avec 5120 : les 99 voies d'un lobby donnent 1 188
+patterns distincts, et deux bots voisins ne partagent jamais un pattern au
 même index.
 
 | # | Famille | Comportement |
@@ -109,8 +112,7 @@ toujours en dernier pour que la grille structurelle le soutienne.
   - phase `None` : il se réinitialise et retourne `false` ;
   - si le beat courant n'est pas encore construit, il convertit les pièces du
     pattern en `FCoreAthenaBotBuildDescriptor` (mur avec orientation, rampe,
-    plancher, toit plat, cône) et appelle `StartBuildingQueue` avec les
-    métadonnées famille, pattern, graine et phase ;
+    plancher, toit plat, cône) et appelle `StartBuildingQueue` ;
   - file vide : il démarre la fenêtre de déplacement du beat (`Push` ou
     `PushJump` avec saut via `Character->Jump()`). Pendant cette fenêtre il
     retourne `false`, `RangeAttack` tire et `CustomBotsBuildFightPushActive`
@@ -135,31 +137,23 @@ toujours en dernier pour que la grille structurelle le soutienne.
   du contrôleur, sur les mêmes files et le même tick cadencié que le reste de
   CustomBots.
 
-## 6. Logs et vérification
+## 6. Journal et vérification
 
-Chaque construction loggue une ligne avec le pattern, la famille, la graine et
-la phase :
+Le build fight n'émet **aucun log de debug** : les lignes « starts build
+pattern » et « build pattern ... family ... seed ... phase » de la v1.9.0 ont
+été retirées en v1.11.1, avec les métadonnées de journal associées. Les
+constructions restent visibles dans les lignes d'action plafonnées du
+contrôleur.
 
-```text
-Battle Royale bots: Lucas build pattern 8 family jump-fight seed 2882400012 phase full (a build-fight pattern, 3 pieces)
-```
-
-Le démarrage d'un pattern loggue aussi sa hauteur, son orientation et son
-timing :
-
-```text
-Battle Royale bots: Lucas starts build pattern 8 family jump-fight seed 2882400012 phase full (2 steps, target height 2, orientation 1, timing 0.088 s, 12.0 m away, enemy height +180)
-```
-
-Vérifié localement (g++ sur le module pur) : grammaire > 1 milliard
-(1 382 400 000), carnet de 12 patterns, 99 bots aux 99 graines et aux
-1 188 signatures uniques, familles couvertes, boîte rare sous 25 PV avec
-tirage 0,12, `jump-fight` majoritaire (> 40 % des tirages), phases par
-vivants (50 / 20), `ShouldCombatJump` jusqu'à 1800 uu, nouvelles signatures
-combat/mur et scénario de charge 99 bots (1800 ticks, 178 200 mises à jour du
-cerveau) : temps moyen du cerveau par bot et par tick, tick moyen, tick max et
-reports sous le budget de 15 ms (chiffres dans le journal du test et la
-réponse de livraison). Non vérifié en jeu : la pose réelle des cinq types de
-pièces (dont plancher et toit plat), la montée sur rampe, le mur au premier
-tir et son remplacement rapide, la boîte rare, le sniper posté, les balles
-ratées en saut et les seuils par vivants demandent un boot Windows/Fortnite.
+Vérifié localement (g++ sur le module pur) : 12 patterns par bot et par
+graine, 99 bots aux 99 graines et aux 1 188 patterns uniques, familles
+couvertes, boîte rare sous 25 PV avec tirage 0,12, `jump-fight` majoritaire
+(> 40 % des tirages), phases par vivants (50 / 20), `ShouldCombatJump`
+jusqu'à 1800 uu et scénario de charge 99 bots (1800 ticks, 178 200 mises à
+jour du cerveau) : temps moyen du cerveau par bot et par tick, tick moyen,
+tick max et reports sous le budget de 15 ms (chiffres dans le journal du test
+et la réponse de livraison). Non vérifié en jeu : la pose réelle des cinq
+types de pièces (dont plancher et toit plat), la montée sur rampe, le mur au
+premier tir et son remplacement rapide, la boîte rare, le sniper posté, les
+balles ratées en saut et les seuils par vivants demandent un boot
+Windows/Fortnite.

@@ -22,7 +22,6 @@ namespace CustomBots
 
         // Damage and audio memory (80 m third-party noise).
         float LastDamagedAt = -1000.0f;
-        TWeakObjectPtr<AFortPawn> LastAttacker;
         float LastHeardAt = -1000.0f;
         FVector LastHeardLocation;
 
@@ -33,15 +32,11 @@ namespace CustomBots
 
         // Turbo-build defensive state.
         float NextTurboBuildAt = 0.0f;
-        float LastTurboBuildAt = -1000.0f;
         int32_t RampFloors = 0;
 
         // Close-range combo state (shotgun then SMG).
         bool bUsingSmg = false;
         float NextComboSwapAt = 0.0f;
-
-        // Box-taking state.
-        bool bBoxTakeActive = false;
     };
 
     // Inside the horizontal vision cone (ConeDegrees full angle) of a viewer facing ViewerYaw.
@@ -69,7 +64,7 @@ namespace CustomBots
     // Whether the target is still inside the memory window (5 s by default).
     bool HasLiveMemory(const FCombatMemory& Memory, float Now, float MemorySeconds);
 
-    void NoteDamaged(FCombatMemory& Memory, const AFortPawn* Attacker, float Now);
+    void NoteDamaged(FCombatMemory& Memory, float Now);
 
     // Defensive turbo-build: true once the bot was shot inside WindowSeconds, out of
     // CooldownSeconds, with at least one material, and the config allows it.
@@ -128,8 +123,6 @@ namespace CustomBots
         float KeepAway = 0.0f;
     };
 
-    // Class from a weapon asset name and its pellet count (null/unknown -> Other, pellets > 1 -> Shotgun).
-    EWeaponClass WeaponClassFromName(const wchar_t* Name, int32_t Pellets);
     // Target band per class: pistol 8-22-40 m, SMG 10-18-32 m, AR 25-45-80 m,
     // shotgun 7-8-14 m (keep away 0), sniper 55-60-220 m (keep away 20 m),
     // launcher 25-45-70 m (keep away 6 m), other 25-40-70 m.

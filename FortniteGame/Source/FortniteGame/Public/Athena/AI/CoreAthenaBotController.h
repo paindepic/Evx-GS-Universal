@@ -258,11 +258,6 @@ struct FCoreAthenaBotBuildingQueue
     // 0 wood, 1 stone, 2 metal.
     int32_t MaterialKind = 0;
     const wchar_t* Reason = L"";
-    // CustomBots build log fields: pattern, family, seed and living-player phase of this construction.
-    const wchar_t* Family = L"";
-    int32_t PatternId = -1;
-    uint32_t Seed = 0;
-    uint8_t Phase = 0;
     // A way out for a stuck bot (TryToUnstuck's ramps up a hill or out of a basement): its pieces may sit in the
     // landscape, as a player's ramp up a slope does, but not in anyone's piece or a house, and the storm doesn't end it.
     bool bToUnstick = false;
@@ -893,11 +888,9 @@ private:
     bool CustomBotsBuildFightPushActive(float Now, const AFortPawn* Target) const;
     void CustomBotsResetBuildFight();
     // Starts a build: the origin cell is the bot's, forward the grid axis nearest the way to Towards. Pieces the bot can't
-    // afford or whose place isn't clear are left out; false when none is left. Family, PatternId, Seed and Phase are
-    // logged with the construction (defaults use the reason, pattern -1, the bot's seed and the current phase).
+    // afford or whose place isn't clear are left out; false when none is left.
     bool StartBuildingQueue(float Now, const FVector& Towards, const TArray<FCoreAthenaBotBuildDescriptor>& Descriptors, float InitialDelay, float SameDelay, float SameDeviation,
-        float DifferentDelay, float DifferentDeviation, const wchar_t* Reason, bool bToUnstick = false, const wchar_t* Family = nullptr, int32_t PatternId = -1,
-        uint32_t Seed = 0, uint8_t Phase = 0);
+        float DifferentDelay, float DifferentDeviation, const wchar_t* Reason, bool bToUnstick = false);
     // UFortAthenaAIBotBuildingComponent's tick: the next piece once its delay is up. True while a build is under way (the
     // bot stands and holds fire: UFortAthenaBTTask_Build's BlockWeaponActions).
     bool TickBuildingQueue(float Now);
@@ -1129,7 +1122,7 @@ private:
     float NextCustomTrapAt = 0.0f;
     // Short storm rotation log throttle (one line every 5 s per bot).
     float NextCustomStormLogAt = 0.0f;
-    // CustomBots build fight: seed fixed at creation, active pattern, family, phase, step, target, rush timers and
+    // CustomBots build fight: seed fixed at creation, active pattern, step, target, rush timers and
     // the bot's resolved skill level.
     TWeakObjectPtr<AFortPawn> CustomBuildFightTarget;
     uint32_t CustomBotsSeed = 0;
@@ -1139,8 +1132,6 @@ private:
     int32_t CustomBuildFightPatternCounter = 0;
     uint8_t CustomBuildFightNumSteps = 0;
     uint8_t CustomBuildFightStepIndex = 0;
-    uint8_t CustomBuildFightFamily = 0;
-    uint8_t CustomBuildFightPhase = 0;
     bool bCustomBuildFightStepQueued = false;
     bool bCustomBuildFightMoveStarted = false;
     bool bCustomBuildFightPush = false;

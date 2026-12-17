@@ -10,11 +10,6 @@ namespace CustomBots
     // Unit-length copy of V (zero vector when V is degenerate).
     FVector Normalize(const FVector& V);
 
-    float HorizontalDistance(const FVector& A, const FVector& B);
-
-    // Compass yaw in degrees from From to To (0 = +X).
-    float YawFromTo(const FVector& From, const FVector& To);
-
     // Horizontal distance a skydiver covers in FallTimeSeconds at GlideSpeed
     // (Unreal units per second), from an altitude of HeightAboveGround.
     // Zero when HeightAboveGround <= 0; FallTimeSeconds is clamped to 0.1-10 s.

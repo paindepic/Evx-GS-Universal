@@ -11,19 +11,13 @@ namespace CustomBots
     struct FBrainMemory
     {
         EBrainState State = EBrainState::None;
-        float StateEnteredAt = 0.0f;
-        float LastThinkAt = -1000.0f;
         float NextThinkAt = 0.0f;
-        int32_t Difficulty = 0;
     };
 
     // The next state from the snapshot. Priority, highest first:
     // Storm > Regroup > Hunt > Search > Loot > Harvest > TravelToPOI > Wander > None.
     // None also covers the warmup island, a dead bot and an invalid snapshot.
     EBrainState ChooseState(const FBotSnapshot& Snapshot, const FBrainMemory& Memory);
-
-    // Whether a state is a combat or survival emergency that may interrupt a lower state at once.
-    bool IsUrgentState(EBrainState State);
 
     // The difficulty of BotIndex under a percentage mix (Medium/Good/Elite weights).
     // Deterministic and evenly spread: BotIndex % 100 through the cumulative weights.

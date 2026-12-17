@@ -67,6 +67,43 @@ namespace
         return std::fabs(Left - Right) <= Epsilon;
     }
 
+    uint64_t TestPatternSignature(const CustomBots::FBuildPattern& Pattern)
+    {
+        uint64_t Hash = 1469598103934665603ull;
+        const auto Mix = [&Hash](uint64_t Value)
+        {
+            Hash ^= Value;
+            Hash *= 1099511628211ull;
+        };
+        Mix(static_cast<uint64_t>(Pattern.Id));
+        Mix(static_cast<uint64_t>(Pattern.Family));
+        Mix(static_cast<uint64_t>(Pattern.MinPhase));
+        Mix(static_cast<uint64_t>(Pattern.TargetHeight));
+        Mix(static_cast<uint64_t>(Pattern.Orientation));
+        Mix(static_cast<uint64_t>(Pattern.Order));
+        Mix(static_cast<uint64_t>(Pattern.TimingIndex));
+        Mix(static_cast<uint64_t>(Pattern.Timing * 10000.0f));
+        Mix(static_cast<uint64_t>(Pattern.NumSteps));
+        for (int32_t StepIndex = 0; StepIndex < Pattern.NumSteps && StepIndex < CustomBots::BuildPatternMaxSteps; ++StepIndex)
+        {
+            const CustomBots::FBuildStep& Step = Pattern.Steps[StepIndex];
+            Mix(static_cast<uint64_t>(Step.Move));
+            Mix(static_cast<uint64_t>(Step.MoveSeconds * 1000.0f));
+            Mix(static_cast<uint64_t>(Step.PieceDelay * 10000.0f));
+            Mix(static_cast<uint64_t>(Step.NumPieces));
+            for (int32_t PieceIndex = 0; PieceIndex < Step.NumPieces && PieceIndex < CustomBots::BuildPatternMaxPieces; ++PieceIndex)
+            {
+                const CustomBots::FBuildPieceSpec& Piece = Step.Pieces[PieceIndex];
+                Mix(static_cast<uint64_t>(Piece.Kind));
+                Mix(static_cast<uint64_t>(static_cast<int64_t>(Piece.Forward) + 16));
+                Mix(static_cast<uint64_t>(static_cast<int64_t>(Piece.Right) + 16));
+                Mix(static_cast<uint64_t>(static_cast<int64_t>(Piece.Level) + 16));
+                Mix(static_cast<uint64_t>(Piece.Orientation));
+            }
+        }
+        return Hash;
+    }
+
     bool ContainsPieceKind(const CustomBots::FBuildStep& Step, CustomBots::EBuildPieceKind Kind)
     {
         for (int32_t Index = 0; Index < Step.NumPieces; ++Index)
@@ -92,11 +129,6 @@ namespace
         Check(StateName(EBrainState::Regroup) == std::wstring(L"REGROUP"), "StateName(Regroup)", __LINE__);
         Check(StateName(EBrainState::Wander) == std::wstring(L"WANDER"), "StateName(Wander)", __LINE__);
         Check(StateName(static_cast<EBrainState>(200)) == std::wstring(L"UNKNOWN"), "StateName(unknown)", __LINE__);
-        Check(DifficultyName(EDifficulty::Medium) == std::wstring(L"Medium"), "DifficultyName(Medium)", __LINE__);
-        Check(DifficultyName(EDifficulty::Good) == std::wstring(L"Good"), "DifficultyName(Good)", __LINE__);
-        Check(DifficultyName(EDifficulty::Elite) == std::wstring(L"Elite"), "DifficultyName(Elite)", __LINE__);
-        Check(DifficultyName(static_cast<EDifficulty>(200)) == std::wstring(L"Unknown"), "DifficultyName(unknown)", __LINE__);
-
         FBrainMemory Memory;
         FBotSnapshot Snapshot;
         Snapshot.bWarmup = true;
@@ -148,12 +180,6 @@ namespace
         Snapshot.bHasPOI = false;
         Check(ChooseState(Snapshot, Memory) == EBrainState::Wander, "default Wander", __LINE__);
 
-        Check(IsUrgentState(EBrainState::Storm), "Storm is urgent", __LINE__);
-        Check(IsUrgentState(EBrainState::Regroup), "Regroup is urgent", __LINE__);
-        Check(IsUrgentState(EBrainState::Hunt), "Hunt is urgent", __LINE__);
-        Check(!IsUrgentState(EBrainState::Search), "Search is not urgent", __LINE__);
-        Check(!IsUrgentState(EBrainState::Wander), "Wander is not urgent", __LINE__);
-
         int32_t Medium = 0;
         int32_t Good = 0;
         int32_t Elite = 0;
@@ -188,10 +214,6 @@ namespace
         Check(Near(Zero.X, 0.0f) && Near(Zero.Y, 0.0f) && Near(Zero.Z, 0.0f), "Normalize zero", __LINE__);
         const FVector Unit = Normalize(FVector(3.0f, 4.0f, 0.0f));
         Check(Near(Unit.X, 0.6f) && Near(Unit.Y, 0.8f) && Near(Unit.Z, 0.0f), "Normalize 3-4-0", __LINE__);
-        Check(Near(HorizontalDistance(FVector(0.0f, 0.0f, 0.0f), FVector(3.0f, 4.0f, 100.0f)), 5.0f), "HorizontalDistance ignores Z", __LINE__);
-        Check(Near(YawFromTo(FVector(0.0f, 0.0f, 0.0f), FVector(0.0f, 10.0f, 0.0f)), 90.0f), "YawFromTo +Y", __LINE__);
-        Check(Near(std::fabs(YawFromTo(FVector(0.0f, 0.0f, 0.0f), FVector(-10.0f, 0.0f, 0.0f))), 180.0f), "YawFromTo -X", __LINE__);
-
         Check(Near(HorizontalReach(0.0f, 4.5f, 1600.0f), 0.0f), "HorizontalReach no height", __LINE__);
         Check(Near(HorizontalReach(1000.0f, 4.5f, 1600.0f), 7200.0f), "HorizontalReach nominal", __LINE__);
         Check(Near(HorizontalReach(1000.0f, 0.0f, 1600.0f), 160.0f), "HorizontalReach min fall time", __LINE__);
@@ -313,16 +335,16 @@ namespace
 
         FCombatMemory Turbo;
         Check(!ShouldTurboBuild(Turbo, 10.0f, 1.5f, 0.35f, 10, true), "turbo never damaged", __LINE__);
-        NoteDamaged(Turbo, &Wall, 9.0f);
-        Check(Near(Turbo.LastDamagedAt, 9.0f) && Turbo.LastAttacker.Get() == &Wall, "NoteDamaged stores attacker", __LINE__);
+        NoteDamaged(Turbo, 9.0f);
+        Check(Near(Turbo.LastDamagedAt, 9.0f), "NoteDamaged stores time", __LINE__);
         Check(ShouldTurboBuild(Turbo, 10.0f, 1.5f, 0.35f, 10, true), "turbo active", __LINE__);
         Check(!ShouldTurboBuild(Turbo, 10.0f, 1.5f, 0.35f, 0, true), "turbo no materials", __LINE__);
         Check(!ShouldTurboBuild(Turbo, 10.0f, 1.5f, 0.35f, 10, false), "turbo config off", __LINE__);
         Turbo.NextTurboBuildAt = 11.0f;
         Check(!ShouldTurboBuild(Turbo, 10.0f, 1.5f, 0.35f, 10, true), "turbo cooldown", __LINE__);
         Check(!ShouldTurboBuild(Turbo, 12.0f, 1.5f, 0.35f, 10, true), "turbo window expired", __LINE__);
-        NoteDamaged(Turbo, nullptr, 12.5f);
-        Check(Near(Turbo.LastDamagedAt, 12.5f) && Turbo.LastAttacker.Get() == &Wall, "NoteDamaged null keeps attacker", __LINE__);
+        NoteDamaged(Turbo, 12.5f);
+        Check(Near(Turbo.LastDamagedAt, 12.5f), "NoteDamaged updates time", __LINE__);
 
         Memory.RampFloors = 2;
         Check(CanAddRampFloor(Memory, 3), "ramp 2/3 allowed", __LINE__);
@@ -369,17 +391,6 @@ namespace
     void TestWeaponClassesAndSpread()
     {
         using namespace CustomBots;
-        Check(WeaponClassFromName(L"WID_Pistol_Standard", 1) == EWeaponClass::Pistol, "class pistol", __LINE__);
-        Check(WeaponClassFromName(L"WID_Pistol_Scavenger", 1) == EWeaponClass::SMG, "class scavenger SMG", __LINE__);
-        Check(WeaponClassFromName(L"WID_SMG_Compact", 1) == EWeaponClass::SMG, "class SMG", __LINE__);
-        Check(WeaponClassFromName(L"WID_Assault_Auto", 1) == EWeaponClass::AssaultRifle, "class AR", __LINE__);
-        Check(WeaponClassFromName(L"WID_Shotgun_Standard", 1) == EWeaponClass::Shotgun, "class shotgun", __LINE__);
-        Check(WeaponClassFromName(L"WID_Sniper_Bolt", 1) == EWeaponClass::Sniper, "class sniper", __LINE__);
-        Check(WeaponClassFromName(L"WID_Launcher_Rocket", 1) == EWeaponClass::Launcher, "class launcher", __LINE__);
-        Check(WeaponClassFromName(L"WID_Tool", 1) == EWeaponClass::Other, "class other", __LINE__);
-        Check(WeaponClassFromName(nullptr, 1) == EWeaponClass::Other, "class null other", __LINE__);
-        Check(WeaponClassFromName(nullptr, 8) == EWeaponClass::Shotgun, "class pellets shotgun", __LINE__);
-
         const FWeaponRangeBand ShotgunBand = WeaponRangeBand(EWeaponClass::Shotgun);
         const FWeaponRangeBand SniperBand = WeaponRangeBand(EWeaponClass::Sniper);
         const FWeaponRangeBand ARBand = WeaponRangeBand(EWeaponClass::AssaultRifle);
@@ -560,8 +571,6 @@ namespace
     void TestBuildFight()
     {
         using namespace CustomBots;
-        Check(BuildGrammarCombinationCount() > 1000000000ull, "grammar combinations > 1 billion", __LINE__);
-        Check(BuildGrammarCombinationCount() == 1382400000ull, "grammar combinations exact", __LINE__);
         Check(BuildPatternBookSize == 12, "pattern book size 12", __LINE__);
         Check(BuildPatternMaxSteps == 4 && BuildPatternMaxPieces == 8, "pattern limits", __LINE__);
 
@@ -574,25 +583,19 @@ namespace
         Check(BuildPhaseForAlive(1, 50, 20) == EBuildPhase::Full, "phase full at 1", __LINE__);
         Check(BuildPhaseForAlive(0, 50, 20) == EBuildPhase::None, "phase none at 0", __LINE__);
         Check(BuildPhaseForAlive(51, 20, 50) == EBuildPhase::Light && BuildPhaseForAlive(50, 20, 50) == EBuildPhase::Full, "phase clamps light above full", __LINE__);
-        Check(std::wstring(BuildPhaseName(EBuildPhase::None)) == L"none" && std::wstring(BuildPhaseName(EBuildPhase::Light)) == L"light"
-                && std::wstring(BuildPhaseName(EBuildPhase::Full)) == L"full",
-            "phase names", __LINE__);
-
         // Seed and book.
         const uint32_t SeedA = BuildSeedForBot(7, 0x12345600u);
         Check((SeedA & 0xFFu) == 7u && (SeedA & 0xFFFFFF00u) == 0x12345600u, "seed keeps lane and match seed", __LINE__);
         Check(BuildSeedForBot(7, 0x12345600u) == SeedA, "seed deterministic", __LINE__);
         Check(BuildSeedForBot(8, 0x12345600u) != SeedA, "different bots different seeds", __LINE__);
 
-        const FBuildPatternBook BookA = BuildPatternBook(SeedA);
-        const FBuildPatternBook BookAgain = BuildPatternBook(SeedA);
-        Check(BookA.Count == BuildPatternBookSize && BookA.Seed == SeedA, "book header", __LINE__);
         for (int32_t Index = 0; Index < BuildPatternBookSize; ++Index)
         {
-            Check(BuildPatternSignature(BookA.Patterns[Index]) == BuildPatternSignature(BookAgain.Patterns[Index]), "same seed same patterns", __LINE__);
-            Check(BookA.Patterns[Index].Id == Index && BookA.Patterns[Index].Seed == SeedA, "pattern id and seed", __LINE__);
+            const FBuildPattern First = BuildPatternForSeed(SeedA, Index);
+            const FBuildPattern Again = BuildPatternForSeed(SeedA, Index);
+            Check(TestPatternSignature(First) == TestPatternSignature(Again), "same seed same patterns", __LINE__);
+            Check(First.Id == Index && First.Seed == SeedA, "pattern id and seed", __LINE__);
         }
-        Check(BuildPatternSignature(BuildPatternForSeed(SeedA, 0)) == BuildPatternSignature(BookA.Patterns[0]), "book matches generator", __LINE__);
 
         // Invariants and family coverage.
         std::set<int32_t> Families;
@@ -600,9 +603,9 @@ namespace
         int32_t BadPatterns = 0;
         for (int32_t Index = 0; Index < BuildPatternBookSize; ++Index)
         {
-            const FBuildPattern& Pattern = BookA.Patterns[Index];
+            const FBuildPattern Pattern = BuildPatternForSeed(SeedA, Index);
             Families.insert(static_cast<int32_t>(Pattern.Family));
-            BookSignatures.insert(BuildPatternSignature(Pattern));
+            BookSignatures.insert(TestPatternSignature(Pattern));
             if (Pattern.NumSteps < 1 || Pattern.NumSteps > BuildPatternMaxSteps || Pattern.TargetHeight < 1 || Pattern.TargetHeight > 4
                 || Pattern.Orientation > 3 || Pattern.Order < 0 || Pattern.Order > 3 || Pattern.TimingIndex < 0 || Pattern.TimingIndex > 15
                 || Pattern.Timing < 0.04f || Pattern.Timing > 0.13f)
@@ -644,14 +647,18 @@ namespace
         Check(BadPatterns == 0, "pattern invariants", __LINE__);
         Check(BookSignatures.size() == static_cast<size_t>(BuildPatternBookSize), "book patterns unique", __LINE__);
         Check(Families.size() == static_cast<size_t>(EBuildFamily::Count), "book covers all families", __LINE__);
-        Check(ContainsPieceKind(BookA.Patterns[4].Steps[BookA.Patterns[4].NumSteps - 1], EBuildPieceKind::Cone), "low health box has a cone", __LINE__);
-        Check(ContainsPieceKind(BookA.Patterns[3].Steps[0], EBuildPieceKind::Ramp)
-                && ContainsPieceKind(BookA.Patterns[3].Steps[BookA.Patterns[3].NumSteps - 1], EBuildPieceKind::Wall),
+        const FBuildPattern BoxPattern = BuildPatternForSeed(SeedA, 4);
+        Check(ContainsPieceKind(BoxPattern.Steps[BoxPattern.NumSteps - 1], EBuildPieceKind::Cone), "low health box has a cone", __LINE__);
+        const FBuildPattern HighGroundPattern = BuildPatternForSeed(SeedA, 3);
+        Check(ContainsPieceKind(HighGroundPattern.Steps[0], EBuildPieceKind::Ramp)
+                && ContainsPieceKind(HighGroundPattern.Steps[HighGroundPattern.NumSteps - 1], EBuildPieceKind::Wall),
             "ramp then wall high ground", __LINE__);
-        Check(ContainsPieceKind(BookA.Patterns[7].Steps[0], EBuildPieceKind::Ramp)
-                && ContainsPieceKind(BookA.Patterns[7].Steps[BookA.Patterns[7].NumSteps - 1], EBuildPieceKind::Wall),
+        const FBuildPattern FarPattern = BuildPatternForSeed(SeedA, 7);
+        Check(ContainsPieceKind(FarPattern.Steps[0], EBuildPieceKind::Ramp)
+                && ContainsPieceKind(FarPattern.Steps[FarPattern.NumSteps - 1], EBuildPieceKind::Wall),
             "far ramp and wall", __LINE__);
-        Check(ContainsPieceKind(BookA.Patterns[8].Steps[0], EBuildPieceKind::Ramp) && BookA.Patterns[8].Steps[0].Move == EBuildMove::PushJump,
+        const FBuildPattern JumpPattern = BuildPatternForSeed(SeedA, 8);
+        Check(ContainsPieceKind(JumpPattern.Steps[0], EBuildPieceKind::Ramp) && JumpPattern.Steps[0].Move == EBuildMove::PushJump,
             "jump fight pushes and jumps", __LINE__);
 
         // 99 bots: unique lanes and unique pattern signatures.
@@ -661,10 +668,9 @@ namespace
         {
             const uint32_t Seed = BuildSeedForBot(Bot, 0xABCDEF00u);
             AllSeeds.insert(Seed);
-            const FBuildPatternBook Book = BuildPatternBook(Seed);
             for (int32_t Index = 0; Index < BuildPatternBookSize; ++Index)
             {
-                AllSignatures.insert(BuildPatternSignature(Book.Patterns[Index]));
+                AllSignatures.insert(TestPatternSignature(BuildPatternForSeed(Seed, Index)));
             }
         }
         Check(AllSeeds.size() == 99, "99 bots unique seeds", __LINE__);
@@ -672,11 +678,11 @@ namespace
         bool bSameAtSameIndex = false;
         for (int32_t Bot = 0; Bot < 99 && !bSameAtSameIndex; ++Bot)
         {
-            const FBuildPatternBook Left = BuildPatternBook(BuildSeedForBot(Bot, 0xABCDEF00u));
-            const FBuildPatternBook Right = BuildPatternBook(BuildSeedForBot((Bot + 1) % 99, 0xABCDEF00u));
+            const uint32_t LeftSeed = BuildSeedForBot(Bot, 0xABCDEF00u);
+            const uint32_t RightSeed = BuildSeedForBot((Bot + 1) % 99, 0xABCDEF00u);
             for (int32_t Index = 0; Index < BuildPatternBookSize; ++Index)
             {
-                if (BuildPatternSignature(Left.Patterns[Index]) == BuildPatternSignature(Right.Patterns[Index]))
+                if (TestPatternSignature(BuildPatternForSeed(LeftSeed, Index)) == TestPatternSignature(BuildPatternForSeed(RightSeed, Index)))
                 {
                     bSameAtSameIndex = true;
                 }
@@ -691,7 +697,7 @@ namespace
         Situation.bHasWeapon = true;
         Situation.Materials = 150;
         const FBuildFightDecision LightWall = ChooseBuildFight(Situation, SeedA, 0, EBuildPhase::Light, 8, 4500.0f, 30, 25.0f, 0.12f, 0.5f);
-        Check(LightWall.bEngage && LightWall.Family == EBuildFamily::SimpleWall && LightWall.PatternIndex == 0 && LightWall.Phase == EBuildPhase::Light,
+        Check(LightWall.bEngage && LightWall.Family == EBuildFamily::SimpleWall && LightWall.PatternIndex == 0,
             "light phase simple wall", __LINE__);
         Situation.bBeingShot = true;
         const FBuildFightDecision LightReplace = ChooseBuildFight(Situation, SeedA, 0, EBuildPhase::Light, 8, 4500.0f, 30, 25.0f, 0.12f, 0.5f);
@@ -836,9 +842,8 @@ namespace
             {
                 const auto BrainStart = std::chrono::steady_clock::now();
                 FBotLoad& State = Load[Bot];
-                State.Snapshot.Now = static_cast<float>(Tick) / 30.0f;
                 State.Snapshot.bEnemyVisible = ((Tick + Bot) % 4) != 0;
-                State.Snapshot.EnemyDistance = 500.0f + static_cast<float>((Bot * 37) % 3000);
+                const float EnemyDistance = 500.0f + static_cast<float>((Bot * 37) % 3000);
                 State.Snapshot.Health = 20.0f + static_cast<float>((Tick + Bot * 13) % 81);
                 State.Snapshot.Materials = 150;
                 State.Snapshot.bNeedsHeal = State.Snapshot.Health < 35.0f;
@@ -847,7 +852,7 @@ namespace
                 const EBuildPhase Phase = BuildPhaseForAlive(99 - (Tick / 36), 50, 20);
                 FBuildFightSituation Situation;
                 Situation.Health = State.Snapshot.Health;
-                Situation.EnemyDistance = State.Snapshot.EnemyDistance;
+                Situation.EnemyDistance = EnemyDistance;
                 Situation.bEnemyVisible = State.Snapshot.bEnemyVisible;
                 Situation.bBeingShot = ((Tick + Bot) % 7) == 0;
                 Situation.bHasWeapon = true;
@@ -859,7 +864,7 @@ namespace
                 {
                     ++State.Counter;
                     const FBuildPattern Pattern = BuildPatternForSeed(Decision.Seed, Decision.PatternIndex);
-                    const uint64_t Signature = BuildPatternSignature(Pattern);
+                    const uint64_t Signature = TestPatternSignature(Pattern);
                     (void)Signature;
                 }
                 const auto BrainEnd = std::chrono::steady_clock::now();
@@ -896,11 +901,10 @@ namespace
         Check(!NoteGunfireNoise(Memory, FVector(), nullptr, FVector(), 1.0f, 8000.0f, 2500.0f), "missing shooter ignored", __LINE__);
         NoteTargetSeen(Memory, nullptr, FVector(), 1.0f);
         Check(!HasLiveMemory(Memory, 1.0f, 5.0f), "missing target not remembered", __LINE__);
-        NoteDamaged(Memory, nullptr, 2.0f);
-        Check(Memory.LastAttacker.Get() == nullptr && Near(Memory.LastDamagedAt, 2.0f), "missing attacker ignored", __LINE__);
+        NoteDamaged(Memory, 2.0f);
+        Check(Near(Memory.LastDamagedAt, 2.0f), "damage time stored without attacker", __LINE__);
         Check(TrapKindOf(nullptr) == ETrapKind::None, "missing trap definition ignored", __LINE__);
         Check(!IsReadableBotName(nullptr), "missing bot name rejected", __LINE__);
-        Check(WeaponClassFromName(nullptr, 1) == EWeaponClass::Other, "missing weapon definition defaults", __LINE__);
         Check(Near(KeepAwayDistance(EWeaponClass::Sniper, false), 0.0f), "missing sight has no keep away", __LINE__);
         const FTargetAimError NoTarget = TargetMotionAimError(EWeaponClass::Other, 0.0f, 0.0f, false, 0.0f, false);
         Check(Near(NoTarget.Side, 0.0f) && Near(NoTarget.Vertical, 0.0f), "missing target velocity is exact", __LINE__);

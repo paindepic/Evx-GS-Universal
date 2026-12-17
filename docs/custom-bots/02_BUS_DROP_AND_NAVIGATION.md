@@ -1,5 +1,8 @@
 # 02 — Saut du bus, chute et navigation
 
+> [!WARNING]
+> **Projet en alpha — en construction et en test. Rien n'est garanti.** Les fonctionnalités décrites ici peuvent être incomplètes ou changer ; le comportement en jeu n'est pas garanti.
+
 Ce document spécifie le calcul du saut optimal du bus, la descente en piqué,
 la casse du toit à l'atterrissage, les déplacements humains et la récolte en
 mouvement. Code : `CustomBotsNavigation.h/.cpp`, paramètres : section
@@ -206,7 +209,7 @@ Critères en match (à faire sur Windows après compilation) :
 
 ## 8. Statut d'implémentation
 
-Fourni : `Normalize`, `HorizontalDistance`, `YawFromTo`, `HorizontalReach`,
+Fourni : `Normalize`, `HorizontalReach`,
 `ComputeBusJump`, `DiveSteering`, `LookAroundYaw`, `ShouldSprintJump`,
 `ShouldHarvestInMotion`, `UnstickDirection`, et depuis la v1.11.0
 `ClassifySlope`, `POIArrivalRadius`, `VehicleExitPoint`,
@@ -226,4 +229,6 @@ visée) ; `ShouldHarvestInMotion` et `materialHarvestTarget` pilotent `Harvest` 
 `ClassifySlope` est branché dans `IsSteepSlopeAhead`, `POIArrivalRadius` et le
 focus `TravelToPOI` dans `SelectNextPOI`, et `VehicleExitPoint` dans
 `PlacePawnBesideVehicle` après chaque sortie de véhicule. Tests portables
-verts ; comportement en jeu non vérifié ici.
+verts ; comportement en jeu non vérifié ici. Nettoyage v1.11.1 :
+`HorizontalDistance` et `YawFromTo`, jamais appelés en production, ont été
+retirés.

@@ -37,8 +37,6 @@ namespace CustomBots
         Count
     };
 
-    const wchar_t* DifficultyName(EDifficulty Difficulty);
-
     // End-of-match counters (one log line from CustomBotsRuntime::OnMatchEnded): bots tracked, entries into each
     // state, brain updates, time spent in the brain and reports deferred by the frame budget.
     struct FMatchSummary
@@ -64,9 +62,6 @@ namespace CustomBots
     // live manager and controller; never from hard-coded transitions or offsets.
     struct FBotSnapshot
     {
-        float Now = 0.0f;
-        FVector Location;
-
         float Health = 100.0f;
         float Shield = 0.0f;
         int32_t Materials = 0;
@@ -89,7 +84,6 @@ namespace CustomBots
         bool bEnemyPresent = false;
         bool bEnemyVisible = false;
         FVector EnemyLocation;
-        float EnemyDistance = 0.0f;
 
         bool bLootNearby = false;
         FVector LootLocation;
@@ -98,7 +92,6 @@ namespace CustomBots
         FVector ContainerLocation;
 
         bool bHarvestTargetAvailable = false;
-        FVector HarvestLocation;
 
         bool bHasPOI = false;
         FVector POILocation;

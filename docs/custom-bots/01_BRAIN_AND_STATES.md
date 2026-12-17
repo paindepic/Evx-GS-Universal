@@ -114,7 +114,7 @@ fichiers partagés est entourée de `#if WITH_SERVER_CODE`.
 | --- | --- |
 | `CustomBotsTypes.h/.cpp` | Enums `EBrainState` (9 états), `EDifficulty`, noms lisibles, snapshot `FBotSnapshot`. |
 | `CustomBotsConfig.h/.cpp` | Lecture de `bots_config.json`, valeurs par défaut, bornes, journal. |
-| `CustomBotsBrain.h/.cpp` | `ChooseState`, `IsUrgentState`, `DifficultyForIndex`, `ResolveSkillLevel`. |
+| `CustomBotsBrain.h/.cpp` | `ChooseState`, `DifficultyForIndex`, `ResolveSkillLevel`. |
 | `CustomBotsNavigation.h/.cpp` | Saut du bus, piqué, sprint-jump, Look Around, récolte en mouvement, contournement. |
 | `CustomBotsCombat.h/.cpp` | Cône de vision, `LineTrace` strict, mémoire de cible, audio, Turbo-Build, combo, Box-Take. |
 | `CustomBotsSurvival.h/.cpp` | Ordre de soin, rotation de tempête, Endgame Tarp, véhicules, utilitaires. |
@@ -201,7 +201,7 @@ moteur :
   `NotifyGunfire`, qui note le tir (`NoteGunfireNoise`) pour les bots ennemis
   dans `hearingRadius` ; un balayage de secours dans `OnManagerTick`
   (`PollWeaponWatchers`) compare `AmmoCount` au tick précédent si un délégué
-  manque sur un build ;
+  manque sur un build, un seul avertissement est journalisé (jamais un par tick) et le balayage `AmmoCount` prend le relais ;
 - les bruits de pas et autres bruits tiers sont lus par réflexion dans
   `UAISense_Hearing::NoiseEvents` (même chaîne
   `PerceptionSystem -> Senses -> AISense_Hearing` que `DescribeHearingSenses`
@@ -308,15 +308,13 @@ Conséquences voulues :
   soin.
 - `TravelToPOI` ne démarre que lorsque le loot et la récolte sont faits.
 
-`IsUrgentState(State)` retourne vrai pour `Storm`, `Regroup`, `Hunt`.
-
 ### 3.2 Snapshot (source de chaque champ)
 
 `FBotSnapshot` est construit par `CustomBots::RunBotThink` :
 
 | Champ | Source |
 | --- | --- |
-| `Location`, `Health`, `Shield` | `AFortPlayerPawnAthena::GetTransform().GetLocation()`, `GetHealth()`, `GetShield()` |
+| `Health`, `Shield` | `AFortPlayerPawnAthena::GetHealth()`, `GetShield()` |
 | `Materials` | `FCoreAthenaBotController::GetMaterialCount()` |
 | `bWarmup` | `FCoreAthenaBotManager::IsWarmup()` |
 | `bDead` | `!FCoreAthenaBotController::IsAlive()` |
@@ -692,12 +690,13 @@ Intégration des exécuteurs (mise à jour) :
   Tremplin, Grappin, **Bulle protectrice** via l'`AbilitySet` du gadget) et
   `CustomBotsTrapTick` pose les pièges au sol, sur un mur entre le bot et
   l'ennemi ou sous un plafond (`TrapKindOf`, doc 04) ;
-- **construction par bot (v1.9.0)** : graine à la création, carnet de 12
-  patterns par bot, grammaire calculée de plus d'un milliard de combinaisons,
-  familles (rampe puis mur, boîte rare, mur au premier tir, rampe en tirant,
-  rampe et mur de loin, combat en saut majoritaire, sniper posté), phases par
-  vivants (`buildPhaseLightAlive` 50, `buildPhaseFullAlive` 20), logs
-  pattern/famille/graine/phase et test de charge 99 bots (doc 06) ;
+- **construction par bot (v1.9.0)** : graine à la création, 12 patterns par
+  bot générés à la demande depuis la graine (`BuildPatternForSeed`), familles
+  (rampe puis mur, boîte rare, mur au premier tir, rampe en tirant, rampe et
+  mur de loin, combat en saut majoritaire, sniper posté), phases par vivants
+  (`buildPhaseLightAlive` 50, `buildPhaseFullAlive` 20) et test de charge
+  99 bots (doc 06) ; les logs de debug par pattern ont été retirés en
+  v1.11.1 ;
 - **réaction aux joueurs, tirs et bruit (v1.8.0)** : tirs captés par les
   délégués natifs `OnWeaponEquippedDelegate` / `OnLocalAmmoChanged` et par le
   balayage `AmmoCount` de secours, bruits de pas lus dans `NoiseEvents`,
@@ -723,6 +722,14 @@ Intégration des exécuteurs (mise à jour) :
   `TravelToPOI`, sortie de véhicule replacée au sol à côté du véhicule,
   gardes contre les acteurs manquants et `team.teamSize` = 2 (duos) par défaut
   (docs 02, 03, 04, 05).
+- **nettoyage (v1.11.1)** : helpers morts supprimés (`IsUrgentState`,
+  `DifficultyName`, `BuildPatternBook`, `BuildGrammarCombinationCount`,
+  `BuildPatternSignature`, `BuildPieceKindName`, `WeaponClassFromName`,
+  `HorizontalDistance`, `YawFromTo`, `ResetConfig`, `BuildOverheadLabel`,
+  `FormatOverheadLabel`), champs mémoire et snapshot jamais lus retirés, logs
+  de pattern supprimés et avertissement unique si un délégué de tir manque
+  (balayage `AmmoCount` en repli). Checklist de test :
+  [`TEST_VENDREDI.md`](TEST_VENDREDI.md).
 
 Limites connues et travail restant :
 

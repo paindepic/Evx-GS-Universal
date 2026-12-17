@@ -1,5 +1,8 @@
 # 04 — Survie, véhicules et objets utilitaires
 
+> [!WARNING]
+> **Projet en alpha — en construction et en test. Rien n'est garanti.** Les fonctionnalités décrites ici peuvent être incomplètes ou changer ; le comportement en jeu n'est pas garanti.
+
 Code : `CustomBotsSurvival.h/.cpp`. Paramètres : section `survival` de
 `bots_config.json` (et `combat`/`navigation` pour les seuils liés).
 

@@ -17,18 +17,6 @@ namespace CustomBots
         return FVector(V.X * Scale, V.Y * Scale, V.Z * Scale);
     }
 
-    float HorizontalDistance(const FVector& A, const FVector& B)
-    {
-        const float DX = B.X - A.X;
-        const float DY = B.Y - A.Y;
-        return FMath::Sqrt(DX * DX + DY * DY);
-    }
-
-    float YawFromTo(const FVector& From, const FVector& To)
-    {
-        return FMath::Atan2(To.Y - From.Y, To.X - From.X) * (180.0f / 3.1415926535897932f);
-    }
-
     float HorizontalReach(float HeightAboveGround, float FallTimeSeconds, float GlideSpeed)
     {
         // Horizontal distance covered while falling for FallTimeSeconds at GlideSpeed.

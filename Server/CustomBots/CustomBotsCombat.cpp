@@ -9,7 +9,6 @@
 #include "Pawns/FortPawn.h"
 
 #include <cmath>
-#include <string>
 
 namespace CustomBots
 {
@@ -110,13 +109,9 @@ namespace CustomBots
         return Target && !Target->bIsDying && !Target->IsDead() && Now - Memory.LastSeenAt <= MemorySeconds;
     }
 
-    void NoteDamaged(FCombatMemory& Memory, const AFortPawn* Attacker, float Now)
+    void NoteDamaged(FCombatMemory& Memory, float Now)
     {
         Memory.LastDamagedAt = Now;
-        if (Attacker)
-        {
-            Memory.LastAttacker = TWeakObjectPtr<AFortPawn>(const_cast<AFortPawn*>(Attacker));
-        }
     }
 
     bool ShouldTurboBuild(const FCombatMemory& Memory, float Now, float WindowSeconds, float CooldownSeconds, int32_t Materials, bool bConfigEnabled)
@@ -207,41 +202,6 @@ namespace CustomBots
     {
         // Mid-height on the wall between the two, biased to the enemy's side.
         return FVector(EnemyLocation.X, EnemyLocation.Y, EnemyLocation.Z + 45.0f);
-    }
-
-    EWeaponClass WeaponClassFromName(const wchar_t* Name, int32_t Pellets)
-    {
-        if (!Name)
-        {
-            return Pellets > 1 ? EWeaponClass::Shotgun : EWeaponClass::Other;
-        }
-        const std::wstring Text(Name);
-        const auto Has = [&Text](const wchar_t* Token) { return Text.find(Token) != std::wstring::npos; };
-        if (Has(L"Shotgun") || Pellets > 1)
-        {
-            return EWeaponClass::Shotgun;
-        }
-        if (Has(L"Sniper"))
-        {
-            return EWeaponClass::Sniper;
-        }
-        if (Has(L"Assault"))
-        {
-            return EWeaponClass::AssaultRifle;
-        }
-        if (Has(L"Pistol_AutoHeavy") || Has(L"Pistol_Scavenger") || Has(L"SMG"))
-        {
-            return EWeaponClass::SMG;
-        }
-        if (Has(L"Pistol"))
-        {
-            return EWeaponClass::Pistol;
-        }
-        if (Has(L"Launcher"))
-        {
-            return EWeaponClass::Launcher;
-        }
-        return EWeaponClass::Other;
     }
 
     FWeaponRangeBand WeaponRangeBand(EWeaponClass WeaponClass)

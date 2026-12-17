@@ -604,10 +604,4 @@ namespace CustomBots
         }
         return GConfig;
     }
-
-    void ResetConfig()
-    {
-        GLoaded = false;
-        GConfig = FConfig();
-    }
 }

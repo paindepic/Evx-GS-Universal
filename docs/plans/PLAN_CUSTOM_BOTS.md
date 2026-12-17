@@ -8,6 +8,17 @@ Référence technique : `docs/custom-bots/01_BRAIN_AND_STATES.md` à
 
 ## 0. Statut d'intégration (mis à jour)
 
+- **Nettoyage et préparation du test (v1.11.1)** : suppression des helpers
+  jamais appelés en production (`IsUrgentState`, `DifficultyName`,
+  `WeaponClassFromName`, `BuildPieceKindName`, `BuildGrammarCombinationCount`,
+  `BuildPatternBook`, `BuildPatternSignature`, `HorizontalDistance`,
+  `YawFromTo`, `ResetConfig`, `BuildOverheadLabel`, `FormatOverheadLabel`),
+  des champs de mémoire et de snapshot jamais lus et des logs de debug par
+  pattern (avec leurs métadonnées de file) ; un seul avertissement si un
+  délégué de tir manque, avec le balayage `AmmoCount` en repli sans spam ni
+  crash ; README FR/EN, docs 01 à 06, plan et CHANGELOG alignés ; checklist
+  `docs/custom-bots/TEST_VENDREDI.md` ajoutée. Tests portables et JSON verts ;
+  comportement en jeu non vérifié sans Fortnite.
 - **Combat par classe, navigation et robustesse (v1.11.0)** : bandes de portée
   et dispersion de repli par classe d'arme (pistolet 8-40 m, PM 10-32 m,
   fusil d'assaut 25-80 m, pompe 7-14 m, sniper 55-220 m avec recul sous 20 m,
@@ -36,15 +47,14 @@ Référence technique : `docs/custom-bots/01_BRAIN_AND_STATES.md` à
   `Sparring <Prénom>`. Tests portables et JSON verts, compilation CI et
   release v1.10.0 ; comportement en jeu non vérifié sans Fortnite.
 - **Construction par bot (v1.9.0)** : graine à la création
-  (`BuildSeedForBot`), carnet de 12 patterns par bot (`BuildPatternBook`),
-  grammaire calculée de **1 382 400 000** combinaisons (5 types de pièces,
-  ordre, offsets, niveau, hauteur, orientation, timing), 10 familles
-  (`simple-wall`, `short-ramp`, `wall-replace`, `ramp-wall-high-ground`,
-  `low-health-box` rare sous 25 PV, `first-hit-wall`, `ramp-height-fire`,
-  `far-ramp-wall`, `jump-fight` majoritaire, `sniper-posted`), phases par
-  vivants (`buildPhaseLightAlive` 50, `buildPhaseFullAlive` 20) sans chrono,
-  logs pattern/famille/graine/phase à chaque construction, saut de combat
-  jusqu'à 18 m avec balles ratées en l'air, mur au premier tir remplacé avec
+  (`BuildSeedForBot`), 12 patterns par bot générés à la demande
+  (`BuildPatternForSeed` : 5 types de pièces, ordre, offsets, niveau,
+  hauteur, orientation, timing), 10 familles (`simple-wall`, `short-ramp`,
+  `wall-replace`, `ramp-wall-high-ground`, `low-health-box` rare sous 25 PV,
+  `first-hit-wall`, `ramp-height-fire`, `far-ramp-wall`, `jump-fight`
+  majoritaire, `sniper-posted`), phases par vivants
+  (`buildPhaseLightAlive` 50, `buildPhaseFullAlive` 20) sans chrono,
+  saut de combat jusqu'à 18 m avec balles ratées en l'air, mur au premier tir remplacé avec
   cooldown 0,15 s, boîte rare et sniper posté. Test portable de charge 99 bots
   (1800 ticks, 178 200 mises à jour du cerveau) : budget de 15 ms non
   dépassé, 0 report. Tests portables et JSON verts, compilation CI et release
@@ -128,7 +138,7 @@ Référence technique : `docs/custom-bots/01_BRAIN_AND_STATES.md` à
   marque joueur, règle son équipe et consomme le piège (`survival.trapsEnabled`,
   `trapPlaceDistance`, `trapCooldown`). Vérifié localement sur le module pur
   (`ShouldPlaceTrap`, `ChooseUtility`) ; compilation CI et boot restent à faire.
-- **Build fight (v1.2.0, remplacé par la grammaire v1.9.0)** :
+- **Build fight (v1.2.0, remplacé par les patterns générés v1.9.0)** :
   `CustomBotsBuildFight.h/.cpp` (10 archétypes × 100 variantes = 1000 patterns
   aux layouts de pièces uniques, choix par situation, 4 styles de bot,
   permutation propre à chaque bot) et

@@ -1,5 +1,39 @@
 # Changelog — Evx (EvolutionX)
 
+> **Projet en alpha — en construction et en test. Rien n'est garanti.**
+
+## [v1.11.1] — 17 décembre 2026
+
+### CustomBots — Nettoyage et préparation du test
+
+- **Code mort supprimé** : helpers jamais appelés en production
+  (`IsUrgentState`, `DifficultyName`, `WeaponClassFromName`,
+  `BuildPieceKindName`, `BuildGrammarCombinationCount`, `BuildPatternBook`,
+  `BuildPatternSignature`, `HorizontalDistance`, `YawFromTo`, `ResetConfig`,
+  `BuildOverheadLabel`, `FormatOverheadLabel`) et champs de `FBrainMemory`,
+  `FBotSnapshot` et `FCombatMemory` jamais lus (`StateEnteredAt`,
+  `LastThinkAt`, `Difficulty`, `Now`, `Location`, `EnemyDistance`,
+  `HarvestLocation`, `LastAttacker`, `LastTurboBuildAt`, `bBoxTakeActive`).
+  Aucun champ de configuration n'était mort.
+- **Logs de debug retirés** : les lignes par pattern de build fight
+  (`starts build pattern`, `build pattern ... family ... seed ... phase`) et
+  les métadonnées de file devenues inutiles sont supprimées. Les lignes
+  d'action du contrôleur restent plafonnées.
+- **Délégué manquant** : `InitDelegateNatives` journalise un seul
+  avertissement si un délégué de tir manque (jamais un par tick) ; le
+  balayage `AmmoCount` de `OnManagerTick` reste le repli silencieux, sans
+  crash ni spam. Les défauts de config (`teamSize` 2, seuils de soins,
+  retraite 40, tempête 600, réanimation 50 m, phases 50/20) sont inchangés.
+- **Docs et checklist** : README FR/EN, docs 01 à 06, plan et CHANGELOG
+  alignés sur le code réel, statut alpha en test visible dans chaque doc ;
+  ajout de `docs/custom-bots/TEST_VENDREDI.md` (checklist numérotée d'une
+  manche). Tests portables, JSON et CI verts ; release v1.11.1 avec les trois
+  DLL.
+- **Non vérifié en jeu** : le comportement en match réel et l'absence de
+  spam restent à confirmer au test Windows/Fortnite.
+
+Evx ❤️
+
 ## [v1.11.0] — 17 décembre 2026
 
 ### CustomBots — Combat crédible, navigation fiable et robustesse
@@ -129,18 +163,17 @@ Evx ❤️
 
 - **Graine et connaissance partielle** : chaque bot reçoit à sa création une
   graine dérivée du seed de match et de son emplacement (`BuildSeedForBot`,
-  octet bas = voie du bot). Il ne connaît qu'un carnet de **12 patterns**
-  générés depuis cette graine (`BuildPatternBook`) ; deux bots d'un même
+  octet bas = voie du bot). Il utilise **12 patterns** générés à la demande
+  depuis cette graine (`BuildPatternForSeed`) ; deux bots d'un même
   lobby ont des voies et des signatures de patterns distinctes, et une même
   graine redonne exactement les mêmes patterns pendant toute la manche.
-- **Grammaire de patterns** : un pattern se décrit par ses pièces (mur,
-  rampe, plancher, toit, cône), leur ordre, leurs offsets avant/droite, le
-  niveau, la hauteur visée, l'orientation et le timing. Le nombre de
-  combinaisons est **calculé** (`BuildGrammarCombinationCount` =
-  1 382 400 000, plus d'un milliard) et non écrit pattern par pattern. Les
-  pièces restent posées par le placement natif du contrôleur
-  (`StartBuildingQueue` / `TickBuildingQueue`), coûtent des matériaux et sont
-  destructibles.
+- **Patterns générés** : un pattern se décrit par ses pièces (mur, rampe,
+  plancher, toit, cône), leur ordre, leurs offsets avant/droite, le niveau, la
+  hauteur visée, l'orientation et le timing. Douze patterns par bot sont
+  générés de façon déterministe depuis la graine (`BuildPatternForSeed`), sans
+  table écrite à la main. Les pièces restent posées par le placement natif du
+  contrôleur (`StartBuildingQueue` / `TickBuildingQueue`), coûtent des
+  matériaux et sont destructibles.
 - **Familles couvertes** : `ramp-wall-high-ground` (rampe puis mur, montée et
   tir du haut sur l'ennemi lointain), `low-health-box` (boîte seulement sous
   `buildFightTurtleHealth` = 25 PV, tirage rare `buildFightBoxChance` = 0,12
@@ -158,19 +191,17 @@ Evx ❤️
   légers au milieu (mur simple, rampe courte, remplacement), patterns
   complets en fin. Le libellé `TURBO-BUILD` et les constructions défensives
   suivent les mêmes seuils.
-- **Logs de construction** : chaque construction loggue le pattern, la
-  famille, la graine et la phase (`build pattern %d family %s seed %u phase
-  %s`), avec les métadonnées stockées dans la file de construction ; le
-  démarrage d'un pattern loggue aussi sa hauteur, son orientation et son
-  timing.
+- **Logs de construction** : ces lignes de debug par pattern ont été
+  retirées en v1.11.1 pour éviter tout spam ; seules les lignes d'action
+  plafonnées du contrôleur restent.
 - **Test de charge 99 bots** : scénario portable ajouté à
   `tools/tests/custombots/test_custombots.cpp` (99 bots, 1800 ticks,
   178 200 mises à jour du cerveau) : temps moyen du cerveau par bot et par
   tick, tick moyen, tick max et reports par rapport au budget de 15 ms. Les
   chiffres mesurés sont dans la réponse de livraison et dans le journal du
   test ; le budget n'est pas dépassé, aucune optimisation n'a été nécessaire.
-- **Tests et documentation** : tests portables étendus (grammaire > 1
-  milliard, carnet de 12 patterns, 99 bots aux signatures uniques, familles,
+- **Tests et documentation** : tests portables étendus (12 patterns par bot,
+  99 bots aux patterns uniques, familles,
   boîte rare, saut majoritaire, phases par vivants, saut de combat, nouvelles
   signatures combat/mur, charge 99 bots) et validation JSON mise à jour
   (`buildSeed`, `buildPhaseLightAlive`, `buildPhaseFullAlive`,
