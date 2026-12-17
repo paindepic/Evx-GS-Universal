@@ -4,8 +4,10 @@
 #include "Athena/AI/AthenaAISystem.h"
 #include "Athena/AI/AthenaNavSystem.h"
 #include "Athena/AI/CoreAthenaBotManager.h"
+#if WITH_SERVER_CODE
 #include "CustomBots/CustomBotsConfig.h"
 #include "CustomBots/CustomBotsRuntime.h"
+#endif
 #include "Athena/AI/FortAthenaAIBotCustomizationData.h"
 #include "Athena/AI/FortAthenaAIBotEvaluator_Loot.h"
 #include "Athena/AI/FortAthenaBTService_PickUpLoot.h"
@@ -438,7 +440,11 @@ bool AFortAthenaAIBotController::RunBehaviorTree(UObject* BTAsset)
 {
     // CustomBots owns this bot: Epic's behavior tree never starts on it (warmup, bus, respawn, revive, rift).
     const FCoreAthenaBotManager* const CoreBots = FCoreAthenaBotManager::Get();
+#if WITH_SERVER_CODE
     if (CoreBots && CoreBots->IsNativeBotTakenOver(this) && CustomBots::IsEnabled())
+#else
+    if (CoreBots && CoreBots->IsNativeBotTakenOver(this))
+#endif
     {
         return false;
     }
