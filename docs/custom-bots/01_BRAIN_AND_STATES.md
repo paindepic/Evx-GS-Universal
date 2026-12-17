@@ -8,7 +8,10 @@ Ce document analyse d'abord comment `Server/` (`Core.dll`, cible du projet
 match et la réflexion UE4 d'Evx (base CoreV2).
 Il décrit ensuite le module isolé `Server/CustomBots/` : ses 4 ancrages, sa
 machine à 9 états, le mix de difficulté par partie et la structure complète de
-`bots_config.json`. Cible : Evx 10.40 → Chapitre 2 12.41, via la réflexion
+`bots_config.json`. Cible : Evx 10.40 → Chapitre 2 12.41 (variante vérifiée
+SDK) ; les autres 12.x (12.00, 12.10, 12.21, 12.30) passent par la même
+réflexion dynamique et les replis d'accesseurs (`03_COMBAT_AND_TURBO_BUILDING.md`
+§0.3–0.5).
 dynamique native (aucun offset spécifique à une seule version).
 
 Le module vit dans `Server/CustomBots/` et compile uniquement dans `Core.dll`
@@ -195,7 +198,23 @@ Règles appliquées :
 - **Portabilité 10.40 → 12.41** : les signatures varient d'une version à
   l'autre ; seules les API publiques stables de Core et les accesseurs
   `Has...`/`GetMember_...` sont utilisés. Les classes absentes d'une version
-  sont traitées comme nulles sans faire échouer le match.
+  sont traitées comme nulles sans faire échouer le match. Variante cible
+  vérifiée SDK : 12.41 ; 12.00/12.10/12.21/12.30 ne sont pas vérifiées en jeu
+  et s'appuient sur les replis d'accesseurs (un avertissement unique par
+  manque, `03_COMBAT_AND_TURBO_BUILDING.md` §0.4).
+
+**v1.12.3 — jamais passif et pont sans supposition** : côté pawn Phoebe, une
+cible morte est nettoyée (`IsKilledTarget`, le DBNO reste une cible à finir),
+une cible hors de portée est approchée (même pour un sniper posté), une cible
+sans ligne de vue est approchée puis balayée (timeout 1,25 s puis `Hunt` /
+`Search` / `Wander`), un bot sans arme chargée prend la pioche ou évade
+(700 uu), un inventaire natif indisponible importe l'arme tenue du pawn puis
+retombe sur pioche/évasion, une cible introuvable déclenche chasse/balayage et
+la tempête fait courir au cercle (seuil `Storm` 0,75) sauf contact ≤ 600 uu.
+Tableau complet des replis dans `03_COMBAT_AND_TURBO_BUILDING.md` §0.3 ; audit
+des accesseurs manquants (§0.4) : un seul avertissement par accesseur et
+repli sûr. Tous ces changements sont réservés au pont natif
+(`bNativeBridge && CustomBots::IsEnabled()`) : 10.40 garde son comportement.
 
 ## 2. Les 4 ancrages Evx
 

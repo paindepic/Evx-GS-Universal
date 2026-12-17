@@ -13,16 +13,20 @@ class AFortWeapon : public AActor
     DefineUFunction(GetLocalMagazineAmmoCount)
 
 public:
-    DefineUProperty(UFortWeaponItemDefinition*, WeaponData)
-    DefineUProperty(FGuid, ItemEntryGuid)
-    DefineUProperty(int32_t, AmmoCount)
+    DefineOptionalUProperty(UFortWeaponItemDefinition*, WeaponData)
+    DefineOptionalUProperty(FGuid, ItemEntryGuid)
+    DefineOptionalUProperty(int32_t, AmmoCount)
+    // Native 12.x guards: false when the build lacks the property (callers use their fallback ammo/stats).
+    static bool HasWeaponData() { return Member_WeaponData.IsAvailable(); }
+    static bool HasItemEntryGuid() { return Member_ItemEntryGuid.IsAvailable(); }
+    static bool HasAmmoCount() { return Member_AmmoCount.IsAvailable(); }
     // From 3.0 at least: the weapon's ammo changed (5.30 0x13056D0, which every change of the magazine count runs, the
     // server's ModAmmo included, with the magazine and reserve counts), a Blueprint delegate.
     DefineUProperty(FMulticastScriptDelegate, OnLocalAmmoChanged)
     static bool HasOnLocalAmmoChanged() { return Member_OnLocalAmmoChanged.IsAvailable(); }
     // The fire ability the weapon gave its owner's ability system when equipped (its primary fire), and the one running.
     DefineUProperty(FGameplayAbilitySpecHandle, PrimaryAbilitySpecHandle)
-    DefineUProperty(UObject*, ActiveAbility)
+    DefineOptionalUProperty(UObject*, ActiveAbility)
     static bool HasPrimaryAbilitySpecHandle() { return Member_PrimaryAbilitySpecHandle.IsAvailable(); }
     DefineBitfieldUProperty(bPendingDestroyDueToDurability)
     DefineBitfieldUProperty(bPendingDestroyDueToDurabilityOrStackCount)

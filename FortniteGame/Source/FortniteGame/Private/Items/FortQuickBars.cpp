@@ -244,7 +244,7 @@ void AFortQuickBars::ServerRemoveItemInternal_Implementation(const FGuid& Item, 
     AFortPlayerController* Controller = Cast<AFortPlayerController>(GetOwner());
     AFortPawn* Pawn = Controller ? static_cast<AFortPawn*>(Controller->MyFortPawn) : nullptr;
     AFortWeapon* CurrentWeapon = Pawn ? static_cast<AFortWeapon*>(Pawn->CurrentWeapon) : nullptr;
-    const bool bRemovedHeldItem = CurrentWeapon && static_cast<FGuid&>(CurrentWeapon->ItemEntryGuid) == Item;
+    const bool bRemovedHeldItem = CurrentWeapon && CurrentWeapon->ItemEntryGuid == Item;
     const bool bWeaponReactivatesSlot = bRemovedHeldItem && CurrentWeapon->IsPendingDestroyDueToDurability();
     // The held weapon's own item went while its pawn is alive: a consumable used up by its own ability, or the held item
     // dropped. The game then destroys the weapon (below), and only another item's equip takes it out of the pawn's hands.

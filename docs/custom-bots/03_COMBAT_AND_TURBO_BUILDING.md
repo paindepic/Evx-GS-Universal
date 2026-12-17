@@ -47,6 +47,15 @@ surplus ou quand CustomBots est désactivé a bien son BT Epic lancé
 après un respawn ou un refus de démarrage natif ; les avertissements restent
 uniques sur toute la manche.
 
+**v1.12.3** : le pont ne suppose plus rien d'un custom bot que le pawn Phoebe
+n'a pas. Chaque accesseur/composant manquant est détecté, journalisé **une
+seule fois** par processus (`CustomBots: ... missing ...`), puis remplacé par
+un repli qui garde le bot actif (combat, déplacement, soin ou défense). Les
+règles de repli « jamais passif », le tableau des accesseurs et la couverture
+des variantes 12.x sont en §0.3 à §0.5. Les nouveaux comportements sont
+gatés par `bNativeBridge && CustomBots::IsEnabled()` : 10.40 (backport et
+custom bots Core) garde exactement ses timings, strafes, sauts et décisions.
+
 ### 0.1 Audit API 12.x (SDK 12.41)
 
 Chaque délégué, offset et nom utilisé par le pont a été vérifié dans les
@@ -95,6 +104,78 @@ montée/descente par rampes et navmesh, sortie de véhicule (`LeaveVehicle` puis
 repli `PlacePawnBesideVehicle` si `ServerOnExitVehicle` échoue), tempête
 (`TakeStormDamage`) et réanimation en duo (`GetTeamSize() > 1`,
 `ReviveFromDBNO`, `BeginReviveInteraction`).
+
+### 0.3 Règles de repli « jamais passif » (v1.12.3)
+
+Un pawn Phoebe piloté par le pont doit toujours **se battre, se déplacer, se
+soigner ou se défendre** : aucun `StopMoving` ni retour silencieux ne le
+laisse inactif. Règles appliquées côté controller (gatées `bNativeBridge &&
+CustomBots::IsEnabled()`) :
+
+| Cas | Détection | Repli (jamais passif) |
+| --- | --- | --- |
+| Cible morte | `IsKilledTarget` : `bIsDying`, `IsPendingKill`, ou `IsDead()` hors DBNO (un DBNO reste une cible à finir) | Cible nettoyée dans `RangeAttack` et `UpdateCurrentTarget` (candidats, mémoire, boîte, bruit, dégâts) ; le bot re-cible, chasse ou passe à son objectif au tick suivant. |
+| Hors de portée | `bOutOfReach` (distance > `MaxAttackRange` de l'arme sortie) | Ignore `bSniperPosted` (le sniper posté ne reste plus planté hors portée) et force `MoveTowards` vers la cible ; le tir reste bloqué tant que la cible est hors portée. |
+| Sans ligne de vue | `!bHasVisualLineOfSightOnTarget` (hors boîte à casser) | Arme sortie : `FaceTowards` + `SetTargeting` sur le dernier point connu ; approche jusqu'à 90 uu puis balayage circulaire (~260 uu, angle dépendant de l'heure et du bot). Au-delà de 1,25 s sans vue, `RangeAttack` rend la main : `Hunt` approche le focus puis balaie (ou évade à 700 uu sans arme), sinon `ChooseGoal` (Search/Wander). Aucun `StopMoving`. |
+| Sans arme chargée / sans munitions | `!HasUsableWeapon()` ou arme vide sans réserve | `EquipPickaxe` (ou état pioche Core si la définition/équipement manque). Cible visible ≤ 300 uu ou blessé ≤ 3 s et ≤ 1500 uu : charge à la pioche (dégâts Core par trace, 20 par défaut) ; sinon évasion à 700 uu du dernier point connu. En tempête avec contact : approche/évasion, jamais immobile. |
+| Inventaire natif indisponible | `AFortAthenaAIBotController::Inventory` absent ou nul après `InitializeInventory` | Avertissement unique ; importe l'arme native en main (`AFortPawn::CurrentWeapon` + `WeaponData`/`AmmoCount`) comme arme de repli ; si aucune arme chargée : pioche/combat au contact/évasion. Aucun item natif supprimé. |
+| Cible introuvable | Mémoire expirée, cible hors `TargetForgetTime`/`TargetForgetDistance`, focus sans cible | `Hunt` se déplace vers le focus puis balaie (`SearchSweepPoint`) ; à défaut `Search`, `Loot`, `TravelToPOI` ou `Wander` prennent le relais. Jamais d'arrêt sur place. |
+| Tempête | `ShouldHeadForSafeZone` ou objectif Storm ; seuil `Storm()` à 0,75 quand le bot court déjà au cercle (`bHeadingForSafeZone`) | Court au cercle (véhicule si long trajet, sinon à pied) et ne démarre pas de soin hors zone (`Heal` refuse si `bHeadingForSafeZone`/Storm). En contact ≤ `stormContactDistance` (600 uu par défaut) : combat sur place, et si l'arme n'est pas chargée/à portée, approche ou évade ; jamais passif dans la tempête. |
+| Équipement impossible | `EquipWeaponDefinition` absent/échoue | Conserve l'arme native tenue si elle correspond (`AdoptNativeHeldWeapon`), sinon `bCustomNoWeaponEquip` + pioche/état Core : dégâts de mêlée Core et évasion ; un seul avertissement, aucun nouvel essai par tick. |
+| Soin à couvert | Soin lancé hors combat/zone sûre ; `Bunker`/retraite critique | Continue le soin même si l'équipement visuel de l'objet échoue (timer + `SetHealth`/`SetShield` directs) ; la retraite sans boîte (accès construction manquant) fuit dans une direction latérale si la direction opposée est nulle. |
+
+### 0.4 Accesseurs et composants manquants sur 12.x (v1.12.3)
+
+Chaque accesseur est testé par un helper `Has...()` ou par
+`FindStaticFunction_...()` avant usage ; un manque produit **un seul**
+avertissement `CustomBots: ...` (bitmask statique, pas de spam par bot ni par
+tick) et le repli ci-dessous. Les propriétés `CharacterMovement`,
+`CapsuleComponent`, `AbilitySystemComponent`, `MovementSet`,
+`CurrentMovementStyle`, `WeaponData`, `AmmoCount`, `ItemEntryGuid` et
+`ActiveAbility` sont optionnelles à la réflexion : une propriété absente ne
+provoque plus de lecture fatale, elle renvoie une valeur vide traitée par le
+repli. Les UFUNCTION `Jump`, `AddMovementInput`, `PawnStartFire`,
+`PawnStopFire`, `EquipWeaponDefinition` et `IsDead` sont appelées via
+`FindStaticFunction_...()` (no-op sûr si absentes).
+
+| Action | Accesseur / composant requis | Repli si manquant (12.x) |
+| --- | --- | --- |
+| Path following | `AAIController` + `MoveToLocation` ; `UCharacterMovementComponent` et `APawn::AddMovementInput` pour le steering direct | Les chemins navmesh restent suivis ; sans `AddMovementInput`, le steering direct et le strafe sont sautés (avertissement unique), la visée et le tir continuent. |
+| Strafe | `CharacterMovement` + `AddMovementInput` | Inputs de strafe sautés ; le bot reste sur place mais vise et tire (jamais passif) ; le combat au contact utilise la pioche si besoin. |
+| Saut | `ACharacter::Jump` + `CharacterMovement` en `MoveWalking` | Saut sauté ; strafe, visée et tir continuent. |
+| Tir | `PawnStartFire`/`PawnStopFire`, `AbilitySystemComponent`, arme/`WeaponData`/`AmmoCount` | L'aptitude native n'est pas jouée ; Core trace le tir et applique ses dégâts (`ApplyBotDamage`), les cues manquants sont sautés ; sans `AmmoCount`, le miroir de munitions du bot pilote tir et rechargement ; sans `WeaponData`, stats génériques (20 dégâts, chargeur 30) et dégâts Core. |
+| ADS | `AFortPlayerPawn::bIsTargeting` | État `bTargeting` simulé pour la dispersion et le style de déplacement ; le tir reste possible. |
+| Rechargement | `AmmoCount`, miroir interne, `ReloadAnimation` optionnel | Timer et miroir remplissent le chargeur puis `SyncSpectatorInventory` remet l'arme native à jour ; sans `ReloadAnimation`, pas de montage mais le rechargement logique continue ; sans `AmmoCount`, le miroir seul est mis à jour. |
+| Soin | définition de consommable (inventaire), `EquipWeaponDefinition` visuel, setters santé/bouclier | Le timer de soin va au bout et applique santé/bouclier directement ; l'échec d'équipement visuel est journalisé une fois sans annuler le soin ; sans inventaire natif, aucun consommable connu (le bot court, cherche ou se bat au lieu de rester). |
+| Pioche | définition de pioche, `EquipWeaponDefinition` | État pioche Core `bPickaxeEquipped` avec arme nulle : les coups infligent les dégâts de mêlée Core (20 ou `DmgPB` de la définition si lisible), sans animation ; récolte de bâtiment sauté si l'arme manque, le bot se déplace/combat. |
+| Édition / pose (mur, rampe, boîte, tarp, build fight) | indices `ABuildingActor_InitializeBuildingActor`, `PostInitializeSpawnedBuildingActor`, `ReplaceBuildingActor`, classes/grid | Aucune pièce posée ni éditée ; la file est vidée et le bot garde le combat au sol (strafe, saut, tir), la retraite à couvert et le soin ; avertissement unique. |
+| Sprint / style de vitesse | `CurrentMovementStyle` + setter natif | Style natif sauté ; vitesse par défaut du pawn, déplacement/visée/tir inchangés ; avertissement unique. |
+| Véhicule | `ServerOnExitVehicle`, `ForceSeatSinglePawn`, classe véhicule | Aucune montée en véhicule : rotation tempête à pied ; si la sortie échoue déjà en véhicule, le pawn est replacé au sol à côté (`PlacePawnBesideVehicle`), avertissement unique si le RPC manque. |
+
+### 0.5 Variantes 12.x : couverture et limite de vérification
+
+- **Cible de référence : 12.41** (déclarations SDK 12.41 vérifiées en §0.1).
+  Aucun offset de structure ni nom de propriété propre à 12.41 n'est codé en
+  dur dans le pont : les membres sont lus par réflexion (`DefineUProperty` /
+  `DefineOptionalUProperty`), les natives par `Natives.h`/finders, les
+  délégués et fonctions par nom recherché au runtime
+  (`FindPropertyByName`, `Resolve...Live`).
+- **12.00, 12.10, 12.21, 12.30** : le pont s'appuie sur la même réflexion
+  dynamique et sur les replis §0.3/§0.4 pour les membres ou UFUNCTION qui
+  diffèrent (par exemple `bIsTargeting`, `CurrentMovementStyle`,
+  `AbilitySystemComponent`, `EquipWeaponDefinition`, `ReloadAnimation`,
+  indices de construction). Les variantes 12.00/12.10/12.21/12.30 ne
+  disposaient pas d'un dump SDK local dans cette passe : elles sont couvertes
+  par le code et les replis, **pas vérifiées en jeu**. La variante 12.41 est la
+  cible supportée et vérifiée SDK ; toute variante où un accesseur manque doit
+  produire son avertissement unique et rester active selon §0.4.
+- **Non-régression 10.40** : les comportements v1.12.3 (réaction totale
+  plafonnée 0,50 s, strafe 0,30–0,65 s/4,5/1,0, nettoyage cible morte,
+  approche/balayage no-LOS, pioche/évasion, replis d'accesseurs) sont gatés
+  `bNativeBridge && CustomBots::IsEnabled()`. Les wrappers moteur ne changent
+  le comportement que si la propriété ou l'UFUNCTION manque réellement (cas
+  absent en 10.40). Les bots Core et le backport 10.40 gardent donc leurs
+  timings, sauts, strafes et décisions d'origine.
 
 ## 1. Cône de vision
 
@@ -227,13 +308,19 @@ bruit a été retenu dans les 5 s (`bEnemyPresent`).
 - Les tirs ratés restent possibles (pas de visée parfaite ajoutée) et les
 déplacements/strafes sont renforcés : en combat, le bot strafe latéralement
   à 0,95 d'intensité, change de côté toutes les 0,45 à 1,05 s (50/50), recule
-  sous 6 m et pousse au corps-à-corps.
+  sous 6 m et pousse au corps-à-corps. **Sur pawn Phoebe (pont natif,
+  v1.12.3)** : strafe plus rapide, 0,30 à 0,65 s par côté (4,5/s de rampe,
+  intensité 1,0) ; les builds non natifs (dont 10.40) gardent 0,45–1,05 s,
+  3,0/s et 0,95.
 - **Réaction humaine** : `FirstShotDelay(Delay, MaxReactionSeconds, bCustomBotsEnabled)`
   plafonne le `DelayBeforeFirstShot` du jeu à `combat.reactionDelaySeconds`
   (0,50 s par défaut) quand CustomBots est actif. Un bot moyen passe ainsi de
   1,2 s à ~0,5 s (+ sa réaction visuelle de 0,1 à 0,15 s), un sniper de 2-4 s
   à ~0,5 s, et un elite garde ses 0,3 s. Sans CustomBots, le délai d'origine
-  reste intact.
+  reste intact. **Sur pawn Phoebe (v1.12.3)** : `CombatReactionDelay` plafonne
+  la **somme** réaction visuelle + `DelayBeforeFirstShot` à 0,50 s, pour qu'une
+  arme lente ne dépasse jamais le plafond ; le total non natif reste la somme
+  brute (aucun changement 10.40).
 - **Aucun bot ignoré** : avec CustomBots, `WillEngageBot` renvoie vrai pour
   tout bot ennemi visible ; le tirage à 30 % qui laissait passer les autres
   bots est désactivé. Les joueurs restent classés devant, mais un bot ennemi
@@ -535,6 +622,9 @@ Tests unitaires de logique (à faire sur Windows ou par un harness) :
 - `FirstShotDelay` : 1,09 s ou 1,20 s plafonné à 0,50 s, sniper 4,00 s
   plafonné à 0,50 s, elite 0,30 s conservé, 1,09 s inchangé sans CustomBots,
   borne basse 0,05 s et délai négatif ramené à 0 ;
+- `CombatReactionDelay` : somme vue + arme plafonnée à 0,50 s (0,30 + 1,09 →
+  0,50), total conservé sous le plafond (0,10 + 0,20 → 0,30), somme brute
+  1,39 s sans CustomBots, valeurs négatives ramenées à 0 ;
 - `ShouldShieldAfterKill` / `ChooseShieldAfterKill` : soin après 2e/4e kill
   seulement, petit bouclier sous 50 puis potion sous 100 ;
 - `FMatchSummary` : comptage des états (None/invalide ignorés), format

@@ -2,6 +2,46 @@
 
 > **Projet en alpha — en construction et en test. Rien n'est garanti.**
 
+## [v1.12.3] — 17 décembre 2026
+
+### CustomBots — Bots Phoebe jamais passifs et pont sans supposition
+
+- **Cerveau jamais passif (pont Phoebe)** : cible morte nettoyée
+  (`IsKilledTarget`, un DBNO reste à finir), cible hors de portée approchée
+  (sniper posté compris), cible sans ligne de vue approchée jusqu'au dernier
+  point connu puis balayée (~260 uu) avec timeout 1,25 s et repli Hunt/Search/
+  Wander, bot sans arme chargée en pioche + charge au contact/évasion 700 uu,
+  inventaire natif indisponible → arme tenue du pawn puis pioche/évasion,
+  cible introuvable → Hunt/Search/Wander, tempête → seuil `Storm` 0,75 quand
+  le bot court au cercle, pas de soin hors zone, contact ≤ 600 uu continue le
+  combat ; `RangeAttack` et `UpdateCurrentTarget` filtrent les cibles mortes.
+- **Combat attendu sur pawn Phoebe** : saut en fight (≤ 30 m, garde
+  mouvement/Jump), strafe native plus rapide (0,30–0,65 s par côté, 4,5/s,
+  intensité 1,0), réaction totale plafonnée à 0,50 s via
+  `CombatReactionDelay` (somme réaction visuelle + premier tir), mur au
+  premier tir, build fight, soin à couvert et combat contre joueurs et autres
+  bots même sans joueur (déjà câblé, vérifié).
+- **Accesseurs/composants manquants 12.x** : détection à la prise en main
+  (`AuditNativePawnAccessors`) et à l'usage, **un seul avertissement** par
+  accesseur (bitmask statique) puis repli sûr pour path following, strafe,
+  saut, tir, ADS, rechargement, soin, pioche, pose/édition, sprint et
+  véhicule. Propriétés `CharacterMovement`, `CapsuleComponent`,
+  `AbilitySystemComponent`, `MovementSet`, `CurrentMovementStyle`,
+  `WeaponData`, `AmmoCount`, `ItemEntryGuid`, `ActiveAbility` optionnelles à
+  la réflexion ; wrappers `Jump`, `AddMovementInput`, `PawnStartFire`,
+  `PawnStopFire`, `EquipWeaponDefinition`, `IsDead` via
+  `FindStaticFunction_...()`.
+- **Variantes 12.x** : cible supportée 12.41 (audit SDK) ; aucun offset ou nom
+  propre à 12.41 codé en dur ; 12.00/12.10/12.21/12.30 couvertes par la
+  réflexion dynamique et les replis (non vérifiées en jeu).
+- **Non-régression 10.40** : nouveaux comportements et replis gatés
+  `bNativeBridge && CustomBots::IsEnabled()` ; les bots Core et le backport
+  10.40 gardent exactement leurs timings, sauts, strafes et décisions.
+- **Tests** : `CombatReactionDelay` ajouté au test portable (plafond 0,50 s,
+  total sous plafond, somme brute sans CustomBots, valeurs négatives) ; docs
+  01/03/05, checklist §13 et plan alignés ; code mort et scripts temporaires
+  supprimés.
+
 ## [v1.12.2] — 17 décembre 2026
 
 ### CustomBots — Pont natif Phoebe : limites, BT résistant, respawn et pilote complet

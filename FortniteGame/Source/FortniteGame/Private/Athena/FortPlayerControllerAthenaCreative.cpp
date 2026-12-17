@@ -1379,7 +1379,7 @@ void AFortPlayerControllerAthena::ResetCreativeMovementState()
     AFortWeapon* Held = HeldPawn && AFortPawn::HasCurrentWeapon() ? static_cast<AFortWeapon*>(HeldPawn->CurrentWeapon) : nullptr;
     AFortInventory* Inventory = WorldInventory;
     UFortWorldItemDefinition* Pickaxe = Held && Inventory && !HasQuickBars() && FindStaticFunction_ClientEquipItem()
-        && !Inventory->FindWorldItem(static_cast<FGuid&>(Held->ItemEntryGuid)) ? GetLoadoutPickaxe() : nullptr;
+        && !Inventory->FindWorldItem(Held->ItemEntryGuid) ? GetLoadoutPickaxe() : nullptr;
     if (Pickaxe)
     {
         TArray<UFortWorldItem*>& Instances = Inventory->Inventory.ItemInstances;
@@ -1494,7 +1494,7 @@ void AFortPlayerControllerAthena::MoveToolRemoved()
     AFortPawn* Pawn = Role == ROLE_Authority ? static_cast<AFortPawn*>(MyFortPawn) : nullptr;
     AFortWeapon* Weapon = Pawn ? static_cast<AFortWeapon*>(Pawn->CurrentWeapon) : nullptr;
     AFortInventory* Inventory = WorldInventory;
-    if (!Weapon || !Inventory || Inventory->FindWorldItem(static_cast<FGuid&>(Weapon->ItemEntryGuid)))
+    if (!Weapon || !Inventory || Inventory->FindWorldItem(Weapon->ItemEntryGuid))
     {
         return;
     }

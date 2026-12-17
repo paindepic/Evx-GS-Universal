@@ -10,7 +10,12 @@ void APawn::OnRep_PlayerState()
 
 void APawn::AddMovementInput(const FVector& WorldDirection, float ScaleValue, bool bForce)
 {
-    Reflection::FParams Params(StaticFunction_AddMovementInput(), true);
+    UFunction* const Function = FindStaticFunction_AddMovementInput();
+    if (!Function)
+    {
+        return;
+    }
+    Reflection::FParams Params(Function, true);
     Params.Set(L"WorldDirection", WorldDirection);
     Params.Set(L"ScaleValue", ScaleValue);
     Params.Set(L"bForce", bForce);

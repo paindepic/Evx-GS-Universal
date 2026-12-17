@@ -491,6 +491,9 @@ public:
     void MarkNativeGone();
     void ResetNativeForNewPawn();
     bool ImportNativeInventory();
+    void ImportNativeHeldWeaponFallback();
+    bool AdoptNativeHeldWeapon(int32_t Index);
+    void AuditNativePawnAccessors();
     void SyncNativeBotInventory();
     bool IsNativeBridge() const { return bNativeBridge; }
     bool IsNativeTakenOver() const { return bNativeTakenOver; }
@@ -1103,6 +1106,9 @@ private:
     bool bNativeGone = false;
     bool bWarnedNativeStopFailed = false;
     bool bWarnedNativeStartFailed = false;
+    // Native bridge fallback (v1.12.3): the build's EquipWeaponDefinition UFunction or native equip failed for good;
+    // the bot keeps Core pickaxe/melee and evasion instead of retrying the equip every tick.
+    bool bCustomNoWeaponEquip = false;
     // Takeover retry: StopLogic is a Safe stop, so a tree waiting for a task's latent abort can still report
     // running. The bridge confirms it on later ticks, retries StopLogic every 2 s, and keeps Epic driving meanwhile.
     int32_t NativeStopAttempts = 0;

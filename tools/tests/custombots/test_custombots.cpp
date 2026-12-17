@@ -1003,6 +1003,11 @@ namespace
         Check(Near(FirstShotDelay(1.09f, 0.50f, false), 1.09f), "base first shot without CustomBots", __LINE__);
         Check(Near(FirstShotDelay(1.09f, 0.0f, true), 0.05f), "first shot cap floor", __LINE__);
         Check(Near(FirstShotDelay(-1.0f, 0.50f, true), 0.0f), "negative first shot safe", __LINE__);
+        // Total native reaction (sight + weapon delay) never passes the 0.50 s cap with CustomBots on.
+        Check(Near(CombatReactionDelay(0.30f, 1.09f, 0.50f, true), 0.50f), "native total reaction capped", __LINE__);
+        Check(Near(CombatReactionDelay(0.10f, 0.20f, 0.50f, true), 0.30f), "native total reaction kept when under cap", __LINE__);
+        Check(Near(CombatReactionDelay(0.30f, 1.09f, 0.50f, false), 1.39f), "total reaction without CustomBots unchanged", __LINE__);
+        Check(Near(CombatReactionDelay(-1.0f, -1.0f, 0.50f, true), 0.0f), "negative total reaction safe", __LINE__);
 
         // Shield heal after every second kill.
         Check(ShouldShieldAfterKill(2, true, 0.0f, 100.0f), "shield after second kill", __LINE__);

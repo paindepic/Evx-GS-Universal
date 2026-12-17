@@ -238,7 +238,7 @@ namespace
         {
             UnbindWatchWeapon(*Watch);
             Watch->Weapon = TWeakObjectPtr<AFortWeapon>(Weapon);
-            Watch->LastAmmo = Weapon ? Weapon->AmmoCount : 0;
+            Watch->LastAmmo = Weapon && AFortWeapon::HasAmmoCount() ? static_cast<int32_t>(Weapon->AmmoCount) : 0;
             if (Weapon && GAmmoChangedHandler)
             {
                 Weapon->OnLocalAmmoChanged.AddUniqueDynamic(Weapon, GAmmoChangedHandler->GetFName());
@@ -280,7 +280,19 @@ namespace
         {
             return;
         }
-        const int32_t Ammo = Weapon->AmmoCount;
+        if (!AFortWeapon::HasAmmoCount())
+        {
+            // Native 12.x without the property: the gunfire watcher can't read the magazine; the native delegates
+            // still report noise. Warn once and skip instead of firing on a constant zero.
+            static bool bWarnedNoAmmo = false;
+            if (!bWarnedNoAmmo)
+            {
+                bWarnedNoAmmo = true;
+                Log::Warning(L"CustomBots: AFortWeapon::AmmoCount missing on this build: gunfire ammo watcher skipped, native noise delegates stay");
+            }
+            return;
+        }
+        const int32_t Ammo = static_cast<int32_t>(Weapon->AmmoCount);
         if (Ammo < Watch.LastAmmo)
         {
             AFortPawn* Shooter = Watch.Pawn.Get();

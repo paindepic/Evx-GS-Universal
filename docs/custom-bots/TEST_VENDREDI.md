@@ -177,6 +177,39 @@ visible, ce qui était attendu et la ligne de journal correspondante.
     - **v1.12.2 — réanimation duo** : en duos, un bot à terre est ranimé par
       son coéquipier (interaction, barre de réanimation, retour debout) ; en
       vérifier aussi la tempête, les rampes et l'édition de mur sur pawn Phoebe.
+    - **v1.12.3 — jamais passif** : observer plusieurs bots Phoebe en combat et
+      hors combat ; aucun ne reste immobile sans agir. Vérifier chaque repli :
+      cible tuée → le bot change de cible ou repart en chasse/déplacement ;
+      cible hors de portée (sniper posté compris) → il s'approche ; cible sans
+      ligne de vue → il approche le dernier point connu puis balaie autour
+      (ou repart en Hunt/Search/Wander après ~1,25 s) ; arme vide sans réserve
+      → pioche/charge au contact ou évasion (700 uu) ; inventaire natif
+      indisponible (`CustomBots: native inventory ... missing/null ...` ou
+      `using the pawn's held ...`) → arme tenue puis pioche/évasion ;
+      cible introuvable → Hunt/Search/Wander ; tempête → il court au cercle
+      (seuil 0,75) sauf contact ≤ 600 uu où il se bat, et aucun soin ne
+      démarre hors zone.
+    - **v1.12.3 — combat Phoebe attendu** : saut en fight (≤ 30 m, cible
+      visible), strafe rapide avec changement de côté toutes les 0,30–0,65 s,
+      réaction totale ≤ 0,50 s (réaction visuelle + premier tir), mur posé au
+      premier tir (ou premier tir + rampe selon la phase), build fight
+      (rampe/mur, prise de hauteur), soin à couvert (boîte ou retrait hors
+      vue), combat contre joueurs **et** contre autres bots même sans joueur à
+      proximité. Noter tout bot qui reste planté, ne strafe pas ou tire après
+      plus d'une demi-seconde.
+    - **v1.12.3 — accesseurs manquants (12.x)** : sur une variante 12.00/12.10/
+      12.21/12.30/12.41, vérifier qu'un accesseur absent ne provoque ni crash
+      ni spam : une seule ligne `CustomBots: ... missing ...` par accesseur,
+      puis le repli du tableau §0.4 est actif (path following, strafe, saut,
+      tir, ADS, rechargement, soin, pioche, pose/édition, sprint, véhicule).
+    - **v1.12.3 — variantes 12.x** : cible vérifiée SDK 12.41 ; 12.00/12.10/
+      12.21/12.30 couvertes par réflexion/finders et replis (non vérifiées en
+      jeu). Indiquer le build exact testé ; aucun offset/nom propre à 12.41
+      n'est codé en dur dans le pont.
+    - **v1.12.3 — non-régression 10.40** : en match 10.40 (backport + custom
+      bots Core), confirmer les mêmes timings, strafes (0,45–1,05 s),
+      réactions (somme brute hors plafond natif), sauts et décisions qu'en
+      v1.12.2 ; aucune nouvelle ligne d'avertissement d'accesseur native.
     - À noter si ça rate : toute ligne `takes over`/`hands ... back` répétée ou
       absente, bot figé ou muet, double mouvement, téléportation, nombre de
       bots différent, équipe incorrecte, crash ou boucle d'avertissements.

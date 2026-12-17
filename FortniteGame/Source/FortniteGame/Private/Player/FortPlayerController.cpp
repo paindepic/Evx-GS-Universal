@@ -2714,7 +2714,7 @@ bool AFortPlayerController::HandleItemZeroDurability(FGuid ItemGuid)
 #if WITH_SERVER_CODE
     AFortPawn* Pawn = MyFortPawn;
     AFortWeapon* Weapon = Pawn ? static_cast<AFortWeapon*>(Pawn->CurrentWeapon) : nullptr;
-    const bool bEquipped = Weapon && static_cast<FGuid&>(Weapon->ItemEntryGuid) == ItemGuid;
+    const bool bEquipped = Weapon && Weapon->ItemEntryGuid == ItemGuid;
     if (bEquipped)
     {
         Weapon->DestroyedDueToDurability();

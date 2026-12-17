@@ -452,3 +452,36 @@ avancer en parallèle s'ils ne touchent pas les mêmes fichiers du contrôleur.
   pose/édition de mur, build fight, rampes, véhicule, tempête, réanimation).
 - [x] Docs, tests portables et JSON, CI Windows, release v1.12.2.
 - [ ] Validation en jeu 12.x par Orlan (checklist `TEST_VENDREDI.md` §13).
+
+
+## 9. v1.12.3 — bots Phoebe jamais passifs et pont sans supposition
+
+- [x] **Cerveau jamais passif** : cible morte nettoyée (`IsKilledTarget`,
+  DBNO conservé), hors portée approchée même en sniper posté, sans ligne de
+  vue approche puis balayage (timeout 1,25 s puis Hunt/Search/Wander), sans
+  arme/munitions pioche + charge/évasion 700 uu, inventaire natif indisponible
+  → arme tenue native puis pioche/évasion, cible introuvable → Hunt/Search/
+  Wander, tempête → seuil `Storm` 0,75 + pas de soin hors zone (contact
+  ≤ 600 uu continue le combat).
+- [x] **Combat Phoebe** : saut ≤ 30 m déjà câblé (garde mouvement/Jump),
+  strafe native 0,30–0,65 s / 4,5 / 1,0, réaction totale plafonnée 0,50 s
+  (`CombatReactionDelay`), mur au premier tir, build fight, soin à couvert,
+  combat joueurs + bots ; cible morte nettoyée dans `RangeAttack` et
+  `UpdateCurrentTarget`.
+- [x] **Accesseurs manquants 12.x** : helpers `Has...()` sur `AFortPawn`,
+  `AFortWeapon`, `ACharacter` ; propriétés optionnelles à la réflexion ;
+  wrappers `Jump`/`AddMovementInput`/`PawnStartFire`/`PawnStopFire`/
+  `EquipWeaponDefinition`/`IsDead` via `FindStaticFunction_...()` ; audit à la
+  prise en main et avertissements uniques par bitmask ; replis complets §0.4.
+- [x] **Variantes 12.x** : cible supportée 12.41 vérifiée SDK ; pas d'offset ni
+  de nom 12.41 codé en dur ; 12.00/12.10/12.21/12.30 via réflexion/finders et
+  replis, documentées non vérifiées en jeu.
+- [x] **Non-régression 10.40** : nouveaux comportements/replis gatés
+  `bNativeBridge && CustomBots::IsEnabled()` ; wrappers moteur sûrs uniquement
+  quand l'accesseur manque ; 10.40 inchangé.
+- [x] **Code mort** : anciennes branches passives remplacées (pas empilées),
+  script de patch temporaire supprimé, aucun helper mort ajouté.
+- [x] Docs 01/03/05, checklist §13, plan et CHANGELOG alignés ; test portable
+  et JSON exécutés une fois ; commit poussé, CI MSBuild Windows verte,
+  release v1.12.3 (`Core.dll`, `CoreClient.dll`, `CoreRedirect.dll`).
+- [ ] Validation en jeu 12.x par Orlan (checklist `TEST_VENDREDI.md` §13).

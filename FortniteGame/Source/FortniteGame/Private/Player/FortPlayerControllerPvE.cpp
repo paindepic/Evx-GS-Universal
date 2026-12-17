@@ -46,7 +46,7 @@ void AFortPlayerControllerPvE::RefreshHarvestingWeapon()
     // them. Best guess, no build has the body: the tool becomes the one for the clamped level.
     AFortPawn* const HeldPawn = MyFortPawn;
     AFortWeapon* const Held = HeldPawn && AFortPawn::HasCurrentWeapon() ? static_cast<AFortWeapon*>(HeldPawn->CurrentWeapon) : nullptr;
-    const FGuid HeldItem = Held ? static_cast<FGuid&>(Held->ItemEntryGuid) : FGuid();
+    const FGuid HeldItem = Held ? Held->ItemEntryGuid : FGuid();
     AFortInventory* const Inventory = WorldInventory;
     const bool bHeldItem = Held && Inventory && Inventory->FindWorldItem(HeldItem);
 

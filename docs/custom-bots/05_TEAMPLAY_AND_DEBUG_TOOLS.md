@@ -348,3 +348,14 @@ Reste : le loadout Chapitre 2 de `testbot` (`GivePhoebeTestBotLoadout`) et
 son câblage au pont (`MarkNativeTestBot`, `SyncNativeBotInventory`) sont
 compilés par la CI Windows mais n'ont pas été vérifiés en boot sur un build
 12.x ici ; la checklist C2S2 de `TEST_VENDREDI.md` couvre ce point en jeu.
+
+
+## Pont natif Phoebe — avertissements uniques (v1.12.3)
+
+Sur un pawn Phoebe sans composant/accesseur custom (variante 12.x), le pont
+vérifie chaque accesseur à la prise en main (`AuditNativePawnAccessors`) et à
+l'usage. Chaque manque produit **une seule** ligne d'avertissement
+`CustomBots: ...` par processus (bitmask statique) puis un repli sûr : saut,
+strafe, path following, tir, ADS, rechargement, soin, pioche, pose/édition,
+sprint ou véhicule restent actifs ou laissent le bot en combat/déplacement.
+Voir `03_COMBAT_AND_TURBO_BUILDING.md` §0.4 et la checklist §13.

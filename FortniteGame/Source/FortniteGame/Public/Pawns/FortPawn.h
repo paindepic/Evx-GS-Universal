@@ -110,7 +110,7 @@ public:
     // Set on the server as the pawn dies (replicated: HandleIsDying).
     DefineBitfieldUProperty(bIsDying)
     // EFortMovementStyle: Running 0, Walking 1, Charging 2, Sprinting 3 (replicated).
-    DefineUProperty(uint8_t, CurrentMovementStyle)
+    DefineOptionalUProperty(uint8_t, CurrentMovementStyle)
     // The damage tags of the hit that killed the pawn.
     DefineUProperty(FGameplayTagContainer, DeathTags)
     static bool HasDeathTags() { return Member_DeathTags.IsAvailable(); }
@@ -122,7 +122,7 @@ public:
     DefineUProperty(FText, DisplayName)
     static bool HasDisplayName() { return Member_DisplayName.IsAvailable(); }
     // What the pawn's IAbilitySystemInterface returns (its player state's, for a player).
-    DefineUProperty(UAbilitySystemComponent*, AbilitySystemComponent)
+    DefineOptionalUProperty(UAbilitySystemComponent*, AbilitySystemComponent)
     // By grouping (DamageDone.Total, .Player, .AI, .Building, .Vehicle), and by target and source tags.
     DefineUProperty(TArray<FDamageDoneSourceInfo>, TotalDamageDoneTrackers)
     DefineUProperty(TArray<FDamageDoneTargetInfo>, TargetDamageDoneTrackers)
@@ -134,7 +134,7 @@ public:
     // The pawn's FFortPawnStats row. Not replicated: each machine reads its own copy.
     DefineUStructProperty(FDataTableRowHandle, PawnStatHandle)
     // Its player state's movement attributes, for a player (replicated with the player state).
-    DefineUProperty(UFortMovementSet*, MovementSet)
+    DefineOptionalUProperty(UFortMovementSet*, MovementSet)
     // The god cheat's flag (UFortCheatManager::God, 3.3 0xE58C40, toggles it on the possessed pawn): the pawn's damage
     // check (3.3 0xE6AB30) makes every hit 0 while it, or bCanBeDamaged off, says so.
     DefineBitfieldUProperty(bIsInvulnerable)
@@ -157,6 +157,11 @@ public:
     DefineOptionalUProperty(UObject*, LastEmoteItemDef)
     // The members, on a build Core restores traversal emotes on (8.00 on).
     static bool HasTraversalEmotes();
+    // Native 12.x accessor guards: false when this build lacks the member. Callers then skip the native action and use
+    // their fallback instead of reading a missing property.
+    static bool HasCurrentMovementStyle() { return Member_CurrentMovementStyle.IsAvailable(); }
+    static bool HasAbilitySystemComponent() { return Member_AbilitySystemComponent.IsAvailable(); }
+    static bool HasMovementSet() { return Member_MovementSet.IsAvailable(); }
 
     bool IsDead() const;
     // AFortPawn::IsWeaponHolstered (6.20: execIsWeaponHolstered 0x1499890 -> 0xC4AA90, bWeaponHolstered). What

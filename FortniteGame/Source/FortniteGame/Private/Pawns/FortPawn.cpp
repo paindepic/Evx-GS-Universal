@@ -36,7 +36,12 @@ CORE_LOG_WITHOUT_EVENT_TAG(LogFort)
 
 bool AFortPawn::IsDead() const
 {
-    Reflection::FParams Params(StaticFunction_IsDead());
+    UFunction* const Function = FindStaticFunction_IsDead();
+    if (!Function)
+    {
+        return false;
+    }
+    Reflection::FParams Params(Function);
     return Params.Call(const_cast<AFortPawn*>(this)) && Params.Take<bool>(L"ReturnValue");
 }
 
@@ -47,7 +52,12 @@ bool AFortPawn::IsWeaponHolstered() const
 
 void AFortPawn::PawnStartFire(uint8_t FireModeNum)
 {
-    Reflection::FParams Params(StaticFunction_PawnStartFire(), true);
+    UFunction* const Function = FindStaticFunction_PawnStartFire();
+    if (!Function)
+    {
+        return;
+    }
+    Reflection::FParams Params(Function, true);
     Params.Set(L"FireModeNum", FireModeNum);
     Params.Call(this);
 }
@@ -178,14 +188,24 @@ void AFortPawn::LaunchCharacterJump(FVector LaunchVelocity, bool bXYOverride, bo
 
 void AFortPawn::PawnStopFire(uint8_t FireModeNum)
 {
-    Reflection::FParams Params(StaticFunction_PawnStopFire(), true);
+    UFunction* const Function = FindStaticFunction_PawnStopFire();
+    if (!Function)
+    {
+        return;
+    }
+    Reflection::FParams Params(Function, true);
     Params.Set(L"FireModeNum", FireModeNum);
     Params.Call(this);
 }
 
 AFortWeapon* AFortPawn::EquipWeaponDefinition(const UFortWeaponItemDefinition* WeaponData, const FGuid& ItemEntryGuid)
 {
-    Reflection::FParams Params(StaticFunction_EquipWeaponDefinition());
+    UFunction* const Function = FindStaticFunction_EquipWeaponDefinition();
+    if (!Function)
+    {
+        return nullptr;
+    }
+    Reflection::FParams Params(Function);
     Params.Set(L"WeaponData", const_cast<UFortWeaponItemDefinition*>(WeaponData));
     Params.Set(L"ItemEntryGuid", ItemEntryGuid);
     return Params.Call(this) ? Params.Take<AFortWeapon*>(L"ReturnValue") : nullptr;
@@ -528,7 +548,8 @@ void AFortPawn::SetCurrentMovementStyle(uint8_t NewStyle)
 {
     // Writing CurrentMovementStyle alone leaves the character movement at the old style's MaxWalkSpeed: bots told to
     // sprint (style 3, GetMaxSpeed 550) still moved at the run's 410 (CoreV2 #377).
-    if (Finder::ResolveMovementStyleLive(CurrentMovementStyleOffset()))
+    const ptrdiff_t Offset = CurrentMovementStyleOffset();
+    if (Offset > 0 && Finder::ResolveMovementStyleLive(Offset))
     {
         const uint8_t Style = NewStyle;
         if (Natives::bAFortPawn_SetCurrentMovementStyleByValue)
@@ -539,7 +560,10 @@ void AFortPawn::SetCurrentMovementStyle(uint8_t NewStyle)
         CallVirtual<void>(this, Natives::AFortPawn_SetCurrentMovementStyleIndex, &Style);
         return;
     }
-    CurrentMovementStyle = NewStyle;
+    if (Offset > 0)
+    {
+        CurrentMovementStyle = NewStyle;
+    }
 }
 
 void FFortPawnStats::ScaleSpeeds(float Scale)

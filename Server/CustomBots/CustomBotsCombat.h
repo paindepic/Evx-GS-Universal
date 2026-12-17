@@ -87,6 +87,11 @@ namespace CustomBots
     // (never below zero). With CustomBots off, the base delay is returned unchanged.
     float FirstShotDelay(float BaseDelaySeconds, float MaxReactionSeconds, bool bCustomBotsEnabled);
 
+    // Total reaction (sight + first-shot delay) for a native bridge bot: with CustomBots on the sum is capped at
+    // MaxReactionSeconds (0.50 s by default), so a slow weapon never pushes the native bot past the cap. Without
+    // CustomBots the raw sum is returned unchanged.
+    float CombatReactionDelay(float SightReactionSeconds, float DelayBeforeFirstShotSeconds, float MaxReactionSeconds, bool bCustomBotsEnabled);
+
     // Infinite stairs ban: the number of ramp floors may never pass MaxFloors (2 to 3).
     bool CanAddRampFloor(const FCombatMemory& Memory, int32_t MaxFloors);
 

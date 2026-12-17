@@ -164,6 +164,14 @@ namespace CustomBots
         return FMath::Min(Base, Cap);
     }
 
+    float CombatReactionDelay(float SightReactionSeconds, float DelayBeforeFirstShotSeconds, float MaxReactionSeconds, bool bCustomBotsEnabled)
+    {
+        const float Sight = std::isfinite(SightReactionSeconds) ? FMath::Max(SightReactionSeconds, 0.0f) : 0.0f;
+        const float Shot = std::isfinite(DelayBeforeFirstShotSeconds) ? FMath::Max(DelayBeforeFirstShotSeconds, 0.0f) : 0.0f;
+        const float Sum = Sight + Shot;
+        return bCustomBotsEnabled ? FirstShotDelay(Sum, MaxReactionSeconds, true) : Sum;
+    }
+
     bool CanAddRampFloor(const FCombatMemory& Memory, int32_t MaxFloors)
     {
         return Memory.RampFloors < FMath::Clamp(MaxFloors, 1, 3);

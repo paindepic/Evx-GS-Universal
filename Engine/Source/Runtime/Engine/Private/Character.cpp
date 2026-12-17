@@ -26,7 +26,12 @@ float ACharacter::GetDefaultHalfHeight() const
 
 void ACharacter::Jump()
 {
-    Reflection::FParams Params(StaticFunction_Jump());
+    UFunction* const Function = FindStaticFunction_Jump();
+    if (!Function)
+    {
+        return;
+    }
+    Reflection::FParams Params(Function);
     Params.Call(this);
 }
 

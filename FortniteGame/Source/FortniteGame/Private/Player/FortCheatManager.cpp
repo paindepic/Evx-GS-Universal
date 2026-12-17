@@ -5667,7 +5667,7 @@ void UFortCheatManager::Repair(const FString& Arguments)
     {
         AFortPawn* Pawn = PlayerController->MyFortPawn;
         AFortWeapon* Weapon = Pawn ? static_cast<AFortWeapon*>(Pawn->CurrentWeapon) : nullptr;
-        UFortWorldItem* WorldItem = Weapon ? Inventory->FindWorldItem(static_cast<FGuid&>(Weapon->ItemEntryGuid)) : nullptr;
+        UFortWorldItem* WorldItem = Weapon ? Inventory->FindWorldItem(Weapon->ItemEntryGuid) : nullptr;
         if (!WorldItem)
         {
             Reply(TEXT("You have no weapon from your inventory in your hands (repair all: everything you carry)"));

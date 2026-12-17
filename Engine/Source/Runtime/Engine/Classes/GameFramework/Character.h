@@ -28,8 +28,10 @@ class ACharacter : public APawn
     DefineUFunction(StopAnimMontage)
 
 public:
-    DefineUProperty(UCharacterMovementComponent*, CharacterMovement)
-    DefineUProperty(UCapsuleComponent*, CapsuleComponent)
+    DefineOptionalUProperty(UCharacterMovementComponent*, CharacterMovement)
+    DefineOptionalUProperty(UCapsuleComponent*, CapsuleComponent)
+    static bool HasCharacterMovement() { return Member_CharacterMovement.IsAvailable(); }
+    static bool HasCapsuleComponent() { return Member_CapsuleComponent.IsAvailable(); }
     // The character's skeletal mesh (USkeletalMeshComponent), the parent of what it holds.
     DefineOptionalUProperty(USceneComponent*, Mesh)
     // How many jumps the character may make before landing (replicated; 1 by default).
