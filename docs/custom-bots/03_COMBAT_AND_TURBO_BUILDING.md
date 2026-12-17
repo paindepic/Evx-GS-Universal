@@ -20,10 +20,12 @@ CustomBots ne sont plus réservées aux bots Core : le wrapper
 applique le même cerveau au pawn Phoebe. Le BT Epic reste actif pour
 l'échauffement, le bus, le skydive et l'atterrissage ; au premier sol stable
 (pawn en `MoveWalking`, hors avion et hors skydive/parachute), le tick du
-manager suivant `OnNativeConfigured` appelle `StopNativeBrain()`, qui coupe le
-mouvement du contrôleur, arrête le BT (`StopLogic`) et vérifie qu'il ne tourne
-plus ; si le BT résiste, le pont attend (avertissement unique) au lieu de
-piloter en double. CustomBots pilote alors le pawn avec son inventaire natif
+manager suivant `OnNativeConfigured` appelle `StopNativeBrain()`, qui demande
+l'arrêt du BT (`StopLogic` avec `Reason`) sans couper le mouvement. Si l'arrêt
+est confirmé (`IsRunning` faux ou `IsPaused`), `StopMovement` est appelé puis
+CustomBots pilote ; sinon Epic continue de piloter (le bot bouge et combat,
+jamais figé), le pont vérifie l'arrêt à chaque tick, retente `StopLogic`
+toutes les 2 s et n'avertit qu'une fois après deux échecs. CustomBots pilote alors le pawn avec son inventaire natif
 importé avec les GUIDs du jeu (pioche, armes, soins, utilitaires, pièges,
 munitions, matériaux : aucun item natif supprimé ni recréé). Un saut, une
 chute ou un véhicule ne relâche pas le pawn déjà pris en relais ; le pont
@@ -39,8 +41,60 @@ bilan de fin de match. Les tirs et dégâts passent par le flux natif du jeu
 munitions en repli et un seul avertissement si un délégué manque ; sans
 téléportation ni protection artificielle. À la mort, le jeu natif garde le
 drop, le respawn et le comptage ; `CheckForBotBrainActivation` ignore les pawns
-déjà pilotés par le pont. Si CustomBots est désactivé, le wrapper relance le
-BT Epic (`StartNativeBrain`, avertissement unique si le redémarrage échoue).
+déjà pilotés par le pont. Au sol, `RefreshNative` garantit aussi qu'un pawn
+surplus ou quand CustomBots est désactivé a bien son BT Epic lancé
+(`StartNativeBrain`, avertissement unique si le redémarrage échoue), y compris
+après un respawn ou un refus de démarrage natif ; les avertissements restent
+uniques sur toute la manche.
+
+### 0.1 Audit API 12.x (SDK 12.41)
+
+Chaque délégué, offset et nom utilisé par le pont a été vérifié dans les
+déclarations SDK 12.41 :
+
+- délégués : `OnWeaponEquippedDelegate` (`AFortPawn` 0x9A0),
+  `OnLocalAmmoChanged` (`AFortWeapon` 0x2B8), `OnPawnLanded` (0x8F8),
+  `OnDied` (0x918) ; `OnBotPawnLanded` est ajouté dynamiquement car absent en
+  12.41 (signature existante `AFortPawn::OnPawnLanded`) ;
+- bruit : `NoiseEvents` (`UAISense_Hearing` 0x80), `FAINoiseEvent`
+  (`Instigator` 0x18, `NoiseLocation` 0x4, `MaxRange` 0x14) ;
+- inventaire et équipe : `Inventory` (0x548), `StartupInventory` (0x578),
+  `CosmeticLoadoutBC` (0x580), `TeamMembers` (`AFortTeamInfo` 0x220),
+  `SquadId` (0xFDC), `TeamIndex` (0xE60), `BotUniqueId` (0x13B8) ;
+- noms et contrôleur : `BehaviorTree` (0x358), `PlayerBotPawn` (0x400),
+  `CachedBotManager` (0x408), `BotPlayerName` (0x830) ;
+- natives : `AFortPlayerPawn::ReviveFromDBNO`, `ServerOnExitVehicle`,
+  `StopItemInteractionAbility`, `EquipWeaponDefinition`,
+  `AFortAthenaAIBotController::ServerDBNOReviveStarted`/`Interrupted`,
+  `AFortInventory::AddWorldItem` (non UFUNCTION, réimplémenté via les natives
+  restaurées et `HandleInventoryLocalUpdate`).
+
+Manques et différences 12.x : `UBrainComponent` n'expose en UFUNCTION que
+`StopLogic`, `StartLogic`, `RestartLogic`, `IsRunning`, `IsPaused` ;
+`PauseLogic`, `ResumeLogic`, `StopTree` et `Cleanup` ne sont pas réfléchies
+(et `RestartLogic` relance l'arbre, donc n'est pas utilisé pour l'arrêter).
+Pour l'arrêt, le seul mécanisme appelable par réflexion en 12.x est donc le
+Safe stop `StopLogic` : le pont vérifie aussi `IsPaused`, laisse l'abort en
+cours se terminer (confirmation à chaque tick) et relance `StopLogic` toutes
+les 2 s ;
+`PlaceBotOnTeam` n'est pas une UFUNCTION (résolu par motif de chaîne) ;
+`OnBotConfigured` est hooké par call site ; `bCanActivateBotsBrain` n'est pas
+nommé dans le dump 12.41 (`ResolveBotBrainActivationLive` le retrouve par
+motif). Les délégués manquants sur d'autres builds sont couverts par le
+balayage des munitions en repli et un avertissement unique.
+
+### 0.2 Couverture du pilote natif
+
+Vérifié câblé pour un pawn Phoebe : déplacement cible/POI par path following
+natif (`AIController->MoveToLocation` en branche `bNativeBridge`), strafe
+(`AddMovementInput`), saut (`Character->Jump`), tir et rechargement
+(`ManageWeapon`, `SyncSpectatorInventory` après chargement), soin (`Heal`),
+pioche (`EquipPickaxe`/`EquipWeapon`), pose et édition de mur (`BuildPiece`,
+`CustomBotsWallEditTick`/`ReplaceBuildingActor`), build fight et rampes,
+montée/descente par rampes et navmesh, sortie de véhicule (`LeaveVehicle` puis
+repli `PlacePawnBesideVehicle` si `ServerOnExitVehicle` échoue), tempête
+(`TakeStormDamage`) et réanimation en duo (`GetTeamSize() > 1`,
+`ReviveFromDBNO`, `BeginReviveInteraction`).
 
 ## 1. Cône de vision
 

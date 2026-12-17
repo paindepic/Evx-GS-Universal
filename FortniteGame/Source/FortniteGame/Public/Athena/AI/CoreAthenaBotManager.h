@@ -270,12 +270,18 @@ public:
     // Core's bots and the wrappers around Epic's native bots, for CustomBots (the overlay brain).
     void GetAllBots(TArray<FCoreAthenaBotController*>& OutBots) const;
     // Native bridge: Epic's AFortAthenaAIBotController (BP_Phoebe_Mutator_C) bots, registered on configure and by scan.
-    void RegisterNativeBot(AFortAthenaAIBotController* Bot);
+    void RegisterNativeBot(AFortAthenaAIBotController* Bot, bool bAsTestBot = false);
     FCoreAthenaBotController* FindNativeBotByController(const AFortAthenaAIBotController* Bot) const;
     bool IsNativeBotTakenOver(const AFortAthenaAIBotController* Bot) const;
     // The native bot count wanted: bots_config.json bots.count (> 0), else the panel's count (> 0), else 0 (the
     // playlist's own count, no limit).
     int32_t DesiredNativeBotCount() const;
+    // Effective cap on active native bots, testbots included: min(requested count, brain.maxBots), or brain.maxBots
+    // when the backend asks for 0 (keep the playlist's count); 0 when CustomBots is off.
+    int32_t NativeBotCap() const;
+    // Whether `testbot` can spawn without leaving a pawn outside the cap: true with a free slot or a regular bot
+    // that can move to surplus; OutReason is a one-line refusal when every slot is held by testbots.
+    bool CanSpawnNativeTestBot(FString* OutReason = nullptr) const;
     FCoreAthenaBotController* FindCoreBot(const UObject* PawnOrPlayerState) const;
     bool IsCoreBotPawn(const UObject* Object) const;
     FString PickNativeBotName();

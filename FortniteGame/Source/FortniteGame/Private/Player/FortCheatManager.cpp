@@ -2989,7 +2989,6 @@ static int32_t GivePhoebeTestBotLoadout(APawn* BotPawn)
     Bot->UpdateSlotItems();
     if (FCoreAthenaBotManager* const Manager = FCoreAthenaBotManager::Get())
     {
-        Manager->MarkNativeTestBot(Bot);
         Manager->SyncNativeBotInventory(Bot);
     }
     return Added;
@@ -3200,26 +3199,62 @@ void UFortCheatManager::TestBot(const FString& Arguments)
         return;
     }
     FCoreAthenaBotManager* Manager = FCoreAthenaBotManager::Get();
-    if (!Manager || FCoreAthenaBotManager::HasNativePlayerBots())
+    if (FCoreAthenaBotManager::HasNativePlayerBots())
     {
         // Chapter 2 builds with Epic's own bots: their player-bot mutator spawns the bot, and its native inventory takes
         // the same loadout as the backport bot below (GivePhoebeTestBotLoadout).
+        if (!Manager)
+        {
+            Reply(TEXT("testbot: CustomBots bot manager is unavailable; no bot spawned"));
+            return;
+        }
+        FString Refusal;
+        if (!Manager->CanSpawnNativeTestBot(&Refusal))
+        {
+            Reply(Refusal);
+            return;
+        }
         SpawnBot(FString());
         APawn* const NativeBot = GLastSpawnedPhoebeBot.Get();
         if (!NativeBot)
         {
+            Reply(TEXT("testbot: the Phoebe mutator didn't spawn a bot (see the server log)"));
             return;
         }
+        AFortAthenaAIBotController* const NativeController = Cast<AFortAthenaAIBotController>(reinterpret_cast<UObject*>(NativeBot->Controller));
+        if (!NativeController)
+        {
+            Reply(TEXT("testbot: the spawned Phoebe pawn has no bot controller"));
+            return;
+        }
+        // Mark it before its loadout: even when the inventory is unavailable, the testbot is registered, counts in
+        // the limit and moves a regular bot to surplus instead of leaving an unmanaged pawn behind.
+        Manager->MarkNativeTestBot(NativeController);
         const int32_t Given = GivePhoebeTestBotLoadout(NativeBot);
         if (Given <= 0)
         {
-            Reply(TEXT("testbot: the native Phoebe bot spawned, but its inventory is not available on this build"));
+            Reply(TEXT("testbot: the native Phoebe bot spawned and is registered as a testbot, but its inventory is not available on this build"));
             return;
         }
         UE_LOG(LogFortCheats, Log, TEXT("TestBot: %s (Phoebe) spawned in front of %s (%d items, 500 materials)"), *GetNameSafe(NativeBot),
             *GetNameSafe(PlayerController), Given);
         Reply(FString::Printf(TEXT("testbot: %s (Phoebe) spawned in front of you (2 weapons, heals, utility items, 500 materials)"), *GetNameSafe(NativeBot)));
         return;
+    }
+    if (!Manager)
+    {
+        Reply(TEXT("testbot: CustomBots bot manager is unavailable; no bot spawned"));
+        return;
+    }
+    if (CustomBots::IsEnabled())
+    {
+        const int32_t Active = Manager->GetBots().Num();
+        const int32_t MaxBots = FMath::Max(CustomBots::GetConfig().MaxBots, 1);
+        if (Active >= MaxBots)
+        {
+            Reply(FString::Printf(TEXT("testbot refused: %d bot(s) active at the limit (%d) for the CustomBots brain"), Active, MaxBots));
+            return;
+        }
     }
     const FVector Spot = InFrontOf(Pawn, 250.0f);
     FCoreAthenaBotController* Bot = Manager->SpawnTestBot(Spot, Pawn->GetActorRotation().Yaw + 180.0f);

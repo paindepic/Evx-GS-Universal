@@ -156,6 +156,27 @@ visible, ce qui était attendu et la ligne de journal correspondante.
       `enabled: false` rend la main au BT Epic et arrête le tick, puis un
       rechargement avec `enabled: true` relance le tick et reprend les bots au
       sol ; aucun bot ne reste sans directive après rechargement.
+    - **v1.12.2 — limite 100 + testbot** : avec 100 bots actifs, `cheat testbot`
+      doit soit remplacer un régulier (devenu surplus : une seule ligne
+      `... are surplus; Epic's behavior tree drives them`, total piloté ≤ 100),
+      soit être refusé avant spawn avec une ligne `testbot refused: ... active
+      at the limit ...` ; jamais de pawn sans contrôleur ni de dépassement.
+    - **v1.12.2 — BT Epic qui résiste** : si `StopLogic` n'est pas confirmé,
+      le bot continue de bouger et de tirer (piloté par Epic), le pont retente
+      toutes les 2 s et n'écrit qu'une ligne d'avertissement (`didn't stop after
+      two StopLogic requests ... retries every 2 s`) ; pas de bot figé ni de
+      spam, et la prise en main arrive dès que l'arrêt est confirmé.
+    - **v1.12.2 — respawn** : après la mort d'un bot natif, vérifier que le
+      pawn suivant (réutilisé ou recréé) repart avec un BT Epic lancé ou une
+      nouvelle prise en main au sol (`takes over`), sans rester sans cerveau ni
+      BT ; un surplus ou CustomBots désactivé doit avoir son BT Epic lancé.
+    - **v1.12.2 — rechargement et véhicule** : le chargeur se remplit à la fin
+      du rechargement (munitions visibles côté joueur et bot) ; en sortant d'un
+      véhicule, le bot est bien à côté au sol même si `ServerOnExitVehicle`
+      échoue (ligne `exit failed, placed beside`).
+    - **v1.12.2 — réanimation duo** : en duos, un bot à terre est ranimé par
+      son coéquipier (interaction, barre de réanimation, retour debout) ; en
+      vérifier aussi la tempête, les rampes et l'édition de mur sur pawn Phoebe.
     - À noter si ça rate : toute ligne `takes over`/`hands ... back` répétée ou
       absente, bot figé ou muet, double mouvement, téléportation, nombre de
       bots différent, équipe incorrecte, crash ou boucle d'avertissements.

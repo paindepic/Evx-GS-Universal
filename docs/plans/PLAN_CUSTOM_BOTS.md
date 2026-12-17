@@ -425,3 +425,30 @@ avancer en parallèle s'ils ne touchent pas les mêmes fichiers du contrôleur.
 - [ ] `bots_config.json` pilote nombre, difficulté, debug ; bornes respectées.
 - [ ] 99 bots : budget cerveau < 15 ms/frame, ≤ 4 spawns/tick.
 - [ ] Docs 01-05 et CHANGELOG à jour ; commit poussé sur `main` après rebase ; rapport honnête live/statique.
+
+## 8. v1.12.2 — fermeture des fragilités du pont Phoebe
+
+- [x] **Limite partagée `testbot`** : capacité native
+  `min(bots.count ou panneau, maxBots)` (ou `maxBots` si 0) ; testbots comptés
+  et prioritaires, réguliers en surplus ; précheck `CanSpawnNativeTestBot`
+  avec refus clair avant spawn ; marquage testbot avant loadout (jamais de pawn
+  orphelin) ; refus clair côté Core à `maxBots` ; runtime CustomBots apparié par
+  pointeur de wrapper et mémoire remise à zéro quand le pawn change.
+- [x] **BT Epic qui résiste** : `StopLogic` avec `Reason` sans `StopMovement`
+  avant confirmation ; vérification `IsRunning`/`IsPaused` chaque tick ; retry
+  toutes les 2 s ; un seul avertissement après deux échecs ; Epic continue de
+  piloter le bot (jamais figé) ; `StopMovement` seulement après arrêt confirmé.
+- [x] **Respawn** : `OnNativeConfigured` remet les essais à zéro sans effacer
+  les avertissements ; au sol `RefreshNative` garantit soit la prise en main,
+  soit un BT Epic lancé (surplus / CustomBots désactivé), dans tous les cas.
+- [x] **Audit API 12.x** : délégués, offsets, noms et natives vérifiés contre le
+  SDK 12.41 ; manques documentés dans `03_COMBAT_AND_TURBO_BUILDING.md` §0.1
+  (`PauseLogic`/`StopTree`/`Cleanup` non réfléchies, `RestartLogic` relance,
+  `AddWorldItem` non UFUNCTION, `PlaceBotOnTeam` par chaîne, `OnBotConfigured`
+  par call site, `bCanActivateBotsBrain` dynamique).
+- [x] **Pilote natif complet** : `SyncSpectatorInventory` après rechargement ;
+  repli `PlacePawnBesideVehicle` si `ServerOnExitVehicle` échoue ; couverture
+  vérifiée (path following, strafe, saut, tir, rechargement, soin, pioche,
+  pose/édition de mur, build fight, rampes, véhicule, tempête, réanimation).
+- [x] Docs, tests portables et JSON, CI Windows, release v1.12.2.
+- [ ] Validation en jeu 12.x par Orlan (checklist `TEST_VENDREDI.md` §13).

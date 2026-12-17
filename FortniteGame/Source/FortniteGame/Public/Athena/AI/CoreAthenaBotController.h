@@ -1103,6 +1103,12 @@ private:
     bool bNativeGone = false;
     bool bWarnedNativeStopFailed = false;
     bool bWarnedNativeStartFailed = false;
+    // Takeover retry: StopLogic is a Safe stop, so a tree waiting for a task's latent abort can still report
+    // running. The bridge confirms it on later ticks, retries StopLogic every 2 s, and keeps Epic driving meanwhile.
+    int32_t NativeStopAttempts = 0;
+    float NextNativeTakeOverAt = 0.0f;
+    // Slow retry for StartNativeBrain when Epic owns the pawn (surplus or CustomBots off): one warning, no per-tick calls.
+    float NextNativeStartAt = 0.0f;
     // The bot's inventory, looked for once (none where the build has none).
     TWeakObjectPtr<AFortInventory> SpectatorInventoryPtr;
     bool bSpectatorInventoryLooked = false;

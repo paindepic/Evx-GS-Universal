@@ -872,12 +872,10 @@ namespace CustomBots
         TArray<FCoreAthenaBotController*> Bots;
         Manager->GetAllBots(Bots);
         const int32_t Count = FMath::Min(Bots.Num(), Config.MaxBots);
-        while (GRuntime.Bots.Num() < Count)
-        {
-            GRuntime.Bots.Add(FBotRuntime());
-        }
-        const float Interval = FMath::Max(Config.ThinkIntervalSeconds, 0.01f);
-        const double FrameStartMs = FPlatformTime::Seconds() * 1000.0;
+        // Bind runtimes by wrapper pointer, never by array index: surplus changes, a testbot taking the last slot or
+        // a scan reordering the manager's list must not give a bot another bot's memory (or no memory at all).
+        TArray<FBotRuntime> Bound;
+        Bound.Reserve(Count);
         for (int32_t Index = 0; Index < Count; ++Index)
         {
             FCoreAthenaBotController* const Bot = Bots[Index];
@@ -885,8 +883,36 @@ namespace CustomBots
             {
                 continue;
             }
-            FBotRuntime& Runtime = GRuntime.Bots[Index];
+            FBotRuntime Runtime;
+            if (const FBotRuntime* const Old = FindRuntime(Bot))
+            {
+                Runtime = *Old;
+            }
+            AFortPawn* const Pawn = reinterpret_cast<AFortPawn*>(Bot->GetPawn());
+            if (Runtime.bInitialized && Runtime.Pawn.Get() != Pawn)
+            {
+                // A new pawn (respawn or pawn swap): fresh brain and combat memory, no stale target or label.
+                Runtime.Brain = CustomBots::FBrainMemory();
+                Runtime.Combat = CustomBots::FCombatMemory();
+                Runtime.DebugLabel.Reset();
+                Runtime.LastReactionLogAt = -1000.0f;
+                Runtime.LastReactionLogSource = TWeakObjectPtr<AFortPawn>();
+            }
             Runtime.Bot = Bot;
+            Runtime.Pawn = Pawn;
+            Bound.Add(Runtime);
+        }
+        GRuntime.Bots = Bound;
+        const float Interval = FMath::Max(Config.ThinkIntervalSeconds, 0.01f);
+        const double FrameStartMs = FPlatformTime::Seconds() * 1000.0;
+        for (int32_t Index = 0; Index < GRuntime.Bots.Num(); ++Index)
+        {
+            FBotRuntime& Runtime = GRuntime.Bots[Index];
+            FCoreAthenaBotController* const Bot = Runtime.Bot;
+            if (!Bot)
+            {
+                continue;
+            }
             if (!Runtime.bInitialized)
             {
                 Runtime.bInitialized = true;

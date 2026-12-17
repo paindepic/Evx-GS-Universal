@@ -111,6 +111,13 @@ Comportement :
 
 - Refuse si `team.testBotCommandEnabled` est faux, s'il n'y a pas de match
   Battle Royale ou pas de pawn vivant.
+- Limite partagée : la capacité effective des bots natifs est
+  `min(bots.count ou panneau, brain.maxBots)` (ou `maxBots` si aucun nombre
+  n'est demandé). Un `testbot` est compté dedans et prioritaire : les bots
+  réguliers en trop passent surplus (BT Epic relancé, jamais de pawn hors
+  limite). Si la limite est déjà pleine de testbots, la commande est refusée
+  avant spawn avec un message clair (`testbot refused: ... active at the
+  limit ...`) ; aucun pawn orphelin n'est créé.
 - Sur les builds à bots natifs Epic (Chapitre 2, 11.00+), appelle
   `SpawnBot(FString())` (un bot du mutateur Phoebe apparaît autour du joueur)
   puis `GivePhoebeTestBotLoadout` sur son pawn :
@@ -127,8 +134,10 @@ Comportement :
     définitions de ressources de `UFortGameData` ;
   - si le contrôleur du bot n'expose pas d'inventaire
     (`AFortAthenaAIBotController::HasInventory`), message explicite ;
-  - le wrapper natif est marqué `testbot` (`MarkNativeTestBot`, jamais
-    compté comme surplus) et son inventaire est resynchronisé
+  - le wrapper natif est marqué `testbot` dès le spawn (avant le loadout,
+    `MarkNativeTestBot`) : il n'est jamais retiré comme surplus, compte dans
+    la limite et reste piloté même si le loadout échoue (message explicite si
+    l'inventaire natif manque) ; son inventaire est resynchronisé
     (`SyncNativeBotInventory`) si le pont CustomBots l'a déjà pris en relais ;
   - seul le bot de test est touché, aucun autre comportement ne change.
 - Sur les builds 10.40 et suivants à backport Core, appelle
@@ -140,7 +149,9 @@ Comportement :
     de difficulté, pawn spawné à
     `Spot + 100 uu` en Z, face au joueur ;
   - marqué `bTestBot` : exclu de `CountAliveBots` et `RemoveSurplusBots` (il
-    n'est jamais retiré comme surplus) ;
+    n'est jamais retiré comme surplus) ; si CustomBots est actif et que la
+    limite `maxBots` est déjà atteinte, la commande est refusée avant spawn
+    (`testbot refused: ... active at the limit ... for the CustomBots brain`) ;
   - compté dans `SpawnsThisTick` : au plus 4 spawns par tick
     (`bots.maxSpawnsPerTick`).
 - Équipement via `GiveGrantedItem` : fusil d'assaut (`Assault_Auto`, repli

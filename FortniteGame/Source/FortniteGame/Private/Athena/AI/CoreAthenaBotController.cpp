@@ -2455,8 +2455,9 @@ void FCoreAthenaBotController::ResetNativeForNewPawn()
     bNativeGone = false;
     bNativeTakenOver = false;
     bNativeSkillsInitialized = false;
-    bWarnedNativeStopFailed = false;
-    bWarnedNativeStartFailed = false;
+    NativeStopAttempts = 0;
+    NextNativeTakeOverAt = 0.0f;
+    NextNativeStartAt = 0.0f;
     State = ECoreAthenaBotState::Warmup;
     PlayerBotPawn = nullptr;
     EquippedWeapon = nullptr;
@@ -2528,6 +2529,9 @@ void FCoreAthenaBotController::RefreshNative(float Now, bool bAllowTakeOver)
     }
     if (!Pawn || Pawn->IsPendingKill() || Pawn->bIsDying || (!Pawn->bIsDBNO && Pawn->IsDead()))
     {
+        NativeStopAttempts = 0;
+        NextNativeTakeOverAt = 0.0f;
+        NextNativeStartAt = 0.0f;
         if (bNativeTakenOver)
         {
             OnNativePawnLost(Pawn);
@@ -2585,7 +2589,38 @@ void FCoreAthenaBotController::RefreshNative(float Now, bool bAllowTakeOver)
         return;
     }
     State = ECoreAthenaBotState::Landed;
-    if (bAllowTakeOver && !bNativeTakenOver && !bNativeSurplus && !bNativeGone && CustomBots::IsEnabled())
+    if (!bAllowTakeOver || bNativeTakenOver)
+    {
+        return;
+    }
+    if (!CustomBots::IsEnabled() || bNativeSurplus)
+    {
+        // Epic owns this pawn (surplus, or CustomBots off): make sure its behavior tree runs, including after a
+        // respawn where the game's own tree start could have been refused. Slow retry, single warning per bot.
+        if (!Native->IsNativeBrainRunning() && Now >= NextNativeStartAt)
+        {
+            if (!Native->StartNativeBrain())
+            {
+                NextNativeStartAt = Now + 2.0f;
+                if (!bWarnedNativeStartFailed)
+                {
+                    bWarnedNativeStartFailed = true;
+                    UE_LOG(LogAthenaBots, Warning, TEXT("CustomBots: %s's native behavior tree didn't start for Epic-owned %s"), *BotName, *Native->GetName());
+                }
+            }
+            else
+            {
+                NextNativeStartAt = 0.0f;
+            }
+        }
+        return;
+    }
+    if (NativeStopAttempts > 0 && !Native->IsNativeBrainRunning())
+    {
+        // The Safe stop requested earlier finished while Epic kept driving the pawn: take it over now.
+        NextNativeTakeOverAt = 0.0f;
+    }
+    if (Now >= NextNativeTakeOverAt)
     {
         TakeOverNative(Now);
     }
@@ -2618,12 +2653,22 @@ bool FCoreAthenaBotController::TakeOverNative(float Now)
     }
     if (!Native->StopNativeBrain())
     {
-        if (!bWarnedNativeStopFailed)
+        ++NativeStopAttempts;
+        NextNativeTakeOverAt = Now + 2.0f;
+        if (NativeStopAttempts >= 2 && !bWarnedNativeStopFailed)
         {
             bWarnedNativeStopFailed = true;
-            UE_LOG(LogAthenaBots, Warning, TEXT("CustomBots: %s's native behavior tree didn't stop; the bridge waits for it before taking %s"), *BotName, *Native->GetName());
+            UE_LOG(LogAthenaBots, Warning, TEXT("CustomBots: %s's native behavior tree didn't stop after two StopLogic requests; Epic keeps driving %s and the bridge retries every 2 s"),
+                *BotName, *Native->GetName());
         }
         return false;
+    }
+    NativeStopAttempts = 0;
+    NextNativeTakeOverAt = 0.0f;
+    if (AAIController* const AIController = static_cast<AAIController*>(Native))
+    {
+        // Only once the tree is confirmed stopped: the bridge owns the pawn now, with no stale Epic path.
+        AIController->StopMovement();
     }
     ClearInventory();
     bNativeTakenOver = true;
@@ -2802,6 +2847,9 @@ void FCoreAthenaBotController::MarkNativeGone()
     bNativeGone = true;
     bNativeTakenOver = false;
     bNativeSkillsInitialized = false;
+    NativeStopAttempts = 0;
+    NextNativeTakeOverAt = 0.0f;
+    NextNativeStartAt = 0.0f;
     bHasSteerTarget = false;
     bTargeting = false;
     bWantsTargeting = false;
@@ -6075,6 +6123,8 @@ void FCoreAthenaBotController::ManageWeapon(float Now)
                 Weapon->AmmoCount = Entry.LoadedAmmo;
                 Weapon->ForceNetUpdate();
                 ++Reloads;
+                // Keep the inventory mirror's loaded ammo in step with the native weapon after a reload.
+                SyncSpectatorInventory();
             }
         }
         return;
@@ -12752,12 +12802,13 @@ bool FCoreAthenaBotController::CustomBotsVehicleTick(float Now, float DeltaSecon
     {
         StopMoving();
         const bool bLeft = LeaveVehicle(Pawn);
-        // Epic's native exit already places the native pawn: never move it by hand on the native bridge.
-        if (bLeft && CustomBots::IsEnabled() && !bNativeBridge)
+        // Epic's native exit places the native pawn when its RPC works; if the exit failed (even on the native
+        // bridge) put the pawn on the ground beside the vehicle instead of leaving it in the seat.
+        if (CustomBots::IsEnabled() && (!bLeft || !bNativeBridge))
         {
             PlacePawnBesideVehicle(Pawn, Vehicle);
         }
-        UE_LOG(LogAthenaBots, Log, TEXT("Battle Royale bots: %s leaves its %s (%s; %s)"), *BotName, *Vehicle->GetName(), LeaveReason, bLeft ? L"out" : L"no exit function");
+        UE_LOG(LogAthenaBots, Log, TEXT("Battle Royale bots: %s leaves its %s (%s; %s)"), *BotName, *Vehicle->GetName(), LeaveReason, bLeft ? L"out" : L"exit failed, placed beside");
         NextCustomVehicleSearch = Now + 10.0f;
         CustomBotsResetVehicle();
         return false;
@@ -12768,7 +12819,8 @@ bool FCoreAthenaBotController::CustomBotsVehicleTick(float Now, float DeltaSecon
     if (Direction.SizeSquared() < 0.01f)
     {
         StopMoving();
-        if (LeaveVehicle(Pawn) && CustomBots::IsEnabled() && !bNativeBridge)
+        const bool bLeft = LeaveVehicle(Pawn);
+        if (CustomBots::IsEnabled() && (!bLeft || !bNativeBridge))
         {
             PlacePawnBesideVehicle(Pawn, Vehicle);
         }

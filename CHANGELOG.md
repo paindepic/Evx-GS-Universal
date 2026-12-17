@@ -2,6 +2,72 @@
 
 > **Projet en alpha — en construction et en test. Rien n'est garanti.**
 
+## [v1.12.2] — 17 décembre 2026
+
+### CustomBots — Pont natif Phoebe : limites, BT résistant, respawn et pilote complet
+
+- **Limite 100 bots + `testbot`** : la limite effective des bots natifs est
+  `min(bots.count ou panneau, brain.maxBots)` (ou `maxBots` si aucun nombre
+  n'est demandé). Les testbots comptent dans cette limite et passent en
+  priorité ; les bots réguliers en trop deviennent surplus (BT Epic relancé,
+  ligne unique) sans jamais laisser un pawn hors limite. `CanSpawnNativeTestBot`
+  refuse proprement avant tout spawn (message clair) si toutes les places
+  sont déjà prises par des testbots ; le testbot est marqué dès le spawn,
+  avant son loadout, et reste enregistré même si l'inventaire natif manque.
+  Sur les builds à backport Core, `testbot` est refusé clairement quand le
+  cerveau CustomBots est plein (`maxBots`). `CustomBotsRuntime` apparie chaque
+  runtime au pointeur du wrapper (plus par index de tableau) et remet à zéro
+  cerveau/combat/libellé quand le pawn change : aucun bot ne reçoit le
+  contexte d'un autre ni ne reste sans contexte.
+- **BT Epic qui résiste** : `StopNativeBrain` ne coupe plus le mouvement
+  avant la confirmation ; il appelle `StopLogic` avec `Reason` et vérifie
+  `IsRunning`/`IsPaused`. Si le Safe stop attend l'abort d'une tâche, le pont
+  laisse Epic piloter le pawn (qui continue à bouger et combattre), vérifie
+  l'arrêt à chaque tick, retente `StopLogic` toutes les 2 s, puis n'avertit
+  qu'une seule fois après deux échecs. `StopMovement` n'est appelé qu'une fois
+  l'arrêt confirmé. Les avertissements ne sont plus réinitialisés au respawn.
+- **Rendu du BT après mort/respawn** : `OnNativeConfigured` réinitialise les
+  essais de prise en main en gardant les avertissements ; au sol, `RefreshNative`
+  garantit soit la prise en main par CustomBots, soit un BT Epic réellement
+  lancé (`StartNativeBrain`, réessai lent toutes les 2 s et avertissement
+  unique) pour les pawns surplus ou quand CustomBots est désactivé, y compris
+  après un respawn ou un refus de démarrage natif.
+- **Délégués et API 12.x** : audit contre le SDK 12.41 (`.tmp-sdk`, non
+  suivi) de chaque délégué, offset et fonction utilisés par le pont. Tout
+  existe sur 12.41 : `OnWeaponEquippedDelegate` (`AFortPawn+0x9A0`),
+  `OnLocalAmmoChanged` (`AFortWeapon+0x2B8`), `OnPawnLanded` (`+0x8F8`),
+  `OnDied` (`+0x918`), `NoiseEvents` (`UAISense_Hearing+0x80`, `FAINoiseEvent`
+  Instigator/NoiseLocation/MaxRange), `TeamMembers` (`AFortTeamInfo+0x220`),
+  `SquadId` (`AFortPlayerStateAthena+0xFDC`), `TeamIndex` (`+0xE60`),
+  `BotUniqueId` (`+0x13B8`), `BehaviorTree` (`+0x358`), `PlayerBotPawn`
+  (`+0x400`), `CachedBotManager` (`+0x408`), `Inventory` (`+0x548`),
+  `StartupInventory` (`+0x578`), `CosmeticLoadoutBC` (`+0x580`),
+  `BotPlayerName` (`+0x830`), `ReviveFromDBNO`, `ServerOnExitVehicle`,
+  `EquipWeaponDefinition`. Manques 12.x documentés : `PauseLogic`, `StopTree`,
+  `ResumeLogic` et `Cleanup` de `UBrainComponent` ne sont pas des UFUNCTION
+  (seuls `StopLogic`, `StartLogic`, `RestartLogic`, `IsRunning`, `IsPaused`
+  le sont ; `RestartLogic` relance l'arbre et n'est pas utilisé pour
+  l'arrêter) ; `AFortInventory::AddWorldItem` et ses variantes ne sont pas des
+  UFUNCTION (réimplémentés via les natives restaurées et
+  `HandleInventoryLocalUpdate`) ; `PlaceBotOnTeam` n'est pas une UFUNCTION
+  (résolu par motif de chaîne) ; `OnBotConfigured` est hooké par call site ;
+  `bCanActivateBotsBrain` est résolu dynamiquement (non nommé dans le dump).
+- **Pilote complet du pawn natif** : le rechargement met à jour le miroir
+  d'inventaire (`SyncSpectatorInventory` après chargement du chargeur) ;
+  la sortie de véhicule place le pawn à côté du véhicule si
+  `ServerOnExitVehicle` échoue, même sur le pont natif. Vérifiés câblés pour
+  les pawns Phoebe : path following natif (`MoveToLocation`), strafe, sauts,
+  tir, rechargement, soin, pioche, pose/édition de mur, build fight, rampes,
+  véhicules, tempête et réanimation en duo (`GetTeamSize > 1`,
+  `ReviveFromDBNO`).
+- **Docs et tests** : audit 12.x et checklist v1.12.2 dans les docs 01/03/05,
+  `TEST_VENDREDI.md` et le plan. Tests portables et JSON verts, CI MSBuild
+  Windows verte, release v1.12.2 avec `Core.dll`, `CoreClient.dll` et
+  `CoreRedirect.dll`. Comportement en match 12.x non vérifié dans cet
+  environnement.
+
+Evx ❤️
+
 ## [v1.12.1] — 17 décembre 2026
 
 ### CustomBots — Audit du pont natif Phoebe avant test C2S2

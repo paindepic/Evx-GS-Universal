@@ -1405,6 +1405,59 @@ int32_t FCoreAthenaBotManager::DesiredNativeBotCount() const
 #endif
 }
 
+int32_t FCoreAthenaBotManager::NativeBotCap() const
+{
+#if WITH_SERVER_CODE
+    if (!CustomBots::IsEnabled())
+    {
+        return 0;
+    }
+    const int32_t MaxBots = FMath::Max(CustomBots::GetConfig().MaxBots, 1);
+    const int32_t Wanted = DesiredNativeBotCount();
+    return Wanted > 0 ? FMath::Min(Wanted, MaxBots) : MaxBots;
+#else
+    return 0;
+#endif
+}
+
+bool FCoreAthenaBotManager::CanSpawnNativeTestBot(FString* OutReason) const
+{
+#if WITH_SERVER_CODE
+    if (OutReason)
+    {
+        OutReason->Reset();
+    }
+    const int32_t Cap = NativeBotCap();
+    if (Cap <= 0)
+    {
+        return true;
+    }
+    int32_t Active = 0;
+    bool bRegular = false;
+    for (const auto& Bot : NativeBots)
+    {
+        if (Bot->IsNativeGone())
+        {
+            continue;
+        }
+        ++Active;
+        bRegular = bRegular || !Bot->IsTestBot();
+    }
+    if (Active < Cap || bRegular)
+    {
+        return true;
+    }
+    if (OutReason)
+    {
+        *OutReason = FString::Printf(TEXT("testbot refused: %d native bot(s) active at the limit (%d) and all are testbots"), Active, Cap);
+    }
+    return false;
+#else
+    (void)OutReason;
+    return true;
+#endif
+}
+
 FString FCoreAthenaBotManager::PickNativeBotName()
 {
 #if WITH_SERVER_CODE
@@ -1443,7 +1496,11 @@ void FCoreAthenaBotManager::ApplyNativeBotCountToMutator(AFortAthenaMutator_Bots
     {
         return;
     }
-    const int32_t Wanted = DesiredNativeBotCount();
+    if (DesiredNativeBotCount() <= 0)
+    {
+        return;
+    }
+    const int32_t Wanted = NativeBotCap();
     if (Wanted <= 0)
     {
         return;
@@ -1498,7 +1555,7 @@ void FCoreAthenaBotManager::ApplyNativeBotCountToMutator(AFortAthenaMutator_Bots
 #endif
 }
 
-void FCoreAthenaBotManager::RegisterNativeBot(AFortAthenaAIBotController* Bot)
+void FCoreAthenaBotManager::RegisterNativeBot(AFortAthenaAIBotController* Bot, bool bAsTestBot)
 {
 #if WITH_SERVER_CODE
     if (!Bot || Bot->IsPendingKill() || !HasNativePlayerBots() || !Bot->IsAnAthenaGameParticipant())
@@ -1515,6 +1572,11 @@ void FCoreAthenaBotManager::RegisterNativeBot(AFortAthenaAIBotController* Bot)
     FCoreAthenaBotController* Added = Wrapper.Get();
     ++NextBotIndex;
     Added->InitNative(Bot);
+    if (bAsTestBot)
+    {
+        Added->SetTestBot(true);
+        Added->SetNativeSurplus(false);
+    }
     NativeBots.Add(MoveTemp(Wrapper));
     Added->OnNativeConfigured();
     if (CustomBots::IsEnabled())
@@ -1586,18 +1648,35 @@ void FCoreAthenaBotManager::EnforceNativeBotLimit()
     {
         return;
     }
-    const int32_t Wanted = DesiredNativeBotCount();
-    int32_t Active = 0;
-    int32_t NewlySurplus = 0;
+    const int32_t Cap = NativeBotCap();
+    if (Cap <= 0)
+    {
+        return;
+    }
+    // Testbots keep their slot first and count against the cap like every other bot; regular bots beyond the cap
+    // move to surplus, so the custom brain never runs out of context and every pawn stays on one of the two brains.
+    TArray<FCoreAthenaBotController*> Ordered;
+    Ordered.Reserve(NativeBots.Num());
     for (const auto& Bot : NativeBots)
     {
-        if (Bot->IsNativeGone())
+        if (!Bot->IsNativeGone() && Bot->IsTestBot())
         {
-            continue;
+            Ordered.Add(Bot.Get());
         }
-        const bool bTest = Bot->IsTestBot();
-        const bool bSurplus = !bTest && Wanted > 0 && Active >= Wanted;
-        if (!bTest)
+    }
+    for (const auto& Bot : NativeBots)
+    {
+        if (!Bot->IsNativeGone() && !Bot->IsTestBot())
+        {
+            Ordered.Add(Bot.Get());
+        }
+    }
+    int32_t Active = 0;
+    int32_t NewlySurplus = 0;
+    for (FCoreAthenaBotController* const Bot : Ordered)
+    {
+        const bool bSurplus = Active >= Cap;
+        if (!bSurplus)
         {
             ++Active;
         }
@@ -1613,8 +1692,8 @@ void FCoreAthenaBotManager::EnforceNativeBotLimit()
     }
     if (NewlySurplus > 0)
     {
-        UE_LOG(LogAthenaBots, Log, TEXT("CustomBots: %d native bot(s) over the configured count (%d) are surplus; Epic's behavior tree drives them"),
-            NewlySurplus, Wanted);
+        UE_LOG(LogAthenaBots, Log, TEXT("CustomBots: %d native bot(s) over the active limit (%d) are surplus; Epic's behavior tree drives them"),
+            NewlySurplus, Cap);
     }
 #endif
 }
@@ -1795,7 +1874,7 @@ void FCoreAthenaBotManager::MarkNativeTestBot(AFortAthenaAIBotController* Bot)
     FCoreAthenaBotController* Wrapper = FindNativeBotByController(Bot);
     if (!Wrapper)
     {
-        RegisterNativeBot(Bot);
+        RegisterNativeBot(Bot, true);
         Wrapper = FindNativeBotByController(Bot);
     }
     if (Wrapper)
@@ -1803,6 +1882,7 @@ void FCoreAthenaBotManager::MarkNativeTestBot(AFortAthenaAIBotController* Bot)
         Wrapper->SetTestBot(true);
         Wrapper->SetNativeSurplus(false);
         SetTickEnabled(true);
+        EnforceNativeBotLimit();
     }
 #endif
 }

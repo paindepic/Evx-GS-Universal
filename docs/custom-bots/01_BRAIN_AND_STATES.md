@@ -91,9 +91,16 @@ fichiers partagés est entourée de `#if WITH_SERVER_CODE`.
   native (`OnNativeConfigured` ne prend pas le relais pendant
   `SetStartupInventory`) et n'a lieu qu'au sol, hors avion, hors skydive et
   hors parachute, quand le pawn marche (`MoveWalking`). `StopNativeBrain()`
-  coupe le mouvement du contrôleur, arrête le BT (`StopLogic`) et vérifie
-  qu'il est réellement arrêté (`IsRunning`) ; si ce n'est pas le cas, le pont
-  attend et n'avertit qu'une fois. Une fois pris en relais, un saut, une chute
+  n'arrête plus le mouvement du contrôleur avant confirmation : il appelle
+  `StopLogic` avec `Reason` (Safe stop) et vérifie `IsRunning`/`IsPaused`.
+  Tant que l'arrêt n'est pas confirmé, Epic garde le pilotage (le bot bouge et
+  combat, jamais figé), le pont vérifie l'arrêt à chaque tick, retente
+  `StopLogic` toutes les 2 s et n'avertit qu'une fois après deux échecs ;
+  `StopMovement` n'est appelé qu'une fois l'arrêt confirmé. Au sol,
+  `RefreshNative` garantit aussi qu'un pawn surplus ou quand CustomBots est
+  désactivé a bien son BT Epic lancé (`StartNativeBrain`), y compris après un
+  respawn ou un refus de démarrage natif ; les avertissements restent uniques
+  sur toute la manche. Une fois pris en relais, un saut, une chute
   ou un véhicule ne relâche pas le pawn (pas de double cerveau) ; le pont
   relâche la main sur échauffement, skydive/parachute, avion, CustomBots
   désactivé, surplus, mort du pawn, disparition du contrôleur ou fin de match.
@@ -111,13 +118,19 @@ fichiers partagés est entourée de `#if WITH_SERVER_CODE`.
   dès que CustomBots est actif ; `bots.count` (ou le nombre du panneau si
   `bots.count` vaut 0), `team.teamSize` (regroupement des bots natifs par
   `PlaceBotOnTeam`), la difficulté (`InitializeSkills`), les noms lisibles
-  (`PickNativeBotName`) et `testbot` passent par le pont. Les bots natifs
-  au-delà du nombre demandé (plafonné à 100) sont marqués surplus (non pilotés,
-  BT Epic relancé, ligne unique) sans détruire leur contrôleur ; les wrappers
-  en surplus ou disparus ne reçoivent plus de directive et ne comptent plus
-  dans `maxBots`. À la fin de match, tous les wrappers natifs sont rendus au
-  BT Epic avant l'arrêt du tick ; un rechargement après la fin de match ne
-  relance rien.
+  (`PickNativeBotName`) et `testbot` passent par le pont. La limite effective
+  est `min(bots.count ou panneau, brain.maxBots)` (ou `maxBots` si aucun
+  nombre n'est demandé) ; les testbots sont comptés dedans et prioritaires,
+  les bots réguliers en trop passent surplus (non pilotés, BT Epic relancé,
+  ligne unique) sans détruire leur contrôleur. Un `testbot` est refusé proprement
+  avant spawn si la limite est déjà pleine de testbots, sinon il remplace un
+  régulier (devenu surplus) ; il est marqué dès le spawn, avant son loadout,
+  pour ne jamais laisser de pawn orphelin. Les wrappers en surplus ou disparus
+  ne reçoivent plus de directive et ne comptent plus dans `maxBots` ; le
+  runtime CustomBots les apparie par pointeur de wrapper et remet à zéro leur
+  mémoire quand le pawn change (respawn). À la fin de match, tous les wrappers
+  natifs sont rendus au BT Epic avant l'arrêt du tick ; un rechargement après
+  la fin de match ne relance rien.
 
 ### 0.4 Réflexion UE4 dans Evx
 

@@ -299,6 +299,15 @@ static bool IsBrainRunning(AActor* Controller)
     return IsRunning && Params.Call(Brain) && Params.Take<bool>(L"ReturnValue");
 }
 
+// UBrainComponent::IsPaused: IsRunning is false while a tree is paused, so StopNativeBrain checks this too.
+static bool IsBrainPaused(AActor* Controller)
+{
+    UObject* const Brain = BrainOf(Controller);
+    UFunction* const IsPaused = Brain ? Brain->FindFunction(FName(L"IsPaused")) : nullptr;
+    Reflection::FParams Params(IsPaused, true);
+    return IsPaused && Params.Call(Brain) && Params.Take<bool>(L"ReturnValue");
+}
+
 // The controller's blackboard (UAIBlueprintHelperLibrary::GetBlackboard).
 static UObject* BlackboardOf(AActor* Controller)
 {
@@ -440,19 +449,28 @@ bool AFortAthenaAIBotController::StopNativeBrain()
 {
 #if WITH_SERVER_CODE
     AActor* const Self = reinterpret_cast<AActor*>(this);
-    // The controller's path following stops even when the tree is already stopped: the bridge owns the pawn now.
-    static_cast<AAIController*>(this)->StopMovement();
-    if (!IsBrainRunning(Self))
+    UObject* const Brain = BrainOf(Self);
+    if (!Brain)
     {
         return true;
     }
-    UObject* const Brain = BrainOf(Self);
-    UFunction* const StopLogic = Brain ? Brain->FindFunction(FName(L"StopLogic")) : nullptr;
+    const bool bRunning = IsBrainRunning(Self);
+    const bool bPaused = IsBrainPaused(Self);
+    if (!bRunning && !bPaused)
+    {
+        return true;
+    }
+    UFunction* const StopLogic = Brain->FindFunction(FName(L"StopLogic"));
     if (!StopLogic)
     {
         return false;
     }
+    // 12.x exposes StopLogic (a Safe stop) but not StopTree/PauseLogic/ResumeLogic as UFUNCTIONs; RestartLogic
+    // restarts the tree instead of stopping it. A Safe stop whose active task aborts lazily keeps IsRunning true
+    // until the abort finishes, so the caller lets it settle before a second StopLogic request, and never stops
+    // the controller's movement while Epic still drives the pawn.
     Reflection::FParams StopParams(StopLogic, true);
+    StopParams.Set(L"Reason", FString(L"CustomBots takeover"));
     StopParams.Call(Brain);
     return !IsBrainRunning(Self);
 #else
