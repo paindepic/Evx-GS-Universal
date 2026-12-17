@@ -109,4 +109,51 @@ namespace CustomBots
         const float Sign = SideSign < 0.0f ? -1.0f : 1.0f;
         return FVector(-Goal.Y * Sign, Goal.X * Sign, 0.0f);
     }
+
+    ESlopeKind ClassifySlope(float UnderZ, float NearZ, float FarZ)
+    {
+        const float NearRise = NearZ - UnderZ;
+        const float FarRise = FarZ - NearZ;
+        if (NearRise > 70.0f && FarRise > 90.0f)
+        {
+            return ESlopeKind::Mountain;
+        }
+        if (NearRise > 70.0f || FarRise > 90.0f || NearRise + FarRise > 120.0f)
+        {
+            return ESlopeKind::Steep;
+        }
+        return ESlopeKind::Walkable;
+    }
+
+    float POIArrivalRadius(float POIRadius)
+    {
+        return FMath::Max(POIRadius * 0.33f, 1500.0f);
+    }
+
+    int32_t VehicleExitCandidateCount()
+    {
+        return 6;
+    }
+
+    FVector VehicleExitPoint(const FVector& VehicleLocation, float VehicleYaw, int32_t Slot)
+    {
+        const float Radians = VehicleYaw * (3.1415926535897932f / 180.0f);
+        const float SinYaw = FMath::Sin(Radians);
+        const float CosYaw = FMath::Cos(Radians);
+        const FVector Right(-SinYaw, CosYaw, 0.0f);
+        const FVector Forward(CosYaw, SinYaw, 0.0f);
+        const FVector Offset = [&](int32_t InSlot) -> FVector
+        {
+            switch (InSlot)
+            {
+            case 0: return Right * 180.0f;
+            case 1: return Right * -180.0f;
+            case 2: return Right * 240.0f;
+            case 3: return Right * -240.0f;
+            case 4: return Forward * -260.0f;
+            default: return Forward * 260.0f;
+            }
+        }(FMath::Clamp(Slot, 0, VehicleExitCandidateCount() - 1));
+        return VehicleLocation + Offset;
+    }
 }

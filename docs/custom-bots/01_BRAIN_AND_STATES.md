@@ -714,6 +714,15 @@ Intégration des exécuteurs (mise à jour) :
   (`reviveSafeEnemyDistance`), grâce DBNO 8 s/20 s, duel à la pioche entre
   deux bots sans arme (`unarmedMeleeRange`), 208 prénoms lisibles uniques et
   filtre `IsReadableBotName` (docs 01, 03, 04, 05).
+- **combat par classe, navigation et robustesse (v1.11.0)** : bandes de portée
+  et dispersion de repli par classe (pistolet, PM, fusil d'assaut, pompe,
+  sniper, lance-roquettes), erreur de visée sur cible mobile/en saut, sniper
+  et lance-roquettes qui gardent leurs distances, cues de tir/impact par défaut
+  si l'aptitude manque (flash de bouche déjà géré par le cue du jeu),
+  classement pentes/montagnes, arrivée POI et repli sur le focus
+  `TravelToPOI`, sortie de véhicule replacée au sol à côté du véhicule,
+  gardes contre les acteurs manquants et `team.teamSize` = 2 (duos) par défaut
+  (docs 02, 03, 04, 05).
 
 Limites connues et travail restant :
 

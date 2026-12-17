@@ -523,6 +523,7 @@ namespace
         }
         if (const FJsonValue* const Team = Section(Root, L"team"))
         {
+            Config.TeamSize = FMath::Clamp(ReadInt(Team, L"teamSize", Config.TeamSize), 0, 4);
             Config.RegroupRadius = FMath::Max(ReadFloat(Team, L"regroupRadius", Config.RegroupRadius), 100.0f);
             Config.ReviveSearchRadius = FMath::Max(ReadFloat(Team, L"reviveSearchRadius", Config.ReviveSearchRadius), 100.0f);
             Config.ReviveSafeEnemyDistance = FMath::Clamp(ReadFloat(Team, L"reviveSafeEnemyDistance", Config.ReviveSafeEnemyDistance), 500.0f, 15000.0f);

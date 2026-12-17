@@ -295,6 +295,67 @@ est vrai quand les deux combattants sont sans arme et à `combat.unarmedMeleeRan
 Un bot armé, ou une cible armée, garde le comportement précédent (pas de
 corps-à-corps à mains nues). Non vérifié en boot.
 
+## 7quater. Combat par classe, dispersion et sons (v1.11.0)
+
+### Bandes de portée
+
+`WeaponRangeBand(Classe)` et `ClampWeaponRangeBand(Classe, Ideal, Idéal ADS, Max)`
+bornent les valeurs lues dans `WeaponTypeInformation` :
+
+| Classe | Idéale | Idéale ADS | Max | Garde ses distances |
+| --- | --- | --- | --- | --- |
+| Pistolet | 800 | 2200 | 4000 | — |
+| PM | 1000 | 1800 | 3200 | — |
+| Fusil d'assaut | 2500 | 4500 | 8000 | — |
+| Fusil à pompe | 700 | 800 | 1400 | — |
+| Sniper | 5500 | 6000 | 22000 | 2000 uu (20 m) |
+| Lance-roquettes | 2500 | 4500 | 7000 | 600 uu (6 m) |
+| Autre | 2500 | 4000 | 7000 | — |
+
+Valeurs en uu (100 uu = 1 m). Le bot au fusil à pompe ferme la distance
+jusqu'à 7-8 m et ne tire pas au-delà de 14 m ; le sniper vise 55-60 m, tire
+jusqu'à 220 m et recule s'il se retrouve sous 20 m avec la cible en vue ; le
+lance-roquettes recule sous 6 m.
+
+### Dispersion
+
+`FallbackSpreadHalfAngle(Classe, ADS, immobile, en l'air)` fournit un demi-angle
+en degrés quand la ligne de statistiques n'a pas de spread exploitable ou que
+le spread calculé est nul : pistolet 1,2/0,5, PM 1,8/0,9, fusil d'assaut
+1,3/0,55, pompe 4,5/3,2, sniper 0,35/0,08, lance-roquettes 0,9/0,45, autre
+1,6/0,8 (tir à la hanche / ADS). Multiplicateurs : immobile × 0,65, en l'air
+× 1,6 ; borné par `ClampSpreadHalfAngle` entre 0,02° et 12°. La dispersion du
+jeu reste prioritaire quand elle existe ; un spread nul bascule sur ce repli
+(plus de laser parfait, pas de tir au hasard).
+
+### Cible mobile ou en saut
+
+`TargetMotionAimError(Classe, VitesseLatérale, VitesseZ, bEnAir, Distance, ADS)`
+renvoie une erreur latérale et verticale en unités monde à la cible :
+`|vitesse latérale| × 0,11 + 60 si en l'air`, `|vitesse Z| × 0,08 + 80 si en
+l'air`, pondérées par la classe (sniper 0,6, pompe 0,8, fusil 0,9, PM 1,1,
+lance-roquettes 1,2), la distance (0,7 à 1,3) et l'ADS (× 0,75), plafonnées à
+260 uu latéral et 200 uu vertical. Cible immobile au sol : erreur nulle.
+`RangeAttack` ajoute cette erreur à `AimError` avec un signe alterné par bot
+et par temps, pour que les tirs ratent quand la cible bouge ou saute.
+
+### Sons, impacts et flash de bouche
+
+- Les tirs passent par `PlayWeaponFireCue` (`GameplayCue.Weapons.Activation`)
+  et les impacts par `PlayWeaponImpactCue` (`GameplayCue.Impact.Physical` ou
+  le cue `ImpactCues` de l'aptitude). Si `WeaponFireAbilityOf` est nul, le cue
+  par défaut part quand même (avec un log court) au lieu d'un retour
+  silencieux.
+- La voie principale reste `PlayBatchedDamageCues`
+  (`NetMulticast_Athena_BatchedDamageCues`), qui envoie tir et impact en un
+  seul multicast comme le serveur le fait pour un joueur.
+- **Flash de bouche** : il est déjà géré par le jeu, pas par du code Core
+  séparé. Le cue de tir arrive au pawn, est transmis à son `CurrentWeapon`,
+  puis `AFortWeapon::GameplayCue_Weapons_Activation` joue le son et le flash
+  de bouche (et `GameplayCue_Impact` le traceur et l'impact). Le repli sur le
+  cue par défaut évite le silence quand l'aptitude manque. Tout cela reste à
+  confirmer en boot.
+
 ## 8. Interdiction des escaliers infinis
 
 `CanAddRampFloor(Memory, MaxFloors)` : `Memory.RampFloors < clamp(maxRampFloors, 1, 3)`
@@ -400,6 +461,13 @@ plein (propre ou ennemi) face à un ennemi connu en triangle ou fenêtre quand
 `boxEditEnabled` est vrai (défaut), puis le remet plein (`resetEdits`) quand
 le combat est fini ; tri du Loot et des caisses par distance au focus du
 cerveau.
+
+Combat par classe (v1.11.0) : `CustomWeaponClassOf` mappe les types du
+contrôleur vers `CustomBots::EWeaponClass` ; `ReadWeaponAttackRanges` borne les
+bandes, `ApplyWeaponSpread` utilise `FallbackSpreadHalfAngle` si le spread est
+absent ou nul, `RangeAttack` ajoute `TargetMotionAimError` et applique
+`KeepAwayDistance` (sniper sous 20 m, lance-roquettes sous 6 m). Voir section
+7quater.
 
 Duel sans arme (v1.10.0) : `ShouldEngageUnarmedDuel` est branché dans
 `RangeAttack` et `UpdateCurrentTarget` avec `combat.unarmedMeleeRange`

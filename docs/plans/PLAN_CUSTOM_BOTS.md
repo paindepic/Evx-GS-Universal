@@ -8,6 +8,20 @@ Référence technique : `docs/custom-bots/01_BRAIN_AND_STATES.md` à
 
 ## 0. Statut d'intégration (mis à jour)
 
+- **Combat par classe, navigation et robustesse (v1.11.0)** : bandes de portée
+  et dispersion de repli par classe d'arme (pistolet 8-40 m, PM 10-32 m,
+  fusil d'assaut 25-80 m, pompe 7-14 m, sniper 55-220 m avec recul sous 20 m,
+  lance-roquettes 25-70 m avec recul sous 6 m), dispersion bornée 0,02-12°
+  (ni laser ni tir au hasard), erreur de visée sur cible mobile ou en saut,
+  cues de tir/impact par défaut si l'aptitude manque (flash de bouche déjà
+  géré par `AFortWeapon::GameplayCue_Weapons_Activation`), `ClassifySlope`
+  (pentes/montagnes), `POIArrivalRadius` et repli focus `TravelToPOI`,
+  `VehicleExitPoint`/`PlacePawnBesideVehicle` (sortie au sol à côté du
+  véhicule), gardes d'acteurs manquants (`RequestPath`, `FireShot`,
+  `TakePickup`, `GetWeaponInfo(nullptr)`, `GetConsumableInfo(nullptr)`,
+  `GetPickaxeWeapon`, `FollowPath`), `team.teamSize` = 2 (duos par défaut
+  hors playlist explicite). Tests portables et JSON verts ; comportement en
+  jeu non vérifié sans Fortnite.
 - **Survie, tempête, équipe et identité (v1.10.0)** : retraite critique à
   40 PV ou sans bouclier avec soin/bouclier utile (`criticalRetreatHealth`,
   `criticalRetreatShield`), temps d'usage réels des consommables

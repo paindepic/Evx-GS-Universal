@@ -1939,6 +1939,19 @@ void FCoreAthenaBotManager::ReadPlaylistTeams()
     AFortGameModeAthena* Athena = GetGameMode();
     int32_t Teams = Athena ? Athena->GetNumTeams() : 0;
     int32_t TeamSize = Athena ? Athena->GetPlayersPerTeam() : 0;
+#if WITH_SERVER_CODE
+    // CustomBots: team.teamSize (2 = duos by default) when the playlist gives no team size (bots-only match without a
+    // playlist) or in a -CoreBotMatch test match. A normal Solo/Duos/Squads playlist keeps the playlist's own size.
+    if (CustomBots::IsEnabled())
+    {
+        const int32_t Configured = CustomBots::GetConfig().TeamSize;
+        if (Configured > 0 && (Teams <= 0 || TeamSize <= 0 || Configuration::Get().bBotMatch))
+        {
+            TeamSize = Configured;
+            Teams = 100 / TeamSize;
+        }
+    }
+#endif
     if (const int32_t Forced = Configuration::Get().BotTeamSize; Forced > 0 && Configuration::Get().bBotMatch)
     {
         // -CoreBotTeamSize (testing only, with -CoreBotMatch): duos or squads in a bots-only match.

@@ -131,6 +131,9 @@ namespace CustomBots
         float TrapCooldown = 2.5f;
 
         // --- Squad, emotes and debug (05_TEAMPLAY_AND_DEBUG_TOOLS.md) ---
+        // Bots' team size when the playlist gives none or in a bots-only match (-CoreBotMatch): 2 = duos by default,
+        // 1 = solo, 4 = squads, 0 = playlist only. A normal Duos/Squads playlist keeps its own team size.
+        int32_t TeamSize = 2;
         float ReviveSearchRadius = 5000.0f;
         // A bot only starts or continues a revive when no standing enemy is closer than this (50 m).
         float ReviveSafeEnemyDistance = 5000.0f;

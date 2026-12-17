@@ -555,6 +555,12 @@ static bool IsSteepSlopeAhead(AFortPlayerPawnAthena* Pawn, const FVector& Locati
     {
         return false;
     }
+#if WITH_SERVER_CODE
+    if (CustomBots::IsEnabled())
+    {
+        return CustomBots::ClassifySlope(Under, Near, Far) != CustomBots::ESlopeKind::Walkable;
+    }
+#endif
     return Near - Under > 70.0f && Far - Near > 90.0f;
 }
 
@@ -1056,6 +1062,23 @@ static ECoreAthenaBotWeaponType WeaponTypeOf(UFortWeaponItemDefinition* Definiti
     }
     return ECoreAthenaBotWeaponType::Other;
 }
+
+#if WITH_SERVER_CODE
+// CustomBots: the weapon class of the range band and dispersion fallback (v1.11.0).
+static CustomBots::EWeaponClass CustomWeaponClassOf(ECoreAthenaBotWeaponType Type)
+{
+    switch (Type)
+    {
+    case ECoreAthenaBotWeaponType::Pistol: return CustomBots::EWeaponClass::Pistol;
+    case ECoreAthenaBotWeaponType::SMG: return CustomBots::EWeaponClass::SMG;
+    case ECoreAthenaBotWeaponType::AssaultRifle: return CustomBots::EWeaponClass::AssaultRifle;
+    case ECoreAthenaBotWeaponType::Shotgun: return CustomBots::EWeaponClass::Shotgun;
+    case ECoreAthenaBotWeaponType::Sniper: return CustomBots::EWeaponClass::Sniper;
+    case ECoreAthenaBotWeaponType::Launcher: return CustomBots::EWeaponClass::Launcher;
+    default: return CustomBots::EWeaponClass::Other;
+    }
+}
+#endif
 
 // Whether a bot fights with this weapon. Phoebe only fights with what has a weapon type: 11.00's slot scoring takes
 // EFortWeaponType from the definition's Weapon.Ranged.* / Weapon.Melee.* tags (FortAthenaAIBotController.cpp
@@ -1788,6 +1811,17 @@ static void ReadWeaponAttackRanges(FCoreAthenaBotWeapon& Weapon)
     Weapon.TargetingIdealAttackRange = Value(L"Phoebe.WeaponInfo.Targeting.%s.IdealAttackRange", Fallback->TargetingIdeal);
     Weapon.MaxAttackRange = FMath::Max(Value(L"Phoebe.WeaponInfo.%s.MaxAttackRangeFactor", Fallback->MaxAttackRangeFactor), 1.0f)
         * FMath::Max(Weapon.IdealAttackRange, Weapon.TargetingIdealAttackRange);
+#if WITH_SERVER_CODE
+    // CustomBots v1.11.0: clamp the game's ranges into the class band (shotgun 7/8/14 m, sniper 55/60/220 m, ...).
+    if (Weapon.WeaponDefinition && CustomBots::IsEnabled())
+    {
+        const CustomBots::FWeaponRangeBand Band = CustomBots::ClampWeaponRangeBand(CustomWeaponClassOf(Weapon.Type), Weapon.IdealAttackRange,
+            Weapon.TargetingIdealAttackRange, Weapon.MaxAttackRange);
+        Weapon.IdealAttackRange = Band.Ideal;
+        Weapon.TargetingIdealAttackRange = Band.TargetingIdeal;
+        Weapon.MaxAttackRange = Band.Max;
+    }
+#endif
 }
 
 // A skill set's value give or take its deviation (Epic's FScalableFloat pairs), never below 0.
@@ -5127,6 +5161,12 @@ const FCoreAthenaBotWeapon& FCoreAthenaBotController::GetWeaponInfo(UFortWeaponI
 {
     // Each on the heap: callers hold the returned reference while other weapons are added, and TMap moves its values.
     static TMap<UFortWeaponItemDefinition*, TUniquePtr<FCoreAthenaBotWeapon>> Cache;
+    if (!Definition)
+    {
+        // Missing actor/item guard: never cache a null weapon definition.
+        static FCoreAthenaBotWeapon Empty;
+        return Empty;
+    }
     if (const TUniquePtr<FCoreAthenaBotWeapon>* Found = Cache.Find(Definition))
     {
         return **Found;
@@ -5147,6 +5187,10 @@ const FCoreAthenaBotWeapon& FCoreAthenaBotController::GetWeaponInfo(UFortWeaponI
 
 const FCoreAthenaBotConsumable* FCoreAthenaBotController::GetConsumableInfo(UFortItemDefinition* Definition)
 {
+    if (!Definition)
+    {
+        return nullptr;
+    }
     // A consumable is a ranged weapon that is its own ammo (Athena_Bandage's AmmoData is Athena_Bandage); what it gives
     // and how long it takes are its fire ability's blueprint defaults (the game's ability can't run for a bot: it isn't
     // an inventory owner, the same refusal as its guns).
@@ -5597,7 +5641,7 @@ void FCoreAthenaBotController::FireShot(AFortPawn* Target, float Distance)
 #if WITH_SERVER_CODE
     AFortPlayerPawnAthena* Pawn = GetPawn();
     AFortWeapon* Weapon = EquippedWeapon.Get();
-    if (!Pawn || !Target)
+    if (!Pawn || !Target || !Manager)
     {
         return;
     }
@@ -5630,7 +5674,9 @@ void FCoreAthenaBotController::FireShot(AFortPawn* Target, float Distance)
             if (!bFireKnown && WeaponFireCheckTime <= 0.0f)
             {
                 WeaponFireAmmoBefore = AmmoBefore;
-                WeaponFireCheckTime = Manager->GetGameMode()->GetWorld()->GetTimeSeconds() + 0.35f;
+                AFortGameModeAthena* GameMode = Manager ? Manager->GetGameMode() : nullptr;
+                UWorld* World = GameMode ? GameMode->GetWorld() : nullptr;
+                WeaponFireCheckTime = (World ? World->GetTimeSeconds() : LastTickTime) + 0.35f;
             }
             return;
         }
@@ -5825,10 +5871,28 @@ void FCoreAthenaBotController::FireShot(AFortPawn* Target, float Distance)
 
 FVector FCoreAthenaBotController::ApplyWeaponSpread(FCoreAthenaBotWeapon& Weapon, const FVector& Direction, float Now) const
 {
+    AFortPlayerPawnAthena* Pawn = GetPawn();
+    UCharacterMovementComponent* Movement = Pawn ? static_cast<ACharacter*>(reinterpret_cast<APawn*>(Pawn))->CharacterMovement : nullptr;
+    const FVector Velocity = Movement ? static_cast<FVector>(Movement->Velocity) : FVector();
+    const bool bStandingStill = !Movement || Velocity.Size() < FMath::Max(Weapon.Spread.MinSpeedForSpreadMultiplier, 0.0f);
+    const bool bInAir = Movement && Movement->MovementMode == MoveFalling;
+#if WITH_SERVER_CODE
+    if (!Weapon.bHasSpread)
+    {
+        if (!CustomBots::IsEnabled())
+        {
+            return Direction;
+        }
+        // No usable spread row: use the class fallback instead of a perfect laser.
+        const float HalfAngle = CustomBots::FallbackSpreadHalfAngle(CustomWeaponClassOf(Weapon.Type), bTargeting, bStandingStill, bInAir);
+        return FMath::VRandCone(Direction, HalfAngle * (3.14159265f / 180.0f));
+    }
+#else
     if (!Weapon.bHasSpread)
     {
         return Direction;
     }
+#endif
     const FCoreAthenaBotWeaponSpread& Spread = Weapon.Spread;
     float HeatMin = 0.0f;
     float HeatMax = 0.0f;
@@ -5863,17 +5927,13 @@ FVector FCoreAthenaBotController::ApplyWeaponSpread(FCoreAthenaBotWeapon& Weapon
     // The multiplier (0x95C590): aiming down sights, standing still, in the air. 0x95C590 eases each multiplier to its
     // value (and the sights over ADSTransitionInTime); a bot's shot takes the value itself.
     float Multiplier = bTargeting ? Spread.SpreadDownsights : 1.0f;
-    AFortPlayerPawnAthena* Pawn = GetPawn();
-    UCharacterMovementComponent* Movement = Pawn ? static_cast<ACharacter*>(reinterpret_cast<APawn*>(Pawn))->CharacterMovement : nullptr;
     if (Movement)
     {
-        // EMovementMode::MOVE_Falling.
-        constexpr uint8_t MoveFalling = 3;
-        if (static_cast<FVector>(Movement->Velocity).Size() < FMath::Max(Spread.MinSpeedForSpreadMultiplier, 0.0f))
+        if (bStandingStill)
         {
             Multiplier *= Spread.StandingStillSpreadMultiplier;
         }
-        if (Movement->MovementMode == MoveFalling)
+        if (bInAir)
         {
             Multiplier *= Spread.AthenaJumpingFallingSpreadMultiplier;
         }
@@ -5882,7 +5942,14 @@ FVector FCoreAthenaBotController::ApplyWeaponSpread(FCoreAthenaBotWeapon& Weapon
     // 0xFFFF8008277E81E0, 11.30 the same) draws its circle at tan(Spread * 0.5 * Multiplier * PI/180) / tan(FOV/2) of the
     // half screen, and the shotgun's consistent pellet pattern (0xFFFF80082598AE60, called at 0xFFFF8008259A1A97) takes
     // its radius as the spread curve's middle times PI/360. A bot's shot lands inside the circle a player's reticle shows.
-    const float HalfAngleDegrees = FMath::Max(Weapon.CurrentReticleSpread * Multiplier * 0.5f, 0.0f);
+    float HalfAngleDegrees = FMath::Max(Weapon.CurrentReticleSpread * Multiplier * 0.5f, 0.0f);
+#if WITH_SERVER_CODE
+    if (CustomBots::IsEnabled() && HalfAngleDegrees < 0.02f)
+    {
+        // A zero/empty spread curve is a laser: fall back to the class dispersion.
+        HalfAngleDegrees = CustomBots::FallbackSpreadHalfAngle(CustomWeaponClassOf(Weapon.Type), bTargeting, bStandingStill, bInAir);
+    }
+#endif
     return FMath::VRandCone(Direction, HalfAngleDegrees * (3.14159265f / 180.0f));
 }
 
@@ -6224,34 +6291,42 @@ void FCoreAthenaBotController::PlayWeaponFireCue(AFortWeapon* Weapon, const FVec
     AFortPlayerPawnAthena* Pawn = GetPawn();
     UFunction* Multicast = PawnCueMulticast(Pawn, L"NetMulticast_InvokeGameplayCueExecuted_WithParams");
     const UObject* Ability = WeaponFireAbilityOf(Pawn, Weapon);
-    if (!Multicast || !CueParametersStruct || !Ability)
+    FName Tag(L"GameplayCue.Weapons.Activation", FNAME_Find);
+    if (Ability)
+    {
+        const FName* Found = CueTags.Find(Ability);
+        if (!Found)
+        {
+            UProperty* CueProperty = Ability->GetClass()->FindPropertyByName(FName(L"WeaponFireCue", FNAME_Find));
+            if (CueProperty)
+            {
+                const FGameplayTagContainer& Cues = *reinterpret_cast<const FGameplayTagContainer*>(reinterpret_cast<const uint8_t*>(Ability) + CueProperty->GetOffset_ForInternal());
+                if (Cues.GameplayTags.Num() > 0)
+                {
+                    Tag = Cues.GameplayTags[0].TagName;
+                }
+            }
+            Found = &CueTags.Add(Ability, Tag);
+            UE_LOG(LogAthenaBots, Log, TEXT("Battle Royale bots: %s's fire cue is %s"), *NameOf(Ability), *Tag.ToString());
+        }
+        Tag = *Found;
+    }
+    else
+    {
+        static int32_t LoggedNoAbility = 0;
+        if (LoggedNoAbility++ < 3)
+        {
+            UE_LOG(LogAthenaBots, Log, TEXT("Battle Royale bots: %s's %s has no fire ability: sending the default fire cue %s"), *BotName, *NameOf(reinterpret_cast<UObject*>(Weapon)), *Tag.ToString());
+        }
+    }
+    if (!Multicast || !CueParametersStruct || Tag.IsNone())
     {
         static int32_t LoggedMissing = 0;
         if (LoggedMissing++ < 3)
         {
-            UE_LOG(LogAthenaBots, Log, TEXT("Battle Royale bots: %s's shot sends no fire cue (multicast %s, cue parameters %s, ability %s)"), *BotName, Multicast ? L"found" : L"missing",
-                CueParametersStruct ? L"found" : L"missing", *NameOf(Ability));
+            UE_LOG(LogAthenaBots, Log, TEXT("Battle Royale bots: %s's shot sends no fire cue (multicast %s, cue parameters %s, tag %s)"), *BotName, Multicast ? L"found" : L"missing",
+                CueParametersStruct ? L"found" : L"missing", Tag.IsNone() ? L"none" : *Tag.ToString());
         }
-        return;
-    }
-    const FName* Found = CueTags.Find(Ability);
-    if (!Found)
-    {
-        FName Tag(L"GameplayCue.Weapons.Activation", FNAME_Find);
-        UProperty* CueProperty = Ability->GetClass()->FindPropertyByName(FName(L"WeaponFireCue", FNAME_Find));
-        if (CueProperty)
-        {
-            const FGameplayTagContainer& Cues = *reinterpret_cast<const FGameplayTagContainer*>(reinterpret_cast<const uint8_t*>(Ability) + CueProperty->GetOffset_ForInternal());
-            if (Cues.GameplayTags.Num() > 0)
-            {
-                Tag = Cues.GameplayTags[0].TagName;
-            }
-        }
-        Found = &CueTags.Add(Ability, Tag);
-        UE_LOG(LogAthenaBots, Log, TEXT("Battle Royale bots: %s's fire cue is %s"), *NameOf(Ability), *Tag.ToString());
-    }
-    if (Found->IsNone())
-    {
         return;
     }
     // An automatic gun's fire effects loop from the first shot until the cue is removed (PlayWeaponFireFX keeps
@@ -6261,19 +6336,19 @@ void FCoreAthenaBotController::PlayWeaponFireCue(AFortWeapon* Weapon, const FVec
     // (Where the cue can't be added, the executed one goes out as before.)
     if (UsesPersistentFireFX(Weapon))
     {
-        if (FireCueTag == *Found && FireCueAbilitySystem.Get())
+        if (FireCueTag == Tag && FireCueAbilitySystem.Get())
         {
             return;
         }
         RemoveWeaponFireCue();
-        if (AddWeaponFireCue(Weapon, *Found, ImpactLocation))
+        if (AddWeaponFireCue(Weapon, Tag, ImpactLocation))
         {
             return;
         }
     }
 
     Reflection::FParams Params(Multicast, true);
-    Params.Set(L"GameplayCueTag", FGameplayTag{ *Found });
+    Params.Set(L"GameplayCueTag", FGameplayTag{ Tag });
     uint8_t* CueParameters = static_cast<uint8_t*>(Params.GetAddress(L"GameplayCueParameters"));
     if (!CueParameters)
     {
@@ -6380,18 +6455,23 @@ void FCoreAthenaBotController::PlayWeaponImpactCue(AFortWeapon* Weapon, const FV
     UFunction* Multicast = PawnCueMulticast(Pawn, L"NetMulticast_InvokeGameplayCueExecuted_WithParams");
     UAbilitySystemComponent* AbilitySystem = Pawn ? static_cast<UAbilitySystemComponent*>(Pawn->AbilitySystemComponent) : nullptr;
     const UObject* Ability = WeaponFireAbilityOf(Pawn, Weapon);
-    if (!Multicast || !MakeContext || !ContextProperty || !AbilitySystem || !Ability || !Weapon)
+    if (!Multicast || !MakeContext || !ContextProperty || !AbilitySystem || !Weapon)
     {
         static int32_t LoggedMissing = 0;
         if (LoggedMissing++ < 3)
         {
-            UE_LOG(LogAthenaBots, Log, TEXT("Battle Royale bots: %s's shot sends no impact cue (multicast %s, MakeEffectContext %s, cue context %s, ability %s)"), *BotName, Multicast ? L"found" : L"missing",
-                MakeContext ? L"found" : L"missing", ContextProperty ? L"found" : L"missing", *NameOf(Ability));
+            UE_LOG(LogAthenaBots, Log, TEXT("Battle Royale bots: %s's shot sends no impact cue (multicast %s, MakeEffectContext %s, cue context %s)"), *BotName, Multicast ? L"found" : L"missing",
+                MakeContext ? L"found" : L"missing", ContextProperty ? L"found" : L"missing");
         }
         return;
     }
-    const FName* Found = ImpactCueTags.Find(Ability);
-    if (!Found)
+    const FName* Found = Ability ? ImpactCueTags.Find(Ability) : nullptr;
+    FName ResolvedTag(L"GameplayCue.Impact.Physical", FNAME_Find);
+    if (Ability && Found)
+    {
+        ResolvedTag = *Found;
+    }
+    else if (Ability)
     {
         // UFortGameplayAbility::EffectContainers (a fixed array): the first container's first impact cue. A ranged
         // ability without one sends GameplayCue.Impact.Physical, as GA_Ranged_GenericDamage does.
@@ -6414,9 +6494,18 @@ void FCoreAthenaBotController::PlayWeaponImpactCue(AFortWeapon* Weapon, const FV
             Tag = FName(L"GameplayCue.Impact.Physical", FNAME_Find);
         }
         Found = &ImpactCueTags.Add(Ability, Tag);
-        UE_LOG(LogAthenaBots, Log, TEXT("Battle Royale bots: %s's impact cue (its tracer) is %s"), *NameOf(Ability), Tag.IsNone() ? L"none" : *Tag.ToString());
+        ResolvedTag = Tag;
+        UE_LOG(LogAthenaBots, Log, TEXT("Battle Royale bots: %s's impact cue (its tracer, sound and effect) is %s"), *NameOf(Ability), Tag.IsNone() ? L"none" : *Tag.ToString());
     }
-    if (Found->IsNone())
+    else
+    {
+        static int32_t LoggedNoAbility = 0;
+        if (LoggedNoAbility++ < 3)
+        {
+            UE_LOG(LogAthenaBots, Log, TEXT("Battle Royale bots: %s's %s has no fire ability: sending the default impact cue %s"), *BotName, *NameOf(reinterpret_cast<UObject*>(Weapon)), *ResolvedTag.ToString());
+        }
+    }
+    if (ResolvedTag.IsNone())
     {
         return;
     }
@@ -6431,7 +6520,7 @@ void FCoreAthenaBotController::PlayWeaponImpactCue(AFortWeapon* Weapon, const FV
         return;
     }
     Reflection::FParams Params(Multicast, true);
-    Params.Set(L"GameplayCueTag", FGameplayTag{ *Found });
+    Params.Set(L"GameplayCueTag", FGameplayTag{ ResolvedTag });
     uint8_t* CueParameters = static_cast<uint8_t*>(Params.GetAddress(L"GameplayCueParameters"));
     if (!CueParameters)
     {
@@ -6738,6 +6827,31 @@ bool FCoreAthenaBotController::RangeAttack(float Now)
             AimError = AimError + FVector(-Toward.Y * Miss, Toward.X * Miss, 0.0f);
         }
     }
+    // CustomBots v1.11.0: a moving or jumping target makes the aim miss. The error grows with its
+    // sideways and vertical speed and is zero for a grounded, still target; its sign alternates so the
+    // shots scatter around the target instead of drifting one way.
+#if WITH_SERVER_CODE
+    if (CustomBots::IsEnabled())
+    {
+        const FCoreAthenaBotWeapon* const AimWeapon = !bPickaxeEquipped && EquippedIndex >= 0 && EquippedIndex < WeaponList.Num() ? &WeaponList[EquippedIndex] : nullptr;
+        if (AimWeapon)
+        {
+            const FVector Toward = Direction2D(Location, TrackedTargetLocation);
+            const float SideVelocity = TrackedVelocity.X * (-Toward.Y) + TrackedVelocity.Y * Toward.X;
+            const ACharacter* const TargetCharacter = static_cast<const ACharacter*>(reinterpret_cast<const APawn*>(Target));
+            const UCharacterMovementComponent* const TargetMovement = TargetCharacter ? TargetCharacter->CharacterMovement : nullptr;
+            const bool bTargetInAir = TargetMovement && TargetMovement->MovementMode == MoveFalling;
+            const CustomBots::FTargetAimError MotionError = CustomBots::TargetMotionAimError(CustomWeaponClassOf(AimWeapon->Type), SideVelocity,
+                TrackedVelocity.Z, bTargetInAir, Distance, bTargeting);
+            if (MotionError.Side > 0.0f || MotionError.Vertical > 0.0f)
+            {
+                const float SideSign = FMath::Sin(Now * 7.3f + BotIndex * 1.7f) >= 0.0f ? 1.0f : -1.0f;
+                const float VerticalSign = FMath::Sin(Now * 5.1f + BotIndex * 2.3f) >= 0.0f ? 1.0f : -1.0f;
+                AimError = AimError + FVector(-Toward.Y * SideSign * MotionError.Side, Toward.X * SideSign * MotionError.Side, VerticalSign * MotionError.Vertical);
+            }
+        }
+    }
+#endif
     // CustomBots Lot B: on a box take, aim at the wall between the two at chest height (BoxEditPoint).
     const FVector AimPoint = bCustomBoxTake
         ? CustomBots::BoxEditPoint(TargetLocation, Location)
@@ -6757,6 +6871,8 @@ bool FCoreAthenaBotController::RangeAttack(float Now)
     const FCoreAthenaBotWeapon* const Equipped = !bPickaxeEquipped && EquippedIndex >= 0 && EquippedIndex < WeaponList.Num() ? &WeaponList[EquippedIndex] : nullptr;
     const bool bOutOfReach = bArmed && Equipped && Dist2D(Location, TargetLocation) > Equipped->MaxAttackRange;
     const float IdealAttackRange = Equipped ? (bTargeting ? Equipped->TargetingIdealAttackRange : Equipped->IdealAttackRange) : 2500.0f;
+    const float KeepAway = CustomBots::IsEnabled() && Equipped ? CustomBots::KeepAwayDistance(CustomWeaponClassOf(Equipped->Type), bHasVisualLineOfSightOnTarget) : 0.0f;
+    const bool bTooClose = KeepAway > 0.0f && Distance < KeepAway;
     const bool bBuildFightPush = CustomBotsBuildFightPushActive(Now, Target);
     // CustomBots sniper family: a posted sniper holds its spot and keeps shooting a visible target at range.
     const bool bSniperPosted = CustomBots::IsEnabled() && bCustomSniperPosted && bHasVisualLineOfSightOnTarget && Distance >= 1200.0f;
@@ -6780,6 +6896,11 @@ bool FCoreAthenaBotController::RangeAttack(float Now)
             }
         }
         MoveTowards(TargetLocation, Now, 80.0f);
+    }
+    else if (bTooClose && !bBuildFightPush)
+    {
+        // Sniper keeps its distance, launcher backs off to a safe firing range.
+        MoveTowards(Location + Direction2D(TargetLocation, Location) * 600.0f, Now, 80.0f);
     }
     else if ((Distance > IdealAttackRange && !bSniperPosted) || bBuildFightPush)
     {
@@ -7389,6 +7510,10 @@ bool FCoreAthenaBotController::PlayEmote(float Now, float Duration)
 void FCoreAthenaBotController::TakePickup(AFortPickup* Pickup)
 {
 #if WITH_SERVER_CODE
+    if (!Manager || !Pickup)
+    {
+        return;
+    }
     FBotUpdateStep Step(*this, L"pick up", reinterpret_cast<const UObject*>(Pickup->PrimaryPickupItemEntry.ItemDefinition));
     // Into the bot's own inventory (8.30 keeps it in the controller's AFortInventory; Core's brain holds it), and the
     // pickup is gone as when a player takes it.
@@ -7409,7 +7534,8 @@ void FCoreAthenaBotController::TakePickup(AFortPickup* Pickup)
             MarkUnreachable(Pickup);
             return;
         }
-        AFortGameStateAthena* GameState = Cast<AFortGameStateAthena>(reinterpret_cast<UObject*>(GameMode->GetWorld()->GetGameState()));
+        UWorld* GameModeWorld = GameMode ? GameMode->GetWorld() : nullptr;
+        AFortGameStateAthena* GameState = GameModeWorld ? Cast<AFortGameStateAthena>(reinterpret_cast<UObject*>(GameModeWorld->GetGameState())) : nullptr;
         AController* BotController = reinterpret_cast<AController*>(Controller.Get());
         if (!GameState || !BotController || !AFortGameStateAthena::HasOnPickupGivenToPlayer())
         {
@@ -8195,7 +8321,7 @@ bool FCoreAthenaBotController::SelectNextPOI(float Now)
             ClearNextDestination();
             Spot = nullptr;
         }
-        else if (Dist2D(Location, POIDestination) < FMath::Max(Spot->Radius * 0.33f, 1500.0f))
+        else if (Dist2D(Location, POIDestination) < CustomBots::POIArrivalRadius(Spot->Radius))
         {
             UE_LOG(LogAthenaBots, Log, TEXT("Battle Royale bots: %s arrives at %s after %.0f s"), *BotName, *Spot->Name, Now - POITravelStartTime);
             ++POIsVisited;
@@ -8205,6 +8331,17 @@ bool FCoreAthenaBotController::SelectNextPOI(float Now)
     }
     if (!Spot)
     {
+        // CustomBots: the brain's TravelToPOI focus is a valid destination even when the POI manager has no spot left.
+        if (CustomBots::IsEnabled() && bCustomHasFocus && CustomBrainState == static_cast<uint8_t>(CustomBots::EBrainState::TravelToPOI))
+        {
+            if (Dist2D(Location, CustomFocusLocation) <= CustomBots::POIArrivalRadius(500.0f))
+            {
+                ClearNextDestination();
+                return false;
+            }
+            MoveTowards(CustomFocusLocation, Now, 200.0f);
+            return true;
+        }
         if (Now < NextPOISearch)
         {
             return false;
@@ -8388,7 +8525,7 @@ bool FCoreAthenaBotController::FollowPath(const FVector& Destination, float Now,
     SteerGoal = Destination;
     AAIController* AIController = Controller.Get();
     AFortPlayerPawnAthena* Pawn = GetPawn();
-    if (!Manager->HasNavigation() || State != ECoreAthenaBotState::Landed || !AIController || !Pawn)
+    if (!Manager || !Manager->HasNavigation() || State != ECoreAthenaBotState::Landed || !AIController || !Pawn)
     {
         if (bPathFollowing)
         {
@@ -8463,9 +8600,26 @@ bool FCoreAthenaBotController::RequestPath(const FVector& Destination, float Now
 #if WITH_SERVER_CODE
     AAIController* AIController = Controller.Get();
     AFortPlayerPawnAthena* Pawn = GetPawn();
-    UWorld* World = Manager->GetGameMode()->GetWorld();
-    const FVector Location = LocationOf(Pawn);
     LastPathRequest = Now;
+    if (!AIController || !Pawn)
+    {
+        return false;
+    }
+    AFortGameModeAthena* GameMode = Manager ? Manager->GetGameMode() : nullptr;
+    UWorld* World = GameMode ? GameMode->GetWorld() : nullptr;
+    if (!World)
+    {
+        if (bPathFollowing)
+        {
+            bPathFollowing = false;
+            AIController->StopMovement();
+        }
+        SteerReason = L"no world";
+        PathFailedUntil = Now + 1.0f;
+        bHasSteerTarget = false;
+        return false;
+    }
+    const FVector Location = LocationOf(Pawn);
     const auto Steer = [&](const wchar_t* Reason, float Seconds)
     {
         if (bPathFollowing)
@@ -9189,7 +9343,7 @@ bool FCoreAthenaBotController::SearchContainer(float Now, float MaxDistance)
 UFortWeaponItemDefinition* FCoreAthenaBotController::GetPickaxeWeapon() const
 {
 #if WITH_SERVER_CODE
-    return PickaxeWeaponOf(LoadoutPickaxe, Manager->GetGameMode());
+    return Manager ? PickaxeWeaponOf(LoadoutPickaxe, Manager->GetGameMode()) : nullptr;
 #else
     return nullptr;
 #endif
@@ -11684,6 +11838,51 @@ static CustomBots::EVehicleKind VehicleKindOf(const AActor* Actor)
     }
     return CustomBots::EVehicleKind::None;
 }
+
+// v1.11.0: after leaving a vehicle, put the pawn on the ground beside it (never inside or under it).
+// Tries the six exit spots in order; the trace ignores pawns and keeps the ground near the vehicle's height.
+static void PlacePawnBesideVehicle(AFortPlayerPawnAthena* Pawn, AFortAthenaVehicle* Vehicle)
+{
+    if (!Pawn || !Vehicle)
+    {
+        return;
+    }
+    ACharacter* Character = static_cast<ACharacter*>(reinterpret_cast<APawn*>(Pawn));
+    UCapsuleComponent* Capsule = Character ? static_cast<UCapsuleComponent*>(Character->CapsuleComponent) : nullptr;
+    const float HalfHeight = Capsule ? Capsule->GetScaledCapsuleHalfHeight() : 88.0f;
+    const FVector VehicleLocation = LocationOf(Vehicle);
+    const float Yaw = Vehicle->GetActorRotation().Yaw;
+    for (int32_t Slot = 0; Slot < CustomBots::VehicleExitCandidateCount(); ++Slot)
+    {
+        const FVector Candidate = CustomBots::VehicleExitPoint(VehicleLocation, Yaw, Slot);
+        FVector Hit;
+        UObject* HitActor = nullptr;
+        UObject* HitComponent = nullptr;
+        const bool bGround = UKismetSystemLibrary::LineTraceSingle(Pawn, FVector(Candidate.X, Candidate.Y, VehicleLocation.Z + 250.0f),
+            FVector(Candidate.X, Candidate.Y, VehicleLocation.Z - 550.0f), 0, false, true, Hit, HitActor, HitComponent) && !(HitActor && Cast<APawn>(HitActor));
+        if (!bGround || FMath::Abs(Hit.Z - VehicleLocation.Z) > 700.0f)
+        {
+            continue;
+        }
+        const FVector Target(Candidate.X, Candidate.Y, Hit.Z + HalfHeight + 2.0f);
+        if (Pawn->SetActorLocation(Target, false, true))
+        {
+            Pawn->ForceNetUpdate();
+            static int32_t LoggedPlacements = 0;
+            if (LoggedPlacements++ < 12)
+            {
+                UE_LOG(LogAthenaBots, Log, TEXT("Battle Royale bots: %s exits onto the ground %.0f uu beside %s (slot %d)"), *Pawn->GetName(), 180.0f + 30.0f * static_cast<float>(Slot),
+                    *Vehicle->GetName(), Slot);
+            }
+            return;
+        }
+    }
+    static int32_t LoggedFailures = 0;
+    if (LoggedFailures++ < 6)
+    {
+        UE_LOG(LogAthenaBots, Warning, TEXT("Battle Royale bots: %s found no ground beside %s when leaving it"), *Pawn->GetName(), *Vehicle->GetName());
+    }
+}
 #endif
 
 bool FCoreAthenaBotController::CustomBotsUseVehicle(float Now)
@@ -11880,6 +12079,10 @@ bool FCoreAthenaBotController::CustomBotsVehicleTick(float Now, float DeltaSecon
     {
         StopMoving();
         const bool bLeft = LeaveVehicle(Pawn);
+        if (bLeft && CustomBots::IsEnabled())
+        {
+            PlacePawnBesideVehicle(Pawn, Vehicle);
+        }
         UE_LOG(LogAthenaBots, Log, TEXT("Battle Royale bots: %s leaves its %s (%s; %s)"), *BotName, *Vehicle->GetName(), LeaveReason, bLeft ? L"out" : L"no exit function");
         NextCustomVehicleSearch = Now + 10.0f;
         CustomBotsResetVehicle();
@@ -11891,7 +12094,10 @@ bool FCoreAthenaBotController::CustomBotsVehicleTick(float Now, float DeltaSecon
     if (Direction.SizeSquared() < 0.01f)
     {
         StopMoving();
-        LeaveVehicle(Pawn);
+        if (LeaveVehicle(Pawn) && CustomBots::IsEnabled())
+        {
+            PlacePawnBesideVehicle(Pawn, Vehicle);
+        }
         NextCustomVehicleSearch = Now + 10.0f;
         CustomBotsResetVehicle();
         return false;

@@ -8,6 +8,9 @@
 #include "Math/UnrealMathUtility.h"
 #include "Pawns/FortPawn.h"
 
+#include <cmath>
+#include <string>
+
 namespace CustomBots
 {
     bool IsInVisionCone(const FVector& ViewerLocation, float ViewerYaw, const FVector& TargetLocation, float ConeDegrees)
@@ -190,7 +193,7 @@ namespace CustomBots
 
     bool ShouldTakeEnemyBox(const FVector& SelfLocation, const FVector& EnemyLocation, float MaxDistance, bool bConfigEnabled)
     {
-        if (!bConfigEnabled)
+        if (!bConfigEnabled || MaxDistance < 0.0f)
         {
             return false;
         }
@@ -204,5 +207,141 @@ namespace CustomBots
     {
         // Mid-height on the wall between the two, biased to the enemy's side.
         return FVector(EnemyLocation.X, EnemyLocation.Y, EnemyLocation.Z + 45.0f);
+    }
+
+    EWeaponClass WeaponClassFromName(const wchar_t* Name, int32_t Pellets)
+    {
+        if (!Name)
+        {
+            return Pellets > 1 ? EWeaponClass::Shotgun : EWeaponClass::Other;
+        }
+        const std::wstring Text(Name);
+        const auto Has = [&Text](const wchar_t* Token) { return Text.find(Token) != std::wstring::npos; };
+        if (Has(L"Shotgun") || Pellets > 1)
+        {
+            return EWeaponClass::Shotgun;
+        }
+        if (Has(L"Sniper"))
+        {
+            return EWeaponClass::Sniper;
+        }
+        if (Has(L"Assault"))
+        {
+            return EWeaponClass::AssaultRifle;
+        }
+        if (Has(L"Pistol_AutoHeavy") || Has(L"Pistol_Scavenger") || Has(L"SMG"))
+        {
+            return EWeaponClass::SMG;
+        }
+        if (Has(L"Pistol"))
+        {
+            return EWeaponClass::Pistol;
+        }
+        if (Has(L"Launcher"))
+        {
+            return EWeaponClass::Launcher;
+        }
+        return EWeaponClass::Other;
+    }
+
+    FWeaponRangeBand WeaponRangeBand(EWeaponClass WeaponClass)
+    {
+        switch (WeaponClass)
+        {
+        case EWeaponClass::Pistol: return { 800.0f, 2200.0f, 4000.0f, 0.0f };
+        case EWeaponClass::SMG: return { 1000.0f, 1800.0f, 3200.0f, 0.0f };
+        case EWeaponClass::AssaultRifle: return { 2500.0f, 4500.0f, 8000.0f, 0.0f };
+        case EWeaponClass::Shotgun: return { 700.0f, 800.0f, 1400.0f, 0.0f };
+        case EWeaponClass::Sniper: return { 5500.0f, 6000.0f, 22000.0f, 2000.0f };
+        case EWeaponClass::Launcher: return { 2500.0f, 4500.0f, 7000.0f, 600.0f };
+        default: return { 2500.0f, 4000.0f, 7000.0f, 0.0f };
+        }
+    }
+
+    FWeaponRangeBand ClampWeaponRangeBand(EWeaponClass WeaponClass, float Ideal, float TargetingIdeal, float Max)
+    {
+        const FWeaponRangeBand Band = WeaponRangeBand(WeaponClass);
+        FWeaponRangeBand Out;
+        Out.KeepAway = Band.KeepAway;
+        Out.Ideal = Ideal > 0.0f && std::isfinite(Ideal) ? FMath::Clamp(Ideal, 200.0f, Band.Ideal) : Band.Ideal;
+        Out.TargetingIdeal = TargetingIdeal > 0.0f && std::isfinite(TargetingIdeal) ? FMath::Clamp(TargetingIdeal, Out.Ideal, Band.TargetingIdeal) : Band.TargetingIdeal;
+        const float Floor = FMath::Max(Out.Ideal, Out.TargetingIdeal);
+        Out.Max = Max > 0.0f && std::isfinite(Max) ? FMath::Clamp(Max, Floor, Band.Max) : Band.Max;
+        return Out;
+    }
+
+    float ClampSpreadHalfAngle(float HalfAngleDegrees)
+    {
+        if (!std::isfinite(HalfAngleDegrees))
+        {
+            return 1.5f;
+        }
+        return FMath::Clamp(HalfAngleDegrees, 0.02f, 12.0f);
+    }
+
+    float FallbackSpreadHalfAngle(EWeaponClass WeaponClass, bool bTargeting, bool bStandingStill, bool bInAir)
+    {
+        struct FBaseAngles
+        {
+            float Hip;
+            float Ads;
+        };
+        FBaseAngles Base;
+        switch (WeaponClass)
+        {
+        case EWeaponClass::Pistol: Base = { 1.2f, 0.5f }; break;
+        case EWeaponClass::SMG: Base = { 1.8f, 0.9f }; break;
+        case EWeaponClass::AssaultRifle: Base = { 1.3f, 0.55f }; break;
+        case EWeaponClass::Shotgun: Base = { 4.5f, 3.2f }; break;
+        case EWeaponClass::Sniper: Base = { 0.35f, 0.08f }; break;
+        case EWeaponClass::Launcher: Base = { 0.9f, 0.45f }; break;
+        default: Base = { 1.6f, 0.8f }; break;
+        }
+        float HalfAngle = bTargeting ? Base.Ads : Base.Hip;
+        if (bStandingStill)
+        {
+            HalfAngle *= 0.65f;
+        }
+        if (bInAir)
+        {
+            HalfAngle *= 1.6f;
+        }
+        return ClampSpreadHalfAngle(HalfAngle);
+    }
+
+    FTargetAimError TargetMotionAimError(EWeaponClass WeaponClass, float TargetVelocitySide, float TargetVelocityZ, bool bTargetInAir, float Distance, bool bTargeting)
+    {
+        const float SideSpeed = FMath::Abs(std::isfinite(TargetVelocitySide) ? TargetVelocitySide : 0.0f);
+        const float VerticalSpeed = FMath::Abs(std::isfinite(TargetVelocityZ) ? TargetVelocityZ : 0.0f);
+        if (SideSpeed < 1.0f && VerticalSpeed < 1.0f && !bTargetInAir)
+        {
+            return {};
+        }
+        float ClassFactor = 1.0f;
+        switch (WeaponClass)
+        {
+        case EWeaponClass::Shotgun: ClassFactor = 0.8f; break;
+        case EWeaponClass::Sniper: ClassFactor = 0.6f; break;
+        case EWeaponClass::Launcher: ClassFactor = 1.2f; break;
+        case EWeaponClass::SMG: ClassFactor = 1.1f; break;
+        case EWeaponClass::AssaultRifle: ClassFactor = 0.9f; break;
+        default: break;
+        }
+        const float ValidDistance = std::isfinite(Distance) ? FMath::Max(Distance, 0.0f) : 0.0f;
+        const float DistanceFactor = 0.7f + FMath::Clamp(ValidDistance / 8000.0f, 0.0f, 1.0f) * 0.6f;
+        const float AdsFactor = bTargeting ? 0.75f : 1.0f;
+        const float Scale = ClassFactor * DistanceFactor * AdsFactor;
+        const float Side = (SideSpeed * 0.11f + (bTargetInAir ? 60.0f : 0.0f)) * Scale;
+        const float Vertical = (VerticalSpeed * 0.08f + (bTargetInAir ? 80.0f : 0.0f)) * Scale;
+        return { FMath::Clamp(Side, 0.0f, 260.0f), FMath::Clamp(Vertical, 0.0f, 200.0f) };
+    }
+
+    float KeepAwayDistance(EWeaponClass WeaponClass, bool bHasVisualLineOfSight)
+    {
+        if (!bHasVisualLineOfSight)
+        {
+            return 0.0f;
+        }
+        return WeaponRangeBand(WeaponClass).KeepAway;
     }
 }

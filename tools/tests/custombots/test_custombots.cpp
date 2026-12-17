@@ -235,6 +235,29 @@ namespace
         Check(Near(Right.X, 0.0f) && Near(Right.Y, 1.0f), "UnstickDirection right", __LINE__);
         const FVector Left = UnstickDirection(FVector(1.0f, 0.0f, 0.0f), -1.0f);
         Check(Near(Left.X, 0.0f) && Near(Left.Y, -1.0f), "UnstickDirection left", __LINE__);
+
+        // v1.11.0: slopes and mountains, POI arrival and vehicle exit spots.
+        Check(ClassifySlope(0.0f, 20.0f, 40.0f) == ESlopeKind::Walkable, "slope gentle walkable", __LINE__);
+        Check(ClassifySlope(0.0f, 80.0f, 100.0f) == ESlopeKind::Steep, "slope near rise steep", __LINE__);
+        Check(ClassifySlope(0.0f, 20.0f, 150.0f) == ESlopeKind::Steep, "slope far rise steep", __LINE__);
+        Check(ClassifySlope(0.0f, 100.0f, 250.0f) == ESlopeKind::Mountain, "slope two rises mountain", __LINE__);
+        Check(ClassifySlope(0.0f, -30.0f, -40.0f) == ESlopeKind::Walkable, "slope downhill walkable", __LINE__);
+        Check(Near(POIArrivalRadius(1000.0f), 1500.0f), "POI arrival minimum 15 m", __LINE__);
+        Check(Near(POIArrivalRadius(6000.0f), 1980.0f), "POI arrival third of radius", __LINE__);
+        Check(Near(POIArrivalRadius(-100.0f), 1500.0f), "POI arrival negative radius", __LINE__);
+        Check(VehicleExitCandidateCount() == 6, "six vehicle exit spots", __LINE__);
+        const FVector ExitRight = VehicleExitPoint(FVector(100.0f, 200.0f, 300.0f), 0.0f, 0);
+        Check(Near(ExitRight.X, 100.0f) && Near(ExitRight.Y, 380.0f) && Near(ExitRight.Z, 300.0f), "vehicle exit right 1.8 m", __LINE__);
+        const FVector ExitLeft = VehicleExitPoint(FVector(100.0f, 200.0f, 300.0f), 0.0f, 1);
+        Check(Near(ExitLeft.X, 100.0f) && Near(ExitLeft.Y, 20.0f), "vehicle exit left 1.8 m", __LINE__);
+        const FVector ExitBehind = VehicleExitPoint(FVector(100.0f, 200.0f, 300.0f), 0.0f, 4);
+        Check(Near(ExitBehind.X, -160.0f) && Near(ExitBehind.Y, 200.0f), "vehicle exit behind 2.6 m", __LINE__);
+        const FVector ExitFront = VehicleExitPoint(FVector(100.0f, 200.0f, 300.0f), 0.0f, 5);
+        Check(Near(ExitFront.X, 360.0f) && Near(ExitFront.Y, 200.0f), "vehicle exit front 2.6 m", __LINE__);
+        const FVector ExitYawed = VehicleExitPoint(FVector(100.0f, 200.0f, 300.0f), 90.0f, 0);
+        Check(Near(ExitYawed.X, -80.0f) && Near(ExitYawed.Y, 200.0f), "vehicle exit rotates with yaw", __LINE__);
+        const FVector ExitClamped = VehicleExitPoint(FVector(100.0f, 200.0f, 300.0f), 0.0f, -5);
+        Check(Near(ExitClamped.X, 100.0f) && Near(ExitClamped.Y, 380.0f), "vehicle exit slot clamped", __LINE__);
     }
 
     void TestCombat()
@@ -341,6 +364,78 @@ namespace
         Check(!ShouldTakeEnemyBox(FVector(0.0f, 0.0f, 0.0f), FVector(500.0f, 0.0f, 400.0f), 600.0f, true), "box take uses 3D distance", __LINE__);
         const FVector Edit = BoxEditPoint(FVector(100.0f, 200.0f, 30.0f), FVector(0.0f, 0.0f, 0.0f));
         Check(Near(Edit.X, 100.0f) && Near(Edit.Y, 200.0f) && Near(Edit.Z, 75.0f), "BoxEditPoint height", __LINE__);
+    }
+
+    void TestWeaponClassesAndSpread()
+    {
+        using namespace CustomBots;
+        Check(WeaponClassFromName(L"WID_Pistol_Standard", 1) == EWeaponClass::Pistol, "class pistol", __LINE__);
+        Check(WeaponClassFromName(L"WID_Pistol_Scavenger", 1) == EWeaponClass::SMG, "class scavenger SMG", __LINE__);
+        Check(WeaponClassFromName(L"WID_SMG_Compact", 1) == EWeaponClass::SMG, "class SMG", __LINE__);
+        Check(WeaponClassFromName(L"WID_Assault_Auto", 1) == EWeaponClass::AssaultRifle, "class AR", __LINE__);
+        Check(WeaponClassFromName(L"WID_Shotgun_Standard", 1) == EWeaponClass::Shotgun, "class shotgun", __LINE__);
+        Check(WeaponClassFromName(L"WID_Sniper_Bolt", 1) == EWeaponClass::Sniper, "class sniper", __LINE__);
+        Check(WeaponClassFromName(L"WID_Launcher_Rocket", 1) == EWeaponClass::Launcher, "class launcher", __LINE__);
+        Check(WeaponClassFromName(L"WID_Tool", 1) == EWeaponClass::Other, "class other", __LINE__);
+        Check(WeaponClassFromName(nullptr, 1) == EWeaponClass::Other, "class null other", __LINE__);
+        Check(WeaponClassFromName(nullptr, 8) == EWeaponClass::Shotgun, "class pellets shotgun", __LINE__);
+
+        const FWeaponRangeBand ShotgunBand = WeaponRangeBand(EWeaponClass::Shotgun);
+        const FWeaponRangeBand SniperBand = WeaponRangeBand(EWeaponClass::Sniper);
+        const FWeaponRangeBand ARBand = WeaponRangeBand(EWeaponClass::AssaultRifle);
+        const FWeaponRangeBand PistolBand = WeaponRangeBand(EWeaponClass::Pistol);
+        const FWeaponRangeBand SMGBand = WeaponRangeBand(EWeaponClass::SMG);
+        const FWeaponRangeBand LauncherBand = WeaponRangeBand(EWeaponClass::Launcher);
+        Check(ShotgunBand.Ideal < 900.0f && ShotgunBand.Max <= 1400.0f, "shotgun band close", __LINE__);
+        Check(SniperBand.Ideal >= 5000.0f && SniperBand.Max >= 20000.0f && SniperBand.KeepAway >= 1800.0f, "sniper band long", __LINE__);
+        Check(ARBand.Ideal > ShotgunBand.Max && ARBand.Max > SMGBand.Max && PistolBand.Max < ARBand.Max, "rifle and SMG bands", __LINE__);
+        Check(LauncherBand.Max < ARBand.Max && LauncherBand.KeepAway >= 600.0f, "launcher band keeps back", __LINE__);
+        Check(ShotgunBand.KeepAway == 0.0f, "shotgun closes in", __LINE__);
+
+        const FWeaponRangeBand ClampedShotgun = ClampWeaponRangeBand(EWeaponClass::Shotgun, 800.0f, 1250.0f, 2250.0f);
+        Check(Near(ClampedShotgun.Ideal, 700.0f) && Near(ClampedShotgun.TargetingIdeal, 800.0f) && Near(ClampedShotgun.Max, 1400.0f), "shotgun game ranges clamped", __LINE__);
+        const FWeaponRangeBand ClampedSniper = ClampWeaponRangeBand(EWeaponClass::Sniper, 10000.0f, 10000.0f, 22500.0f);
+        Check(Near(ClampedSniper.Ideal, 5500.0f) && Near(ClampedSniper.TargetingIdeal, 6000.0f) && Near(ClampedSniper.Max, 22000.0f), "sniper game ranges clamped", __LINE__);
+        const FWeaponRangeBand ClampedAR = ClampWeaponRangeBand(EWeaponClass::AssaultRifle, 2500.0f, 5000.0f, 15000.0f);
+        Check(Near(ClampedAR.Ideal, 2500.0f) && Near(ClampedAR.TargetingIdeal, 4500.0f) && Near(ClampedAR.Max, 8000.0f), "AR game ranges clamped", __LINE__);
+        const FWeaponRangeBand ClampedPistol = ClampWeaponRangeBand(EWeaponClass::Pistol, 800.0f, 2400.0f, 4320.0f);
+        Check(Near(ClampedPistol.Ideal, 800.0f) && Near(ClampedPistol.TargetingIdeal, 2200.0f) && Near(ClampedPistol.Max, 4000.0f), "pistol game ranges clamped", __LINE__);
+        const FWeaponRangeBand ClampedSMG = ClampWeaponRangeBand(EWeaponClass::SMG, 1000.0f, 2000.0f, 3200.0f);
+        Check(Near(ClampedSMG.Ideal, 1000.0f) && Near(ClampedSMG.TargetingIdeal, 1800.0f) && Near(ClampedSMG.Max, 3200.0f), "SMG game ranges clamped", __LINE__);
+        const FWeaponRangeBand ClampedLauncher = ClampWeaponRangeBand(EWeaponClass::Launcher, 3000.0f, 5000.0f, 7500.0f);
+        Check(Near(ClampedLauncher.Ideal, 2500.0f) && Near(ClampedLauncher.TargetingIdeal, 4500.0f) && Near(ClampedLauncher.Max, 7000.0f), "launcher game ranges clamped", __LINE__);
+        const FWeaponRangeBand ZeroRanges = ClampWeaponRangeBand(EWeaponClass::Other, 0.0f, -10.0f, 0.0f);
+        Check(Near(ZeroRanges.Ideal, 2500.0f) && Near(ZeroRanges.Max, 7000.0f), "zero game ranges fallback", __LINE__);
+
+        // Dispersion fallback: neither a laser nor random fire.
+        const float ShotgunHip = FallbackSpreadHalfAngle(EWeaponClass::Shotgun, false, false, false);
+        const float ARHip = FallbackSpreadHalfAngle(EWeaponClass::AssaultRifle, false, false, false);
+        const float SniperHip = FallbackSpreadHalfAngle(EWeaponClass::Sniper, false, false, false);
+        Check(ShotgunHip > ARHip && ARHip > SniperHip, "class dispersion ordering", __LINE__);
+        Check(FallbackSpreadHalfAngle(EWeaponClass::AssaultRifle, true, false, false) < ARHip, "ADS narrows spread", __LINE__);
+        Check(FallbackSpreadHalfAngle(EWeaponClass::AssaultRifle, false, true, false) < ARHip, "standing still narrows spread", __LINE__);
+        Check(FallbackSpreadHalfAngle(EWeaponClass::AssaultRifle, false, false, true) > ARHip, "air widens spread", __LINE__);
+        Check(FallbackSpreadHalfAngle(EWeaponClass::Sniper, true, true, false) >= 0.02f, "sniper ADS is not a laser", __LINE__);
+        Check(ShotgunHip <= 12.0f, "shotgun dispersion bounded", __LINE__);
+        Check(Near(ClampSpreadHalfAngle(0.0f), 0.02f) && Near(ClampSpreadHalfAngle(90.0f), 12.0f), "spread clamp bounds", __LINE__);
+
+        const FTargetAimError StillTarget = TargetMotionAimError(EWeaponClass::AssaultRifle, 0.0f, 0.0f, false, 2000.0f, false);
+        Check(Near(StillTarget.Side, 0.0f) && Near(StillTarget.Vertical, 0.0f), "still grounded target exact", __LINE__);
+        const FTargetAimError MovingTarget = TargetMotionAimError(EWeaponClass::AssaultRifle, 450.0f, 0.0f, false, 2500.0f, false);
+        Check(MovingTarget.Side > 30.0f && Near(MovingTarget.Vertical, 0.0f), "moving target side miss", __LINE__);
+        const FTargetAimError JumpingTarget = TargetMotionAimError(EWeaponClass::AssaultRifle, 0.0f, 320.0f, true, 1500.0f, false);
+        Check(JumpingTarget.Vertical > 60.0f && JumpingTarget.Side > 20.0f, "jumping target vertical miss", __LINE__);
+        const FTargetAimError AdsTarget = TargetMotionAimError(EWeaponClass::AssaultRifle, 450.0f, 0.0f, false, 2500.0f, true);
+        Check(AdsTarget.Side < MovingTarget.Side, "ADS reduces moving target error", __LINE__);
+        const FTargetAimError SniperTarget = TargetMotionAimError(EWeaponClass::Sniper, 450.0f, 0.0f, false, 2500.0f, false);
+        Check(SniperTarget.Side < MovingTarget.Side && SniperTarget.Side > 0.0f, "sniper class error factor", __LINE__);
+        const FTargetAimError StationaryInvalid = TargetMotionAimError(EWeaponClass::Other, 0.0f, 0.0f, false, -100.0f, false);
+        Check(Near(StationaryInvalid.Side, 0.0f) && Near(StationaryInvalid.Vertical, 0.0f), "invalid distance still safe", __LINE__);
+
+        Check(KeepAwayDistance(EWeaponClass::Sniper, true) >= 1800.0f, "sniper keeps away when visible", __LINE__);
+        Check(Near(KeepAwayDistance(EWeaponClass::Sniper, false), 0.0f), "sniper no keep away without sight", __LINE__);
+        Check(Near(KeepAwayDistance(EWeaponClass::Shotgun, true), 0.0f), "shotgun no keep away", __LINE__);
+        Check(KeepAwayDistance(EWeaponClass::Launcher, true) >= 600.0f, "launcher keeps safe distance", __LINE__);
     }
 
     void TestSurvival()
@@ -791,6 +886,30 @@ namespace
         Check(Reports == 0, "load no budget reports", __LINE__);
     }
 
+    void TestMissingActorsAndInvalidInputs()
+    {
+        using namespace CustomBots;
+        // Missing actors and invalid inputs are ignored cleanly, without touching a null object.
+        FCombatMemory Memory;
+        Check(!HasLiveMemory(Memory, 1.0f, 5.0f), "missing target memory is dead", __LINE__);
+        Check(!HasStrictLineOfSight(nullptr, FVector(), FVector(), nullptr), "missing viewer and target LOS", __LINE__);
+        Check(!NoteGunfireNoise(Memory, FVector(), nullptr, FVector(), 1.0f, 8000.0f, 2500.0f), "missing shooter ignored", __LINE__);
+        NoteTargetSeen(Memory, nullptr, FVector(), 1.0f);
+        Check(!HasLiveMemory(Memory, 1.0f, 5.0f), "missing target not remembered", __LINE__);
+        NoteDamaged(Memory, nullptr, 2.0f);
+        Check(Memory.LastAttacker.Get() == nullptr && Near(Memory.LastDamagedAt, 2.0f), "missing attacker ignored", __LINE__);
+        Check(TrapKindOf(nullptr) == ETrapKind::None, "missing trap definition ignored", __LINE__);
+        Check(!IsReadableBotName(nullptr), "missing bot name rejected", __LINE__);
+        Check(WeaponClassFromName(nullptr, 1) == EWeaponClass::Other, "missing weapon definition defaults", __LINE__);
+        Check(Near(KeepAwayDistance(EWeaponClass::Sniper, false), 0.0f), "missing sight has no keep away", __LINE__);
+        const FTargetAimError NoTarget = TargetMotionAimError(EWeaponClass::Other, 0.0f, 0.0f, false, 0.0f, false);
+        Check(Near(NoTarget.Side, 0.0f) && Near(NoTarget.Vertical, 0.0f), "missing target velocity is exact", __LINE__);
+        const FVector ClampedExit = VehicleExitPoint(FVector(0.0f, 0.0f, 0.0f), 0.0f, -99);
+        Check(Near(ClampedExit.X, 0.0f) && Near(ClampedExit.Y, 180.0f), "invalid exit slot clamped", __LINE__);
+        Check(!ShouldTakeEnemyBox(FVector(), FVector(), -1.0f, true), "invalid box distance refused", __LINE__);
+        Check(ChooseHealItem(20.0f, 0.0f, 0, 0, 0, 0, 0, 50.0f, 35.0f, 40.0f) == EHealItem::None, "missing heal item ignored", __LINE__);
+    }
+
     void TestReactionsAndSummary()
     {
         using namespace CustomBots;
@@ -809,6 +928,10 @@ namespace
         Check(Near(Defaults.ReviveSafeEnemyDistance, 5000.0f), "default reviveSafeEnemyDistance 5000", __LINE__);
         Check(Near(Defaults.DownedGraceSeconds, 8.0f), "default downedGraceSeconds 8", __LINE__);
         Check(Near(Defaults.DownedReviveGraceSeconds, 20.0f), "default downedReviveGraceSeconds 20", __LINE__);
+        Check(Near(Defaults.HealBandageThreshold, 50.0f), "default healBandageThreshold 50", __LINE__);
+        Check(Near(Defaults.HealMedkitThreshold, 35.0f), "default healMedkitThreshold 35", __LINE__);
+        Check(Near(Defaults.ShieldPotionThreshold, 40.0f), "default shieldPotionThreshold 40", __LINE__);
+        Check(Defaults.TeamSize == 2, "default teamSize 2 (duos)", __LINE__);
 
         // Gunfire heard and located inside the reaction radius (2500 uu = 25 m).
         AFortPawn Shooter;
@@ -911,8 +1034,10 @@ int main()
     TestCombat();
     TestSurvival();
     TestTeam();
+    TestWeaponClassesAndSpread();
     TestBuildFight();
     TestLoad99Bots();
+    TestMissingActorsAndInvalidInputs();
     TestReactionsAndSummary();
     if (Failures == 0)
     {

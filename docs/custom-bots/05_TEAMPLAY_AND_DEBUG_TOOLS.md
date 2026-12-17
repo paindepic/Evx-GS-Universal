@@ -41,6 +41,13 @@ vivant de la même équipe. `PlaceBotOnTeam` écrit ce `SquadId` dans
 d'escouade voient une vraie escouade. Les scores d'équipe et de bot restent
 suivis par `TakeTeamScore`, `AddBotKill` et `AddTeamKillScore`.
 
+**Duos par défaut (v1.11.0)** : `team.teamSize` vaut `2` dans les défauts et
+`bots_config.example.json`. `ReadPlaylistTeams` l'applique quand la playlist
+ne fournit pas de taille d'équipe (match bots seuls sans playlist) ou en match
+`-CoreBotMatch` ; une playlist Solo, Duos ou Escouades normale garde sa propre
+taille. Valeurs : 1 = solo, 2 = duos, 4 = escouades, 0 = playlist seule.
+`-CoreBotTeamSize` reste prioritaire en test.
+
 ## 2. Réanimation après nettoyage (rayon 50 m)
 
 - `IsReviveCandidateInRange(SelfLocation, DownedLocation, Radius)` :
@@ -219,6 +226,7 @@ uu: no active target -> hunt` ou `target <cible> (active, kept)`.
 | --- | --- | --- |
 | `debug` | `false` | Mode debug global : journal des transitions + libellés au-dessus de la tête (prioritaire sur les anciennes clés). |
 | `debugLog` | `false` | Ancien alias : journal seul, utilisé si `debug` est absent. |
+| `team.teamSize` | `2` | taille d'équipe des bots quand la playlist n'en fournit pas ou en `-CoreBotMatch` (2 = duos par défaut ; 1 solo, 4 escouades, 0 playlist seule). |
 | `team.testBotCommandEnabled` | `true` | autorise la commande `testbot`. |
 | `team.debugOverheadLabels` | `false` | Ancien alias : libellés seuls, utilisé si `debug` est absent. |
 | `team.regroupRadius` | `2500.0` | distance (uu) au-delà de laquelle l'escouade est séparée. |
@@ -245,6 +253,9 @@ Tests de logique :
 - `ShouldDeferDowned` : 5 s avec coéquipier proche → vrai ; 15 s → vrai ;
   20 s → faux ; 7 s sans coéquipier proche → vrai ; 8 s → faux ; aucun
   coéquipier à portée → faux.
+- Défauts v1.11.0 : `teamSize = 2`, `healBandageThreshold = 50`,
+  `healMedkitThreshold = 35`, `shieldPotionThreshold = 40` (validés aussi dans
+  `bots_config.example.json`).
 - `FMatchSummary` : `RecordMatchState` compte Loot/Hunt et ignore None et les
   états invalides ; `FormatMatchStates` → `"LOOT 1, HUNT 2"` ou `"none"` ;
   `MatchSummaryAverageMs` → 0 sans mise à jour, sinon `TotalMs / BrainUpdates`.

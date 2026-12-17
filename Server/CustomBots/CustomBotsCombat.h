@@ -106,4 +106,48 @@ namespace CustomBots
 
     // The edit target point on the wall facing Self: a window then a triangle, reset after.
     FVector BoxEditPoint(const FVector& EnemyLocation, const FVector& SelfLocation);
+
+    // v1.11.0: credible combat by weapon class. Each class has its own range band
+    // and dispersion fallback so a shotgun closes in and a sniper keeps its distance.
+    enum class EWeaponClass : uint8_t
+    {
+        Pistol,
+        SMG,
+        AssaultRifle,
+        Shotgun,
+        Sniper,
+        Launcher,
+        Other,
+    };
+
+    struct FWeaponRangeBand
+    {
+        float Ideal = 2500.0f;
+        float TargetingIdeal = 4000.0f;
+        float Max = 7000.0f;
+        float KeepAway = 0.0f;
+    };
+
+    // Class from a weapon asset name and its pellet count (null/unknown -> Other, pellets > 1 -> Shotgun).
+    EWeaponClass WeaponClassFromName(const wchar_t* Name, int32_t Pellets);
+    // Target band per class: pistol 8-22-40 m, SMG 10-18-32 m, AR 25-45-80 m,
+    // shotgun 7-8-14 m (keep away 0), sniper 55-60-220 m (keep away 20 m),
+    // launcher 25-45-70 m (keep away 6 m), other 25-40-70 m.
+    FWeaponRangeBand WeaponRangeBand(EWeaponClass WeaponClass);
+    // Clamps game-provided ranges into the class band (invalid/zero values use the band).
+    FWeaponRangeBand ClampWeaponRangeBand(EWeaponClass WeaponClass, float Ideal, float TargetingIdeal, float Max);
+    // Half-angle in degrees when the stats row has no usable spread: never 0 (no laser) and
+    // capped at 12 degrees (no random fire). Standing still narrows, air widens, ADS narrows.
+    float FallbackSpreadHalfAngle(EWeaponClass WeaponClass, bool bTargeting, bool bStandingStill, bool bInAir);
+    float ClampSpreadHalfAngle(float HalfAngleDegrees);
+    // Extra aim error in world units at the target when it moves sideways or jumps/is in the air.
+    // Zero for a grounded target that is not moving.
+    struct FTargetAimError
+    {
+        float Side = 0.0f;
+        float Vertical = 0.0f;
+    };
+    FTargetAimError TargetMotionAimError(EWeaponClass WeaponClass, float TargetVelocitySide, float TargetVelocityZ, bool bTargetInAir, float Distance, bool bTargeting);
+    // Distance a bot tries to keep from a visible target (sniper 20 m, launcher 6 m, others 0; 0 without sight).
+    float KeepAwayDistance(EWeaponClass WeaponClass, bool bHasVisualLineOfSight);
 }

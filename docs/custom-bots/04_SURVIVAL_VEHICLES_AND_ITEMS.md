@@ -150,6 +150,12 @@ bHasMobileBubble, bHasMotorboat, MinDistance)` :
   nécessaire, quand le véhicule n'a pas avancé de 2 m en 3 s (bloqué ou
   cassé) ou au bout de 45 s ; le turbo-build et la boîte défensive sont
   coupés pendant la conduite.
+- **Sortie au sol à côté du véhicule (v1.11.0)** : après `LeaveVehicle`,
+  `PlacePawnBesideVehicle` essaie les 6 points de `VehicleExitPoint` (droite et
+  gauche à 1,8 m puis 2,4 m, arrière et avant à 2,6 m), trace le sol sous
+  chacun (ignore les pawns, tolère 7 m en Z), puis place le pawn à
+  `Hit.Z + demi-hauteur + 2` et force la réplication. Sans sol trouvé, il
+  reste où le jeu l'a laissé et un avertissement court est écrit.
 - Prérequis vérifiés avant de monter : `ForceSeatSinglePawn`,
   `ServerOnExitVehicle` et `CustomBots::IsEnabled()`. Comportement sans
   CustomBots inchangé.
@@ -277,7 +283,8 @@ Tests de logique :
 - `TrapKindOf` : `Trap_Floor_*` → `Floor`, `Trap_Wall_*` → `Wall`,
   `trap_ceiling_*` → `Ceiling`, classe inconnue ou nulle → `None`.
 
-Critères en match :
+Critères en match (v1.11.0 : sortie de véhicule au sol à côté, points de
+sortie `VehicleExitPoint`, placement `PlacePawnBesideVehicle`) :
 
 - [ ] Un bot sous 50 PV se soigne hors combat, dans l'ordre défini.
 - [ ] Un bot à 40 PV ou moins, ou sans bouclier, menacé, pose une boîte ou

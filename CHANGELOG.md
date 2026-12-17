@@ -1,5 +1,71 @@
 # Changelog — Evx (EvolutionX)
 
+## [v1.11.0] — 17 décembre 2026
+
+### CustomBots — Combat crédible, navigation fiable et robustesse
+
+- **Combat par classe d'arme** : pistolet, PM, fusil d'assaut, fusil à
+  pompe, sniper et lance-roquettes ont chacun une bande de portée dédiée
+  (`WeaponRangeBand`, `ClampWeaponRangeBand`) et une dispersion de repli
+  (`FallbackSpreadHalfAngle`) : pistolet 8/22/40 m, PM 10/18/32 m, fusil
+  d'assaut 25/45/80 m, pompe 7/8/14 m, sniper 55/60/220 m (garde ses
+  distances sous 20 m), lance-roquettes 25/45/70 m (recul sous 6 m), autres
+  25/40/70 m. Les bandes lues dans les tables du jeu sont bornées dans ces
+  plafonds : le bot au fusil à pompe colle sa cible, le sniper reste à
+  distance.
+- **Dispersion ni laser ni tir au hasard** : si la ligne de statistiques n'a
+  pas de spread exploitable (ou un spread nul), le tir utilise la dispersion
+  de repli par classe (pompe large, fusil d'assaut moyen, sniper très serré),
+  réduite en visée et à l'arrêt, élargie en l'air, bornée entre 0,02° et 12°.
+  La dispersion du jeu reste prioritaire quand elle existe.
+- **Cible mobile ou en saut** : `TargetMotionAimError` ajoute une erreur de
+  visée latérale et verticale proportionnelle à la vitesse latérale et
+  verticale de la cible, majorée quand elle est en l'air ; elle est nulle pour
+  une cible immobile au sol. Les balles ratent donc quand la cible bouge ou
+  saute, avec un signe qui alterne pour disperser les tirs autour d'elle.
+- **Sons et visuel** : les tirs et impacts utilisent les cues du jeu
+  (`GameplayCue.Weapons.Activation`, `GameplayCue.Impact.Physical`), avec un
+  repli sur le cue par défaut et un log court si l'aptitude de tir manque au
+  lieu d'un retour silencieux. **Le flash de bouche est déjà géré par le jeu** :
+  le cue de tir est traité par `AFortWeapon::GameplayCue_Weapons_Activation`
+  (son + flash de bouche) et le batch `NetMulticast_Athena_BatchedDamageCues`
+  joue le tir et l'impact côté clients ; Core ne code pas de flash séparé.
+- **Navigation** : détection des pentes et montagnes (`ClassifySlope` :
+  marche, pente raide, montagne), arrivée aux POI par `POIArrivalRadius`
+  (un tiers du rayon, minimum 15 m) avec repli sur le focus `TravelToPOI` du
+  cerveau quand le gestionnaire de POI n'a plus de spot ; le bus, le piqué et
+  le vol plané restent pilotés par le contrôleur. Après une sortie de véhicule,
+  le pawn est replacé sur le sol à côté du véhicule (`VehicleExitPoint`, six
+  emplacements autour du véhicule, trace de sol et `SetActorLocation`).
+- **Fiabilité en jeu** : gardes ajoutés contre les acteurs manquants dans
+  `RequestPath` (monde absent), `FireShot` (monde absent), `TakePickup`
+  (pickup nul, monde ou game state absent), `GetWeaponInfo(nullptr)` (plus de
+  cache nul), `GetConsumableInfo(nullptr)`, `GetPickaxeWeapon` et
+  `FollowPath` ; un acteur absent est ignoré proprement.
+- **Défauts prêts à tester** : `team.teamSize` (défaut 2 = duos) s'applique
+  quand la playlist ne fournit pas de taille d'équipe ou en match bots seuls
+  (`-CoreBotMatch`), sans casser une playlist Solo/Duos/Escouades normale
+  (1 = solo, 4 = escouades, 0 = playlist seule). Les défauts de soins restent
+  `healBandageThreshold` 50, `healMedkitThreshold` 35,
+  `shieldPotionThreshold` 40, la réanimation `reviveSafeEnemyDistance` 5000,
+  `downedGraceSeconds` 8, `downedReviveGraceSeconds` 20, et la construction
+  reste réservée au milieu/fin de partie (`buildPhaseLightAlive` 50,
+  `buildPhaseFullAlive` 20).
+- **Tests et documentation** : tests portables étendus (classes d'armes et
+  bandes, clamp des tables du jeu, dispersion de repli, erreur de cible
+  mobile/en saut, pentes/montagnes, rayon POI, points de sortie véhicule,
+  acteurs manquants et entrées invalides, défauts soins/duos), validation JSON
+  complétée (`teamSize`, seuils de soins), docs 01 à 05, plan d'intégration,
+  README FR/EN et `bots_config.example.json` mis à jour. CI et release v1.11.0
+  avec les trois DLL publiées par le workflow.
+- **Non vérifié en jeu** : les bandes et la dispersion réelles par classe, les
+  tirs ratés sur cible mobile/en saut, les sons et impacts joués, le flash de
+  bouche, le placement après sortie de véhicule, la détection des pentes, le
+  déplacement vers un POI, la robustesse en match réel et les duos par défaut
+  demandent un boot Windows/Fortnite.
+
+Evx ❤️
+
 ## [v1.10.0] — 16 décembre 2026
 
 ### CustomBots — Survie, tempête, équipe et identité

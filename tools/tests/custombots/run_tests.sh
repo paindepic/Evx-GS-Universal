@@ -54,12 +54,20 @@ if config["combat"].get("buildPhaseFullAlive") != 20:
     raise SystemExit("bots_config.example.json: buildPhaseFullAlive must be 20")
 if config["combat"].get("unarmedMeleeRange") != 600.0:
     raise SystemExit("bots_config.example.json: unarmedMeleeRange must be 600.0")
+if config["survival"].get("healBandageThreshold") != 50.0:
+    raise SystemExit("bots_config.example.json: healBandageThreshold must be 50.0")
+if config["survival"].get("healMedkitThreshold") != 35.0:
+    raise SystemExit("bots_config.example.json: healMedkitThreshold must be 35.0")
+if config["survival"].get("shieldPotionThreshold") != 40.0:
+    raise SystemExit("bots_config.example.json: shieldPotionThreshold must be 40.0")
 if config["survival"].get("criticalRetreatHealth") != 40.0:
     raise SystemExit("bots_config.example.json: criticalRetreatHealth must be 40.0")
 if config["survival"].get("criticalRetreatShield") != 0.0:
     raise SystemExit("bots_config.example.json: criticalRetreatShield must be 0.0")
 if config["survival"].get("stormContactDistance") != 600.0:
     raise SystemExit("bots_config.example.json: stormContactDistance must be 600.0")
+if config["team"].get("teamSize") != 2:
+    raise SystemExit("bots_config.example.json: teamSize must be 2 (duos by default)")
 if config["team"].get("reviveSafeEnemyDistance") != 5000.0:
     raise SystemExit("bots_config.example.json: reviveSafeEnemyDistance must be 5000.0")
 if config["team"].get("downedGraceSeconds") != 8.0:

@@ -46,4 +46,24 @@ namespace CustomBots
     // Direction that moves around a blocking obstacle or cliff (perpendicular to
     // GoalDirection, SideSign -1 = left, +1 = right).
     FVector UnstickDirection(const FVector& GoalDirection, float SideSign);
+
+    // v1.11.0: slopes and mountains. Ground Z under the bot, 1 m ahead and 2.5 m
+    // ahead. Walkable rises stay under 70/90 uu; a single steep rise is Steep;
+    // both rises together are Mountain.
+    enum class ESlopeKind : uint8_t
+    {
+        Walkable,
+        Steep,
+        Mountain,
+    };
+    ESlopeKind ClassifySlope(float UnderZ, float NearZ, float FarZ);
+
+    // Arrival radius for a POI: a third of its radius, never under 15 m.
+    float POIArrivalRadius(float POIRadius);
+
+    // Vehicle exit spots around the vehicle at its yaw: right and left at 1.8 m,
+    // right and left at 2.4 m, then behind and in front at 2.6 m. Z is the
+    // vehicle's origin; the controller drops the pawn onto the ground there.
+    int32_t VehicleExitCandidateCount();
+    FVector VehicleExitPoint(const FVector& VehicleLocation, float VehicleYaw, int32_t Slot);
 }

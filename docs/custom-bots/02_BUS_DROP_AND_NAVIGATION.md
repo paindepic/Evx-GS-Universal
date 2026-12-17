@@ -145,6 +145,31 @@ marche jusqu'à elle pour farmer ses matériaux.
 - `UnstickDirection` ne retourne jamais un vecteur vertical : pas de saut dans
   le vide sans contrôle.
 
+## 5bis. Pentes, montagnes, POI et sortie de véhicule (v1.11.0)
+
+- **Pentes et montagnes** : `ClassifySlope(UnderZ, NearZ, FarZ)` classe le sol
+  sous le bot, à 1 m puis à 2,5 m devant lui : `Walkable` (montées sous les
+  seuils), `Steep` (une montée > 70 uu ou > 90 uu, ou une montée totale
+  > 120 uu), `Mountain` (les deux montées > 70 uu et > 90 uu).
+  `IsSteepSlopeAhead` du contrôleur utilise ce classement quand CustomBots est
+  actif : le bot ne saute pas dans une pente raide ou une montagne, il
+  contourne ou construit une rampe (`FreeItself`, `BuildWayUp`).
+- **Arrivée aux POI** : `POIArrivalRadius(Rayon)` = `max(rayon * 0,33, 1500)`
+  (minimum 15 m). `SelectNextPOI` utilise ce rayon ; quand le gestionnaire de
+  POI n'a plus de spot alors que le cerveau est en `TravelToPOI`, le bot marche
+  vers le focus `CustomFocusLocation` du cerveau et s'arrête au même rayon
+  (15 m).
+- **Bus et vol plané** : inchangés, `EnterAircraft`, `JumpOffBus`, `FreeFalling`,
+  `ComputeBusJump` et `DiveSteering` pilotent le début de partie (déjà testés).
+- **Sortie de véhicule au sol** : `VehicleExitPoint(Location, Yaw, Slot)`
+  propose 6 points autour du véhicule (droite/gauche 180 uu, droite/gauche
+  240 uu, arrière/avant 260 uu). Après `LeaveVehicle`, `PlacePawnBesideVehicle`
+  trace le sol sous chaque point (ignore les pawns, sol à moins de 700 uu en Z
+  du véhicule), puis place le pawn à `Hit.Z + demi-hauteur + 2` avec
+  `SetActorLocation(..., false, true)` et `ForceNetUpdate`. Si aucun point n'a
+  de sol, le pawn reste où le jeu l'a laissé et un avertissement court est
+  journalisé.
+
 ## 6. Paramètres
 
 | Clé JSON | Défaut | Effet |
@@ -183,7 +208,9 @@ Critères en match (à faire sur Windows après compilation) :
 
 Fourni : `Normalize`, `HorizontalDistance`, `YawFromTo`, `HorizontalReach`,
 `ComputeBusJump`, `DiveSteering`, `LookAroundYaw`, `ShouldSprintJump`,
-`ShouldHarvestInMotion`, `UnstickDirection`.
+`ShouldHarvestInMotion`, `UnstickDirection`, et depuis la v1.11.0
+`ClassifySlope`, `POIArrivalRadius`, `VehicleExitPoint`,
+`VehicleExitCandidateCount`.
 
 Exécuté dans le contrôleur de base et le manager : `ComputeBusJump` fixe
 l'heure de saut dans `FCoreAthenaBotManager::AssignLandingSpots` quand le spot
@@ -195,5 +222,8 @@ est dans la portée de voile configurée (sinon l'angle de base reste) ;
 `MoveTowards` (sur un chemin, hors combat) ; `LookAroundYaw` ajoute le coup
 d'œil au focal point dans `UpdateFacing` (au calme, sans cible ni point de
 visée) ; `ShouldHarvestInMotion` et `materialHarvestTarget` pilotent `Harvest` ;
-`cliffCheckDistance` et `UnstickDirection` pilotent `SteerAroundObstacles`.
-Aucune compilation ni boot n'a été réalisé ici.
+`cliffCheckDistance` et `UnstickDirection` pilotent `SteerAroundObstacles` ;
+`ClassifySlope` est branché dans `IsSteepSlopeAhead`, `POIArrivalRadius` et le
+focus `TravelToPOI` dans `SelectNextPOI`, et `VehicleExitPoint` dans
+`PlacePawnBesideVehicle` après chaque sortie de véhicule. Tests portables
+verts ; comportement en jeu non vérifié ici.
