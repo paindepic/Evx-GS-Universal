@@ -1389,6 +1389,7 @@ bool FCoreAthenaBotManager::IsNativeBotTakenOver(const AFortAthenaAIBotControlle
 
 int32_t FCoreAthenaBotManager::DesiredNativeBotCount() const
 {
+#if WITH_SERVER_CODE
     if (!CustomBots::IsEnabled())
     {
         return 0;
@@ -1399,6 +1400,9 @@ int32_t FCoreAthenaBotManager::DesiredNativeBotCount() const
         return Configured;
     }
     return Settings.Count > 0 ? FMath::Min(Settings.Count, 100) : 0;
+#else
+    return 0;
+#endif
 }
 
 FString FCoreAthenaBotManager::PickNativeBotName()
