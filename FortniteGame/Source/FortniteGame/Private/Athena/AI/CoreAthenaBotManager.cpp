@@ -1043,6 +1043,7 @@ void FCoreAthenaBotManager::SetSettings(bool bInEnabled, const FCoreAthenaBotSet
         || Effective.bFillPlayerTeams != Settings.bFillPlayerTeams || !SameAccounts(Effective.NoFillAccounts, Settings.NoFillAccounts);
     bHasSettings = true;
     bSettingsEnabled = bEffectiveEnabled;
+#if WITH_SERVER_CODE
     if (HasNativePlayerBots())
     {
         // Epic's own bots (Phoebe, 11.00+): the backport stays off; CustomBots drives those native bots through its
@@ -1062,6 +1063,7 @@ void FCoreAthenaBotManager::SetSettings(bool bInEnabled, const FCoreAthenaBotSet
         }
         return;
     }
+#endif
     if (!bChanged)
     {
         return;
@@ -1373,6 +1375,7 @@ FCoreAthenaBotController* FCoreAthenaBotManager::FindNativeBotByController(const
 
 FString FCoreAthenaBotManager::PickNativeBotName()
 {
+#if WITH_SERVER_CODE
     if (!CustomBots::IsEnabled())
     {
         return FString();
@@ -1397,6 +1400,7 @@ FString FCoreAthenaBotManager::PickNativeBotName()
             return Candidate;
         }
     }
+#endif
     return FString();
 }
 
@@ -1448,7 +1452,7 @@ void FCoreAthenaBotManager::ApplyNativeBotCountToMutator(AFortAthenaMutator_Bots
         UFortAthenaMutator_SpawningPolicyData* Data = Targets[Index];
         const float Old = FMath::Max(Data->NumItemsToSpawn.Value, 0.0f);
         const float NewValue = Index == Targets.Num() - 1 ? static_cast<float>(Wanted) - Assigned : Old * static_cast<float>(Wanted) / Total;
-        if (!FMath::IsNearlyEqual(Data->NumItemsToSpawn.Value, NewValue, 0.001f))
+        if (Data->NumItemsToSpawn.Value > NewValue ? Data->NumItemsToSpawn.Value - NewValue > 0.001f : NewValue - Data->NumItemsToSpawn.Value > 0.001f)
         {
             bChanged = true;
         }
@@ -1676,7 +1680,7 @@ void FCoreAthenaBotManager::ApplyNativeTeamSize()
             FreeTeams.Add({ Team, BotsOnTeam });
         }
     }
-    Algo::Sort(FreeTeams, [](const FNativeTeamSlot& A, const FNativeTeamSlot& B) { return static_cast<uint8_t>(A.Team->Team) < static_cast<uint8_t>(B.Team->Team); });
+    Algo::StableSort(FreeTeams, [](const FNativeTeamSlot& A, const FNativeTeamSlot& B) { return static_cast<uint8_t>(A.Team->Team) < static_cast<uint8_t>(B.Team->Team); });
     TArray<FCoreAthenaBotController*> Bots;
     for (const auto& Bot : NativeBots)
     {
