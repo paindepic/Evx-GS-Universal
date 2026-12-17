@@ -268,3 +268,28 @@ focus `TravelToPOI` dans `SelectNextPOI`, et `VehicleExitPoint` dans
 verts ; comportement en jeu non vérifié ici. Nettoyage v1.11.1 :
 `HorizontalDistance` et `YawFromTo`, jamais appelés en production, ont été
 retirés.
+
+## 6. Passe 2 (v2.2.0) — choix du POI, atterrissage sur toit et dispersion
+
+- **Score de POI** : `LandingSpotScore(Loot, bNamed, Bots, Squadmates)` =
+  `Loot × (bNamed ? 1,6 : 1) / (1 + 1,35 × Bots + 2 × Squadmates)`. Les
+  grandes villes nommées passent devant les petits coins, la foule et les
+  coéquipiers déjà placés font baisser le score. Le manager marque les noms
+  dans `GatherLandingSpots` et `AssignLandingSpots` répartit les bots
+  CustomBots et natifs avec ce score (les joueurs restent prioritaires) ;
+  `enabled: false` garde l'ancien tirage.
+- **Toit ou sol** : le manager trace vers le haut au-dessus des points de
+  butin des 40 meilleurs spots (`bHasRoof`, `RoofPoint`) ; le contrôleur
+  reçoit `SetLandingSpot(..., bLandOnRoof, RoofPoint)`. `ShouldLandOnRoof`
+  choisit le toit de façon déterministe (hash graine + index, environ 72 %)
+  quand le POI en a un ; au saut, la cible est le toit puis la descente
+  passe par `BreakDownFromRoof` pour rejoindre le butin, sinon la cible est
+  le spot au sol.
+- **Dispersion** : `LandingSpreadOffset(Seed, BotIndex, Radius)` répartit les
+  bots dans une couronne de 0,15 à 0,70 rayon (réduite sur toit) autour du
+  point de saut, pour qu'aucun bot n'atterrisse collé à un autre ; la
+  séparation douce reste active au sol.
+- **Tempête** : `IsLootInStorm(Location, Center, Radius, bNeedsRotation)`
+  abandonne le butin hors zone (`> 0,95 × rayon`) ou pendant la rotation ;
+  la stagnation étagée 1,5 / 2 / 2,5 s et l'abandon de cible à 3,5–5 s sont
+  couverts par `TestPass2ResourcesLootSquad`.

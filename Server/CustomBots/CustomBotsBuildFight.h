@@ -31,6 +31,16 @@ namespace CustomBots
     FBuildStep BuildRushRampStep(int32_t Level, int32_t MaxLevel, bool bEnemyAbove, int32_t Variant);
     // (defined after FBuildStep below)
 
+    // Material reserve: the bot farms when its total is under HarvestTarget or when one of wood, stone or metal
+    // is under MinPerKind, never while fighting or rotating to the circle.
+    int32_t TotalMaterials(int32_t Wood, int32_t Stone, int32_t Metal);
+    int32_t MostNeededMaterial(int32_t Wood, int32_t Stone, int32_t Metal, int32_t MinPerKind);
+    bool NeedsMaterials(int32_t Wood, int32_t Stone, int32_t Metal, int32_t HarvestTarget, int32_t MinPerKind, bool bInCombat, bool bNeedsRotation);
+    // Enough materials in one kind to pay for Pieces pieces (for a rush step: ramp + wall + floor).
+    bool CanAffordRushStep(int32_t Wood, int32_t Stone, int32_t Metal, int32_t PieceCost, int32_t Pieces);
+    // A rush without enough for one ramp leaves the build to fight on the ground instead of standing dry.
+    bool ShouldFallBackToGroundFight(int32_t Wood, int32_t Stone, int32_t Metal, int32_t PieceCost, bool bShotgunRush);
+
     // Build pacing is based on the number of living players (players + bots), never on a timer.
     enum class EBuildPhase : uint8_t
     {

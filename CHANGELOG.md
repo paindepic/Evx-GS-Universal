@@ -2,6 +2,67 @@
 
 > **Projet en bêta — en construction et en test. Rien n'est garanti.**
 
+## [v2.2.0] — 17 décembre 2026
+
+### CustomBots — ressources, butin, atterrissage et escouade pour que le rush tienne la manche
+
+- **Armes et munitions** : ordre joueur strict pompe > fusil > pistolet >
+  pioche (`EWeaponTier`, `WeaponTierOf`, `WeaponPriorityRank`), remplacement
+  d'une arme par classe puis rareté (`IsWeaponUpgrade`), priorité de ramassage
+  des armes (`WeaponLootPriority`, `LootPickupPriority`) ; réserves de
+  munitions par classe (`AmmoReserveTarget` : pompe 80, fusil 120, pistolet
+  100, arme non portée 30), ramassage plafonné et surplus laissé au sol ; la
+  pompe vide est rechargée avant tout changement d'arme ou rush
+  (`ManageWeapon`) et le rush n'est lancé qu'avec une pompe chargée ou
+  infinie (`IsShotgunRushReady`). En inventaire plein, la nouvelle arme ne
+  remplace l'ancienne que si elle est meilleure, sinon elle est ignorée.
+- **Matériaux** : récolte quand le total passe sous `materialHarvestTarget`
+  ou qu'un type passe sous 30 (`TotalMaterials`, `NeedsMaterials`,
+  `MostNeededMaterial`), jamais en combat ni en rotation ; `Harvest` cible
+  le type le plus bas ; les caisses de matériaux et le loot au sol sont
+  ouverts/ramassés quand les réserves sont basses ; `ShouldFallBackToGroundFight`
+  et `CanAffordRushStep` passent le bot en combat au sol quand le prochain
+  pas de rush n'est pas payable, au lieu de poser des pièces à sec.
+- **Butin intelligent** : score de ramassage par urgence (munitions
+  manquantes, matériaux bas, soin manquant, arme utile, puis le reste) via
+  `LootPickupPriority` ; coffres ouverts seulement si le contenu est utile
+  (munitions selon `AmmoReserveTarget`, matériaux bas, arme ou soin
+  manquant), rythme accéléré (recherche 0,75 s, pickup 0,4 s) ; tout butin
+  hors zone ou sous la rotation est ignoré et la cible en cours est
+  abandonnée (`IsLootInStorm`), aucun bot ne reste planté devant un objet
+  inutile.
+- **Atterrissage et déplacement** : score de POI par butin et nom
+  (`LandingSpotScore` : grande ville nommée ×1,6, pénalité foule et
+  coéquipiers), pour les bots CustomBots et natifs ; détection de toit par
+  trace au-dessus des points de butin et choix toit/sol déterministe
+  (`ShouldLandOnRoof`, environ 72 % de toits quand le POI en a), point de
+  saut sur le toit puis `BreakDownFromRoof` vers l'intérieur, sinon au sol ;
+  dispersion d'atterrissage par bot (`LandingSpreadOffset`, 0,15 à 0,70 du
+  rayon, réduite sur toit) pour éviter les bots collés ; séparation douce,
+  stagnation étagée 1,5 / 2 / 2,5 s et abandon de cible à 3,5–5 s déjà
+  branchés et couverts par les tests.
+- **Coordination d'escouade en rush** : le coéquipier le plus proche du même
+  objectif suit l'attaquant (`ShouldFollowRushAttacker`), prend un angle
+  différent du sien (`SquadFollowApproach` : jamais le même, flanc ou
+  superposition, `FollowerUsesRamp` seulement en `Overhead`), se place sur le
+  côté opposé (`SquadFollowSide`) à un point de soutien en retrait
+  (`SquadSupportPoint`), décale sa case de construction si elle est partagée
+  (`SharesBuildCell`, clé 512 × 512 × 384) et ne monte pas la même rampe ;
+  en fin de combat, `Regroup` et `Heal` regroupent et soignent le duo.
+- **Pont Phoebe 12.x** : ces règles passent par la même logique
+  `CustomBots` que les bots Core ; côté Client/Redirect, les nouveaux appels
+  CustomBots du contrôleur restent sous `#if WITH_SERVER_CODE` (aucun
+  include supplémentaire hors garde).
+- **Tests portables** : `TestPass2ResourcesLootSquad` couvre la priorité et
+  la classe des armes, les réserves de munitions, `IsShotgunRushReady`, les
+  seuils de matériaux et le repli au sol, le score de POI, le choix de toit,
+  la dispersion, le loot sous la tempête, l'angle et le côté d'escouade, le
+  point de soutien, la case de construction partagée et les délais de
+  stagnation. Vérification : `bash tools/tests/custombots/run_tests.sh` vert
+  (99 bots, 1 800 ticks, 178 200 mises à jour cerveau, tick moyen 0,0043 ms,
+  max 2,24 ms, budget 15 ms, 0 report), `git diff --check` propre ;
+  compilation MSVC (CI) et test en jeu non effectués ici.
+
 ## [v2.1.0] — 17 décembre 2026
 
 ### CustomBots — combat de vrais joueurs et prise en main complète Phoebe

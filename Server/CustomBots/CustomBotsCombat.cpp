@@ -381,4 +381,99 @@ namespace CustomBots
         }
         return WeaponRangeBand(WeaponClass).KeepAway;
     }
+
+    EWeaponTier WeaponTierOf(EWeaponClass Class)
+    {
+        switch (Class)
+        {
+        case EWeaponClass::Shotgun: return EWeaponTier::Shotgun;
+        case EWeaponClass::AssaultRifle:
+        case EWeaponClass::Sniper: return EWeaponTier::Rifle;
+        case EWeaponClass::SMG:
+        case EWeaponClass::Pistol:
+        case EWeaponClass::Launcher: return EWeaponTier::Pistol;
+        default: return EWeaponTier::Pickaxe;
+        }
+    }
+
+    int32_t WeaponPriorityRank(EWeaponClass Class)
+    {
+        switch (WeaponTierOf(Class))
+        {
+        case EWeaponTier::Shotgun: return 3;
+        case EWeaponTier::Rifle: return 2;
+        case EWeaponTier::Pistol: return 1;
+        default: return 0;
+        }
+    }
+
+    bool IsWeaponUpgrade(EWeaponClass HeldClass, uint8_t HeldRarity, EWeaponClass FoundClass, uint8_t FoundRarity)
+    {
+        const int32_t HeldRank = WeaponPriorityRank(HeldClass);
+        const int32_t FoundRank = WeaponPriorityRank(FoundClass);
+        if (FoundRank != HeldRank)
+        {
+            return FoundRank > HeldRank;
+        }
+        return FoundRarity > HeldRarity;
+    }
+
+    float WeaponLootPriority(EWeaponClass Class, uint8_t Rarity, bool bNeedsShotgunRush)
+    {
+        float Base = 1.0f;
+        switch (WeaponTierOf(Class))
+        {
+        case EWeaponTier::Shotgun: Base = 0.40f; break;
+        case EWeaponTier::Rifle: Base = 0.60f; break;
+        case EWeaponTier::Pistol: Base = 0.80f; break;
+        default: Base = 1.0f; break;
+        }
+        if (bNeedsShotgunRush && WeaponTierOf(Class) == EWeaponTier::Shotgun)
+        {
+            Base *= 0.75f;
+        }
+        return FMath::Clamp(Base - 0.07f * static_cast<float>(Rarity > 6 ? 6 : Rarity), 0.25f, 1.0f);
+    }
+
+    int32_t AmmoReserveTarget(EWeaponClass Class, bool bForHeldGun)
+    {
+        if (!bForHeldGun)
+        {
+            return 30;
+        }
+        switch (WeaponTierOf(Class))
+        {
+        case EWeaponTier::Shotgun: return 80;
+        case EWeaponTier::Rifle: return 120;
+        case EWeaponTier::Pistol: return 100;
+        default: return 60;
+        }
+    }
+
+    bool IsShotgunRushReady(bool bCarried, bool bLoaded, bool bInfiniteAmmo)
+    {
+        return bCarried && (bLoaded || bInfiniteAmmo);
+    }
+
+    float LootPickupPriority(bool bWeapon, EWeaponClass WeaponClass, uint8_t Rarity, bool bAmmo, bool bMaterial, bool bConsumable,
+        bool bNeedsAmmo, bool bNeedsMaterials, bool bNeedsHeal, bool bNeedsShotgunRush)
+    {
+        if (bWeapon)
+        {
+            return WeaponLootPriority(WeaponClass, Rarity, bNeedsShotgunRush);
+        }
+        if (bAmmo)
+        {
+            return bNeedsAmmo ? 0.35f : 0.95f;
+        }
+        if (bMaterial)
+        {
+            return bNeedsMaterials ? 0.30f : 0.90f;
+        }
+        if (bConsumable)
+        {
+            return bNeedsHeal ? 0.45f : 0.85f;
+        }
+        return 1.0f;
+    }
 }

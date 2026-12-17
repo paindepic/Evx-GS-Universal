@@ -56,6 +56,20 @@ namespace CustomBots
     // Arrival radius for a POI: a third of its radius, never under 15 m.
     float POIArrivalRadius(float POIRadius);
 
+    // Bus landing spot score: big named cities get a bonus, a crowd or a squad already there lowers it, so the
+    // biggest cities draw bots first and small corners stay quiet.
+    float LandingSpotScore(float Loot, bool bNamed, int32_t Bots, int32_t SquadmatesAtSpot);
+
+    // Roof landing: at a spot with a roof over loot, most bots land on the roof (then break in to loot below);
+    // some land at ground level. Deterministic per bot and round seed.
+    bool ShouldLandOnRoof(bool bRoofAvailable, bool bLootUnderRoof, uint32_t Seed, int32_t BotIndex);
+
+    // Deterministic landing point around the spot so two bots never aim the same spot: within Radius (0.15-0.70 R).
+    FVector LandingSpreadOffset(uint32_t Seed, int32_t BotIndex, float Radius);
+
+    // Loot out of reach of the safe zone, or any loot while the bot must rotate: left on the ground.
+    bool IsLootInStorm(const FVector& LootLocation, const FVector& SafeCenter, float SafeRadius, bool bNeedsRotation);
+
     // Vehicle exit spots around the vehicle at its yaw: right and left at 1.8 m,
     // right and left at 2.4 m, then behind and in front at 2.6 m. Z is the
     // vehicle's origin; the controller drops the pawn onto the ground there.

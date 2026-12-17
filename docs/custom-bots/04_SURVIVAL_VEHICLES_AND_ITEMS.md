@@ -345,3 +345,27 @@ actif seulement si un tel véhicule existe, donc dormant en 10.40).
 L'ensemble (utilitaires, pièges, édition ennemie/triangle) n'a été vérifié ni
 en compilation MSVC locale ni en boot en match ici : seule la CI GitHub
 Actions compile.
+
+## 9. Butin, munitions et matériaux (v2.2.0)
+
+- **Butin intelligent** : `LootPickupPriority(bIsWeapon, WeaponClass, Rarity,
+  bNeedsAmmo, bNeedsMaterials, bNeedsHeal, bItemIsAmmo, bItemIsMaterial,
+  bItemIsHeal, bShotgunRush)` classe les objets au sol : munitions
+  manquantes, matériaux bas, soins manquants, arme utile (pompe prioritaire
+  en rush), puis le reste. `Loot` s'en sert dans l'`EntryScore` et ignore ou
+  abandonne ce qui est hors zone ou pendant la rotation (`IsLootInStorm`,
+  0,95 × rayon) ; la cadence de recherche de butin passe à 0,4 s.
+- **Coffres et caisses** : `SearchContainer` n'ouvre une caisse à munitions
+  que si la réserve d'une arme portée est sous `AmmoReserveTarget` ; un coffre
+  reste prioritaire s'il manque une arme (classe/rareté via `IsWeaponUpgrade`),
+  des soins ou des matériaux. Recherche de conteneur à 0,75 s, abandon hors
+  tempête.
+- **Matériaux** : `Harvest` utilise `NeedsMaterials(Bois, Pierre, Métal,
+  materialHarvestTarget, 30, bEnemyPresent, bRotating)` : récolte si le total
+  est sous la cible ou qu'un type est sous 30, jamais en combat ni en
+  rotation, et cible le type le plus bas (`MostNeededMaterial`). Les caisses
+  et pickups de matériaux sont ramassés quand les réserves sont basses ; les
+  pièces (`BuildPiece`, `StartBuildingQueue`) déduisent déjà leur coût.
+- **Snapshot** : `CustomBotsRuntime` calcule `bNeedsMaterials` avec le même
+  helper en excluant la rotation, donc `Harvest` ne détourne plus un bot qui
+  court vers le cercle.

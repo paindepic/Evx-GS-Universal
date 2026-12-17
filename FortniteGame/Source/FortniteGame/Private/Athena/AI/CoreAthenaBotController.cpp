@@ -5741,9 +5741,16 @@ void FCoreAthenaBotController::JumpOffBus(float Now)
             Near.Add(Entry.Location);
         }
     }
-    if (Near.Num() == 0 && bHasLandingSpot)
+    const FVector LandingSpread = CustomBots::IsEnabled() ? CustomBots::LandingSpreadOffset(CustomBotsSeed, BotIndex, FMath::Clamp(LandingRadius, 400.0f, 3000.0f)) : FVector();
+    if (bHasLandingSpot && bLandOnRoof)
     {
-        DropTarget = LandingSpot;
+        // Roof landing: on the roof over the spot's loot, then the loot below is reached through it (BreakDownFromRoof).
+        DropTarget = RoofLandingPoint + FVector(LandingSpread.X * 0.15f, LandingSpread.Y * 0.15f, 0.0f);
+    }
+    else if (Near.Num() == 0 && bHasLandingSpot)
+    {
+        // Each bot aims at its own point of the spot, so two bots never land on the same spot.
+        DropTarget = LandingSpot + LandingSpread;
     }
     else if (Near.Num() > 0)
     {
@@ -5807,7 +5814,8 @@ void FCoreAthenaBotController::TickNativeAircraft(float Now)
     const FVector BusLocation = Aircraft ? LocationOf(Aircraft) : LocationOf(Pawn);
     if (bHasLandingSpot)
     {
-        DropTarget = LandingSpot;
+        const FVector LandingSpread = CustomBots::IsEnabled() ? CustomBots::LandingSpreadOffset(CustomBotsSeed, BotIndex, FMath::Clamp(LandingRadius, 400.0f, 3000.0f)) : FVector();
+        DropTarget = bLandOnRoof ? RoofLandingPoint + FVector(LandingSpread.X * 0.15f, LandingSpread.Y * 0.15f, 0.0f) : LandingSpot + LandingSpread;
     }
     else if (!Manager->FindGroundNear(BusLocation, 15000.0f, DropTarget))
     {
@@ -6613,6 +6621,27 @@ int32_t FCoreAthenaBotController::WeaponSlotFor(UFortWeaponItemDefinition* Defin
     {
         return -1;
     }
+#if WITH_SERVER_CODE
+    if (CustomBots::IsEnabled())
+    {
+        // Player order: shotgun > rifle > pistol > pickaxe. The new gun replaces the weakest held slot when its class
+        // is higher, or the same class with a higher rarity; otherwise it is left on the floor.
+        int32_t Weakest = 0;
+        int32_t WeakestRank = CustomBots::WeaponPriorityRank(CustomWeaponClassOf(WeaponList[0].Type));
+        uint8_t WeakestRarity = WeaponList[0].Rarity;
+        for (int32_t Index = 1; Index < WeaponList.Num(); ++Index)
+        {
+            const int32_t Rank = CustomBots::WeaponPriorityRank(CustomWeaponClassOf(WeaponList[Index].Type));
+            if (Rank < WeakestRank || (Rank == WeakestRank && WeaponList[Index].Rarity < WeakestRarity))
+            {
+                Weakest = Index;
+                WeakestRank = Rank;
+                WeakestRarity = WeaponList[Index].Rarity;
+            }
+        }
+        return CustomBots::IsWeaponUpgrade(CustomWeaponClassOf(WeaponList[Weakest].Type), WeakestRarity, CustomWeaponClassOf(Found.Type), Found.Rarity) ? Weakest : -2;
+    }
+#endif
     int32_t Weakest = -1;
     for (int32_t Index = 0; Index < WeaponList.Num(); ++Index)
     {
@@ -6743,11 +6772,29 @@ bool FCoreAthenaBotController::WantsPickup(UFortItemDefinition* Definition, bool
     {
         return Materials[Kind] < FMath::Max(Definition->GetMaxStackSize(), 1);
     }
-    // Ammo for its guns, a reserve of 120; with a free weapon slot, a little of the other kinds too, for the gun it
-    // finds next (a player sweeps an ammo box's spill whole).
+    // Ammo for its guns, up to the reserve target of each gun class (shotgun 80, rifle 120, pistol 100); with a free
+    // weapon slot, a little of the other kinds too, for the gun it finds next (a player sweeps an ammo box's spill).
     const int32_t Held = FindHeldCount(Ammo, Definition);
-    const bool bForItsGuns = Algo::AnyOf(WeaponList, [Definition](const FCoreAthenaBotWeapon& Weapon) { return Weapon.AmmoDefinition == Definition; });
-    return Cast<UFortAmmoItemDefinition>(Definition) && (bForItsGuns ? Held < 120 : WeaponList.Num() < MaxWeapons && Held < 30);
+    int32_t ReserveTarget = -1;
+#if WITH_SERVER_CODE
+    if (CustomBots::IsEnabled())
+    {
+        for (const FCoreAthenaBotWeapon& Weapon : WeaponList)
+        {
+            if (Weapon.AmmoDefinition == Definition)
+            {
+                const int32_t Target = CustomBots::AmmoReserveTarget(CustomWeaponClassOf(Weapon.Type), true);
+                ReserveTarget = ReserveTarget < 0 ? Target : FMath::Max(ReserveTarget, Target);
+            }
+        }
+    }
+#endif
+    const bool bForItsGuns = ReserveTarget >= 0 || Algo::AnyOf(WeaponList, [Definition](const FCoreAthenaBotWeapon& Weapon) { return Weapon.AmmoDefinition == Definition; });
+    if (ReserveTarget < 0)
+    {
+        ReserveTarget = 120;
+    }
+    return Cast<UFortAmmoItemDefinition>(Definition) && (bForItsGuns ? Held < ReserveTarget : WeaponList.Num() < MaxWeapons && Held < 30);
 }
 
 UFortItemDefinition* FCoreAthenaBotController::ConsumableToSwapFor(UFortItemDefinition* Definition)
@@ -6971,8 +7018,14 @@ void FCoreAthenaBotController::ManageWeapon(float Now)
         return;
     }
 
-    // The weapon for the range, while fighting a target in sight (a change takes a moment before the first shot).
+    // A carried shotgun with shells in reserve is reloaded before a rush: the bot never rushes with an empty pump.
     AFortPawn* Target = CurrentTarget.Get();
+    if (Target && CustomBots::IsEnabled() && Entry.Type == ECoreAthenaBotWeaponType::Shotgun && Entry.LoadedAmmo <= 0 && HasReserveFor(Entry))
+    {
+        StartReload(Now);
+        return;
+    }
+    // The weapon for the range, while fighting a target in sight (a change takes a moment before the first shot).
     // CustomBots Lot B: under combat.shotgunRange, a pump shot then the SMG while the pump cycles
     // (ShouldSwapToSmg), then back to the pump once it is ready. The range rule below takes over when only one of
     // the two is carried or the target is farther. A target that leaves shotgunRange ends the combo, so the pump
@@ -8172,6 +8225,8 @@ void FCoreAthenaBotController::CheckWeaponFireResult(float Now)
 bool FCoreAthenaBotController::RangeAttack(float Now)
 {
 #if WITH_SERVER_CODE
+    bCustomRushFollower = false;
+    CustomRushMatePawn = nullptr;
     // 8.30's _RangeAttack (a ranged weapon at a target in sight; the destination is the target) and 21.40's
     // _MeleeAttack (the harvesting tool, close up). Aim: the weapon's DelayBeforeFirstShot, the aiming skill set's tracking
     // (lag, lead and offset), and the trigger held and pressed again as the weapon's FRangedWeaponSkill says.
@@ -8222,19 +8277,60 @@ bool FCoreAthenaBotController::RangeAttack(float Now)
     const bool bArmed = HasUsableWeapon();
     // CustomBots shotgun rush: with a shotgun carried and an enemy known inside its rush reach, the bot closes in
     // with the shotgun equipped and fires as soon as the target is in range, never holding back at distance.
-    bool bHasShotgunWeapon = false;
-    for (const FCoreAthenaBotWeapon& Candidate : WeaponList)
+    bool bShotgunCarried = false;
+    bool bShotgunLoaded = false;
+    bool bShotgunInfinite = false;
+    for (int32_t Index = 0; Index < WeaponList.Num(); ++Index)
     {
-        if (Candidate.Type == ECoreAthenaBotWeaponType::Shotgun && HasAmmoFor(Candidate))
+        const FCoreAthenaBotWeapon& Candidate = WeaponList[Index];
+        if (Candidate.Type != ECoreAthenaBotWeaponType::Shotgun)
         {
-            bHasShotgunWeapon = true;
-            break;
+            continue;
         }
+        bShotgunCarried = true;
+        bShotgunInfinite = bShotgunInfinite || Candidate.bInfiniteAmmo;
+        int32_t Loaded = Candidate.LoadedAmmo;
+        if (EquippedIndex == Index && EquippedWeapon.Get())
+        {
+            Loaded = WeaponAmmoOf(EquippedWeapon.Get(), Loaded);
+        }
+        bShotgunLoaded = bShotgunLoaded || Loaded > 0;
     }
-    const float ShotgunRange = CustomBots::IsEnabled() ? FMath::Clamp(CustomBots::GetConfig().ShotgunRange, 500.0f, 4000.0f) : 1400.0f;
+    const bool bShotgunRushReady = CustomBots::IsShotgunRushReady(bShotgunCarried, bShotgunLoaded, bShotgunInfinite);
+    const float ShotgunRange = CustomBots::IsEnabled() ? FMath::Clamp(CustomBots::GetConfig().ShotgunRange, 100.0f, 4000.0f) : 1400.0f;
     const bool bEnemyKnown = bHasVisualLineOfSightOnTarget || Now - LastTargetInSightTime <= 2.0f;
     const bool bShotgunRush = CustomBots::IsEnabled()
-        && CustomBots::ShouldShotgunRush(bEnemyKnown, bHasShotgunWeapon, Distance, ShotgunRange, bHasVisualLineOfSightOnTarget, true);
+        && CustomBots::ShouldShotgunRush(bEnemyKnown, bShotgunRushReady, Distance, ShotgunRange, bHasVisualLineOfSightOnTarget, true);
+    // Duo rush: when a squadmate is already attacking the same enemy from closer, this bot follows it and takes a
+    // different angle (flank or overhead), holding a support point instead of crowding the same path.
+    if (bShotgunRush && Manager)
+    {
+        FCoreAthenaBotController* NearestMate = nullptr;
+        float MateDistance = 1e9f;
+        for (FCoreAthenaBotController* Mate : Manager->TeammatesOf(this))
+        {
+            if (!Mate || Mate == this || Mate->GetState() != ECoreAthenaBotState::Landed || Mate->GetCurrentTarget() != Target)
+            {
+                continue;
+            }
+            AFortPlayerPawnAthena* const MatePawn = Mate->GetPawn();
+            if (!MatePawn || MatePawn->bIsDying)
+            {
+                continue;
+            }
+            const float CandidateDistance = (TargetLocation - LocationOf(MatePawn)).Size();
+            if (CandidateDistance < MateDistance)
+            {
+                MateDistance = CandidateDistance;
+                NearestMate = Mate;
+            }
+        }
+        if (NearestMate && CustomBots::ShouldFollowRushAttacker(true, MateDistance, Distance, BotIndex, NearestMate->GetBotIndex(), FMath::Max(ShotgunRange * 1.6f, 1000.0f)))
+        {
+            bCustomRushFollower = true;
+            CustomRushMatePawn = TWeakObjectPtr<AFortPawn>(static_cast<AFortPawn*>(NearestMate->GetPawn()));
+        }
+    }
     // Two unarmed bots close enough fight with their pickaxes instead of standing still (combat.unarmedMeleeRange).
     FCoreAthenaBotController* const TargetBot = Manager->FindBot(reinterpret_cast<UObject*>(Target));
     const bool bUnarmedBotDuel = CustomBots::IsEnabled() && TargetBot
@@ -8516,8 +8612,18 @@ bool FCoreAthenaBotController::RangeAttack(float Now)
         CustomAttackTarget = TWeakObjectPtr<AFortPawn>(Target);
         ++CustomAttackPlanCounter;
         NextCustomAttackPlanAt = Now + 1.6f;
-        const CustomBots::FAttackPlan Plan = CustomBots::ChooseAttackPlan(Distance, TargetLocation.Z - Location.Z, bHasVisualLineOfSightOnTarget, bBoxedIn,
+        CustomBots::FAttackPlan Plan = CustomBots::ChooseAttackPlan(Distance, TargetLocation.Z - Location.Z, bHasVisualLineOfSightOnTarget, bBoxedIn,
             bShotgunRush, CustomBotsSeed, CustomAttackPlanCounter);
+        if (bCustomRushFollower && Manager)
+        {
+            const FCoreAthenaBotController* Leader = CustomRushMatePawn.Get() ? Manager->FindBot(reinterpret_cast<const UObject*>(CustomRushMatePawn.Get())) : nullptr;
+            const CustomBots::EAttackApproach LeaderApproach = Leader ? static_cast<CustomBots::EAttackApproach>(Leader->GetCustomAttackApproach()) : CustomBots::EAttackApproach::Frontal;
+            const int32_t LeaderSide = Leader ? Leader->GetCustomAttackSide() : 1;
+            Plan.Approach = CustomBots::SquadFollowApproach(LeaderApproach, CustomBotsSeed, BotIndex);
+            Plan.Side = CustomBots::SquadFollowSide(LeaderSide, CustomBotsSeed, BotIndex);
+            Plan.LateralOffset = FMath::Max(Plan.LateralOffset, 450.0f);
+            Plan.bUseRamp = CustomBots::FollowerUsesRamp(Plan.Approach);
+        }
         CustomAttackApproach = static_cast<int32_t>(Plan.Approach);
         CustomAttackSide = Plan.Side;
         CustomAttackLateralOffset = Plan.LateralOffset;
@@ -8556,9 +8662,24 @@ bool FCoreAthenaBotController::RangeAttack(float Now)
     else if (bShotgunRush && (!bHasVisualLineOfSightOnTarget || Distance > ShotgunRange * 0.55f))
     {
         // Shotgun rush: head straight at the target, or around to its flank / over its cover when the plan says so.
+        // A squad follower holds a support point beside and behind the attacker, in another build cell when possible.
         FVector Destination = TargetLocation;
         const CustomBots::EAttackApproach Approach = static_cast<CustomBots::EAttackApproach>(CustomAttackApproach);
-        if (Approach == CustomBots::EAttackApproach::Flank && bHasVisualLineOfSightOnTarget)
+        if (bCustomRushFollower)
+        {
+            if (const AFortPawn* Mate = CustomRushMatePawn.Get())
+            {
+                const FVector MateLocation = LocationOf(Mate);
+                Destination = CustomBots::SquadSupportPoint(TargetLocation, MateLocation, CustomAttackSide, 550.0f, FMath::Max(CustomAttackLateralOffset, 450.0f));
+                const FVector Toward = Direction2D(Location, TargetLocation);
+                const FVector SideVec(-Toward.Y, Toward.X, 0.0f);
+                if (CustomBots::SharesBuildCell(Destination, MateLocation))
+                {
+                    Destination = Destination + SideVec * (static_cast<float>(CustomAttackSide) * 600.0f);
+                }
+            }
+        }
+        else if (Approach == CustomBots::EAttackApproach::Flank && bHasVisualLineOfSightOnTarget)
         {
             const FVector Toward = Direction2D(Location, TargetLocation);
             const FVector SideVec(-Toward.Y, Toward.X, 0.0f);
@@ -8836,19 +8957,65 @@ bool FCoreAthenaBotController::Loot(float Now, float MaxDistance)
     // CustomBots: when the brain chose this pickup (Loot state with its focus), the nearest to that focus comes first.
     const bool bCustomFocus = CustomBots::IsEnabled() && bCustomHasFocus && CustomBrainState == static_cast<uint8_t>(CustomBots::EBrainState::Loot);
     const FVector FromLocation = bCustomFocus ? CustomFocusLocation : Location;
+    FVector LootSafeCenter;
+    float LootSafeRadius = 0.0f;
+    const bool bHasLootZone = Manager->GetSafeZone(LootSafeCenter, LootSafeRadius);
+    const bool bLootRotating = bHeadingForSafeZone;
+    if (Target && CustomBots::IsEnabled() && bHasLootZone && CustomBots::IsLootInStorm(LocationOf(Target), LootSafeCenter, LootSafeRadius, bLootRotating))
+    {
+        // Left behind in the storm or outside the safe zone: given up, the bot rotates first.
+        LootTarget = nullptr;
+        NextLootSearch = 0.0f;
+        Target = nullptr;
+    }
+    const int32_t MaterialTarget = CustomBots::IsEnabled() ? FMath::Clamp(static_cast<int32_t>(CustomBots::GetConfig().MaterialHarvestTarget), 50, 300) : 300;
+    const bool bLootNeedsMaterials = CustomBots::IsEnabled() && CustomBots::NeedsMaterials(Materials[0], Materials[1], Materials[2], MaterialTarget, 30, false, bLootRotating);
+    const bool bLootNeedsHeal = Pawn && (Pawn->GetHealth() < 70.0f || Pawn->GetShield() < 30.0f);
+    bool bHasShotgunForLoot = false;
+    for (const FCoreAthenaBotWeapon& Weapon : WeaponList)
+    {
+        bHasShotgunForLoot = bHasShotgunForLoot || (Weapon.Type == ECoreAthenaBotWeaponType::Shotgun && HasAmmoFor(Weapon));
+    }
+    const bool bLootNeedsShotgun = !bHasShotgunForLoot;
     if (Now >= NextLootSearch && (!Target || !bCommitted || Dist2D(LocationOf(Target), Location) > 1000.0f))
     {
-        NextLootSearch = Now + 1.0f;
+        NextLootSearch = Now + 0.4f;
         const float MaxPickupRange = 7000.0f;
         float BestScore = MaxPickupRange;
         AFortPickup* Nearest = nullptr;
         FVector LeashAround;
         float LeashRadius = 0.0f;
         const bool bLeashed = GetSquadLeash(LeashAround, LeashRadius);
-        const auto EntryScore = [this](const FCoreAthenaBotLoot& Entry, UFortItemDefinition* Definition, float Distance)
+        const auto EntryScore = [this, bLootNeedsMaterials, bLootNeedsHeal, bLootNeedsShotgun](const FCoreAthenaBotLoot& Entry, UFortItemDefinition* Definition, float Distance)
         {
-            const float Priority = Entry.bWeapon ? PickupPriority(GetWeaponInfo(Cast<UFortWeaponItemDefinition>(Definition)).Rarity) : 1.0f;
-            return Distance * Priority;
+            if (!CustomBots::IsEnabled())
+            {
+                const float Priority = Entry.bWeapon ? PickupPriority(GetWeaponInfo(Cast<UFortWeaponItemDefinition>(Definition)).Rarity) : 1.0f;
+                return Distance * Priority;
+            }
+            CustomBots::EWeaponClass WeaponClass = CustomBots::EWeaponClass::Other;
+            uint8_t Rarity = 0;
+            if (Entry.bWeapon)
+            {
+                if (const UFortWeaponItemDefinition* WeaponDefinition = Cast<UFortWeaponItemDefinition>(Definition))
+                {
+                    const FCoreAthenaBotWeapon& Weapon = GetWeaponInfo(const_cast<UFortWeaponItemDefinition*>(WeaponDefinition));
+                    WeaponClass = CustomWeaponClassOf(Weapon.Type);
+                    Rarity = Weapon.Rarity;
+                }
+            }
+            const bool bAmmo = Cast<UFortAmmoItemDefinition>(Definition) != nullptr;
+            const bool bMaterial = MaterialKindOf(Definition) >= 0;
+            bool bNeedsAmmo = false;
+            if (bAmmo)
+            {
+                for (const FCoreAthenaBotWeapon& Weapon : WeaponList)
+                {
+                    bNeedsAmmo = bNeedsAmmo || Weapon.AmmoDefinition == Definition;
+                }
+            }
+            return Distance * CustomBots::LootPickupPriority(Entry.bWeapon, WeaponClass, Rarity, bAmmo, bMaterial, Entry.bConsumable,
+                bNeedsAmmo, bLootNeedsMaterials, bLootNeedsHeal, bLootNeedsShotgun);
         };
         for (const FCoreAthenaBotLoot& Entry : Manager->GetLoot())
         {
@@ -8860,6 +9027,11 @@ bool FCoreAthenaBotController::Loot(float Now, float MaxDistance)
             FFortItemEntry& PickupEntry = Pickup->PrimaryPickupItemEntry;
             const float Distance = (Entry.Location - FromLocation).Size();
             if (Distance >= MaxPickupRange || FMath::Abs(Entry.Location.Z - Location.Z) >= 800.0f || !WantsPickup(PickupEntry.ItemDefinition, Entry.bWeapon, Entry.bConsumable))
+            {
+                continue;
+            }
+            // Loot in the storm or outside the safe zone is left where it is.
+            if (CustomBots::IsEnabled() && bHasLootZone && CustomBots::IsLootInStorm(Entry.Location, LootSafeCenter, LootSafeRadius, bLootRotating))
             {
                 continue;
             }
@@ -9351,8 +9523,31 @@ bool FCoreAthenaBotController::GiveItem(UFortItemDefinition* Definition, int32_t
     }
     else if (Cast<UFortAmmoItemDefinition>(Definition))
     {
-        HeldCount(Ammo, Definition) += Count;
-        UE_LOG(LogAthenaBots, Log, TEXT("Battle Royale bots: %s picks up %d %s"), *BotName, Count, *NameOf(Definition));
+        int32_t ReserveTarget = -1;
+        for (const FCoreAthenaBotWeapon& Weapon : WeaponList)
+        {
+            if (Weapon.AmmoDefinition == Definition)
+            {
+                const int32_t Target = CustomBots::AmmoReserveTarget(CustomWeaponClassOf(Weapon.Type), true);
+                ReserveTarget = ReserveTarget < 0 ? Target : FMath::Max(ReserveTarget, Target);
+            }
+        }
+        if (ReserveTarget < 0)
+        {
+            ReserveTarget = WeaponList.Num() < MaxWeapons ? 30 : 0;
+        }
+        int32_t& HeldAmmo = HeldCount(Ammo, Definition);
+        const int32_t Taken = FMath::Min(Count, FMath::Max(ReserveTarget - HeldAmmo, 0));
+        HeldAmmo += Taken;
+        if (Taken < Count)
+        {
+            DropItem(Definition, Count - Taken, 0);
+        }
+        if (Taken <= 0)
+        {
+            return false;
+        }
+        UE_LOG(LogAthenaBots, Log, TEXT("Battle Royale bots: %s picks up %d %s"), *BotName, Taken, *NameOf(Definition));
     }
     else
     {
@@ -11684,10 +11879,13 @@ bool FCoreAthenaBotController::SearchContainer(float Now, float MaxDistance)
     for (const FCoreAthenaBotWeapon& Weapon : WeaponList)
     {
         const int32_t* Found = Ammo.Find(Weapon.AmmoDefinition);
-        bWantsAmmo = bWantsAmmo || !Found || *Found < 120;
+        const int32_t Reserve = CustomBots::IsEnabled() ? CustomBots::AmmoReserveTarget(CustomWeaponClassOf(Weapon.Type), true) : 120;
+        bWantsAmmo = bWantsAmmo || !Found || *Found < Reserve;
         bWantsBetter = bWantsBetter || Weapon.Rarity < LegendaryRarity;
     }
-    const bool bWantsChest = bWantsAmmo || bWantsBetter || Consumables.Num() < MaxConsumableKinds;
+    const int32_t ContainerMaterialTarget = CustomBots::IsEnabled() ? FMath::Clamp(static_cast<int32_t>(CustomBots::GetConfig().MaterialHarvestTarget), 50, 300) : 300;
+    const bool bWantsMaterials = CustomBots::IsEnabled() && CustomBots::NeedsMaterials(Materials[0], Materials[1], Materials[2], ContainerMaterialTarget, 30, false, bHeadingForSafeZone);
+    const bool bWantsChest = bWantsAmmo || bWantsBetter || Consumables.Num() < MaxConsumableKinds || bWantsMaterials;
     ABuildingContainer* Target = ContainerTarget.Get();
     if (Target && (Target->IsPendingKill() || Target->bDestroyed || Target->IsAlreadySearched()))
     {
@@ -11706,6 +11904,16 @@ bool FCoreAthenaBotController::SearchContainer(float Now, float MaxDistance)
     }
     const FVector Location = LocationOf(Pawn);
     const FVector FromLocation = bCustomFocus ? CustomFocusLocation : Location;
+    FVector ContainerSafeCenter;
+    float ContainerSafeRadius = 0.0f;
+    const bool bHasContainerZone = Manager->GetSafeZone(ContainerSafeCenter, ContainerSafeRadius);
+    if (Target && CustomBots::IsEnabled() && bHasContainerZone && CustomBots::IsLootInStorm(LocationOf(Target), ContainerSafeCenter, ContainerSafeRadius, bHeadingForSafeZone))
+    {
+        ContainerTarget = nullptr;
+        Target = nullptr;
+        SearchUntil = 0.0f;
+        NextContainerSearch = 0.0f;
+    }
     // One the bot only noted (it isn't its goal) gives way to the nearest when it looks again.
     if (Target && Goal != ECoreAthenaBotGoal::Search && SearchUntil <= 0.0f && Now >= NextContainerSearch)
     {
@@ -11713,7 +11921,7 @@ bool FCoreAthenaBotController::SearchContainer(float Now, float MaxDistance)
     }
     if (!Target && Now >= NextContainerSearch)
     {
-        NextContainerSearch = Now + 2.0f;
+        NextContainerSearch = Now + 0.75f;
         float Best = 5000.0f;
         FVector LeashAround;
         float LeashRadius = 0.0f;
@@ -11722,7 +11930,11 @@ bool FCoreAthenaBotController::SearchContainer(float Now, float MaxDistance)
         {
             ABuildingContainer* Container = Entry.Container.Get();
             const float Distance = Dist2D(Entry.Location, FromLocation) * (Entry.bChest ? 0.7f : 1.0f);
-            if (Container && (Entry.bChest || bWantsAmmo) && !IsUnreachable(Container) && Distance < Best && FMath::Abs(Entry.Location.Z - Location.Z) < 800.0f
+            if (CustomBots::IsEnabled() && bHasContainerZone && CustomBots::IsLootInStorm(Entry.Location, ContainerSafeCenter, ContainerSafeRadius, bHeadingForSafeZone))
+            {
+                continue;
+            }
+            if (Container && (Entry.bChest || bWantsAmmo || bWantsMaterials) && !IsUnreachable(Container) && Distance < Best && FMath::Abs(Entry.Location.Z - Location.Z) < 800.0f
                 && !IsTakenByTeammate(Container) && (!bLeashed || Dist2D(Entry.Location, LeashAround) <= LeashRadius))
             {
                 Best = Distance;
@@ -13379,7 +13591,15 @@ bool FCoreAthenaBotController::CustomBotsBuildFightTick(float Now, bool bHeading
     const FVector PatternTarget = LocationOf(Target);
     const int32_t RushMaxLevel = CustomBots::MaxRushRampLevelsForBuild(Config.MaxRampFloors);
     const int32_t RushNeededLevel = CustomBots::RushRampLevelsToTarget(FMath::Max(PatternTarget.Z - PatternLocation.Z, 0.0f), Config.MaxRampFloors);
-    const bool bRushClimb = bRushShotgun && CustomAttackApproach == static_cast<int32_t>(CustomBots::EAttackApproach::Overhead);
+    const int32_t RushMaterialKind = static_cast<int32_t>(Algo::MaxElement(Materials) - Materials);
+    const bool bRushNoMaterials = bRushShotgun
+        && CustomBots::ShouldFallBackToGroundFight(Materials[0], Materials[1], Materials[2], BuildingPieceCostOf(RushMaterialKind), true);
+    const bool bRushClimb = bRushShotgun && !bRushNoMaterials && CustomBots::FollowerUsesRamp(static_cast<CustomBots::EAttackApproach>(CustomAttackApproach));
+    if (bRushNoMaterials)
+    {
+        // No material for even one ramp: the rush stays a ground fight, no piece is queued.
+        return false;
+    }
     for (int32_t Index = 0; Index < Step.NumPieces; ++Index)
     {
         const CustomBots::FBuildPieceSpec& Piece = Step.Pieces[Index];
@@ -15206,9 +15426,12 @@ bool FCoreAthenaBotController::Harvest(float Now)
     // the bot has to rotate to the circle).
     const int32_t Total = Materials[0] + Materials[1] + Materials[2];
     const int32_t HarvestCap = CustomBots::IsEnabled() ? FMath::Clamp(static_cast<int32_t>(CustomBots::GetConfig().MaterialHarvestTarget), 50, 300) : 300;
-    const bool bHarvestInMotion = !CustomBots::IsEnabled()
-        || CustomBots::ShouldHarvestInMotion(Total, HarvestCap, IsInCombat(Now), bHeadingForSafeZone);
-    if (IsInCombat(Now) || (!bHarvestToUnstick && (!bHarvestInMotion || Total >= HarvestCap)))
+    // Materials: out of combat, farm when the total is under the target or when wood, stone or metal is under 30.
+    // In combat the bot fights (the ground fallback when it cannot pay a ramp); while rotating it runs to the circle.
+    const bool bNeedsHarvest = CustomBots::IsEnabled()
+        ? CustomBots::NeedsMaterials(Materials[0], Materials[1], Materials[2], HarvestCap, 30, IsInCombat(Now), bHeadingForSafeZone)
+        : !CustomBots::ShouldHarvestInMotion(Total, HarvestCap, IsInCombat(Now), bHeadingForSafeZone);
+    if (IsInCombat(Now) || (!bHarvestToUnstick && !bNeedsHarvest))
     {
         if (Target)
         {
@@ -16993,12 +17216,14 @@ bool FCoreAthenaBotController::LootHealing(float Now)
 #endif
 }
 
-void FCoreAthenaBotController::SetLandingSpot(const FVector& Spot, float Radius, float InJumpTime)
+void FCoreAthenaBotController::SetLandingSpot(const FVector& Spot, float Radius, float InJumpTime, bool bInLandOnRoof, const FVector& InRoofPoint)
 {
     bHasLandingSpot = true;
     LandingSpot = Spot;
     LandingRadius = Radius;
     JumpTime = InJumpTime;
+    bLandOnRoof = bInLandOnRoof;
+    RoofLandingPoint = InRoofPoint;
 }
 
 float FCoreAthenaBotController::GetRandomJumpOffAngle() const

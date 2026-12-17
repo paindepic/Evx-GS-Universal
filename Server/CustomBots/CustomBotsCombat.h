@@ -144,6 +144,7 @@ namespace CustomBots
 
     // v1.11.0: credible combat by weapon class. Each class has its own range band
     // and dispersion fallback so a shotgun closes in and a sniper keeps its distance.
+
     enum class EWeaponClass : uint8_t
     {
         Pistol,
@@ -154,6 +155,37 @@ namespace CustomBots
         Launcher,
         Other,
     };
+
+    // Player-like weapon order: shotgun > rifle > pistol > pickaxe.
+    enum class EWeaponTier : uint8_t
+    {
+        Pickaxe = 0,
+        Pistol,
+        Rifle,
+        Shotgun,
+    };
+
+    EWeaponTier WeaponTierOf(EWeaponClass Class);
+    int32_t WeaponPriorityRank(EWeaponClass Class);
+
+    // A found weapon replaces a held one when its class is higher, or the same class with a higher rarity.
+    bool IsWeaponUpgrade(EWeaponClass HeldClass, uint8_t HeldRarity, EWeaponClass FoundClass, uint8_t FoundRarity);
+
+    // Pickup distance multiplier for a floor weapon (lower = picked first): class order first, then rarity;
+    // a shotgun is even more urgent while the bot has no shotgun for its rush.
+    float WeaponLootPriority(EWeaponClass Class, uint8_t Rarity, bool bNeedsShotgunRush);
+
+    // Ammo the bot keeps for a gun class: 80 shotgun shells, 120 rifle rounds, 100 pistol rounds for a held gun;
+    // 30 for a gun it does not carry yet.
+    int32_t AmmoReserveTarget(EWeaponClass Class, bool bForHeldGun);
+
+    // A rush starts only with a loaded shotgun: carried, at least one shell loaded (or infinite ammo).
+    bool IsShotgunRushReady(bool bCarried, bool bLoaded, bool bInfiniteAmmo);
+
+    // Floor pickup priority multiplier (lower = picked first) for the whole loot table: weapons by class and
+    // rarity, ammo and materials when low, healing when hurt.
+    float LootPickupPriority(bool bWeapon, EWeaponClass WeaponClass, uint8_t Rarity, bool bAmmo, bool bMaterial, bool bConsumable,
+        bool bNeedsAmmo, bool bNeedsMaterials, bool bNeedsHeal, bool bNeedsShotgunRush);
 
     struct FWeaponRangeBand
     {

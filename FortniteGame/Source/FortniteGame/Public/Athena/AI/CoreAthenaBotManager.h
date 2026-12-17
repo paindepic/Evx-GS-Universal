@@ -82,6 +82,11 @@ struct FCoreAthenaBotLandingSpot
     FString Name;
     float Loot = 0.0f;
     int32_t Bots = 0;
+    // A named location (big city) rather than a small chest cluster.
+    bool bNamed = false;
+    // A roof over a container of the spot: bots may land on it and break in to loot below.
+    bool bHasRoof = false;
+    FVector RoofPoint;
 };
 
 // Core's backport of Epic's UFortServerBotManagerAthena (8.30: the game mode's ServerBotManager, which registers each

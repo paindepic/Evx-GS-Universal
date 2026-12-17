@@ -847,8 +847,10 @@ namespace
             }
         }
 
-        // Materials: below the target, an objective to swing at (the base controller picks it).
-        Snapshot.bNeedsMaterials = Snapshot.Materials < static_cast<int32_t>(Config.MaterialHarvestTarget);
+        // Materials: below the target (one kind under 30 is handled by the controller's own check), an objective to
+        // swing at (the base controller picks it); never while rotating to the circle.
+        Snapshot.bNeedsMaterials = CustomBots::NeedsMaterials(Snapshot.Materials, 0, 0, static_cast<int32_t>(Config.MaterialHarvestTarget), 0, false,
+            Snapshot.bInStorm || Snapshot.bOutsideNextZone || Snapshot.bStormUrgent);
         Snapshot.bHarvestTargetAvailable = Snapshot.bNeedsMaterials && !Snapshot.bEnemyVisible;
 
         const CustomBots::EBrainState Previous = Runtime.Brain.State;

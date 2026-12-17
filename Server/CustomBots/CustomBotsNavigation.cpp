@@ -243,4 +243,60 @@ namespace CustomBots
         }(FMath::Clamp(Slot, 0, VehicleExitCandidateCount() - 1));
         return VehicleLocation + Offset;
     }
+
+    float LandingSpotScore(float Loot, bool bNamed, int32_t Bots, int32_t SquadmatesAtSpot)
+    {
+        if (Loot <= 0.0f)
+        {
+            return 0.0f;
+        }
+        const float NamedBonus = bNamed ? 1.60f : 1.0f;
+        const float Crowd = 1.0f + 1.35f * static_cast<float>(FMath::Max(Bots, 0)) + 2.0f * static_cast<float>(FMath::Max(SquadmatesAtSpot, 0));
+        return Loot * NamedBonus / Crowd;
+    }
+
+    bool ShouldLandOnRoof(bool bRoofAvailable, bool bLootUnderRoof, uint32_t Seed, int32_t BotIndex)
+    {
+        if (!bRoofAvailable || !bLootUnderRoof)
+        {
+            return false;
+        }
+        uint32_t Hash = Seed ^ (static_cast<uint32_t>(BotIndex) * 2654435761u);
+        Hash ^= Hash >> 13;
+        Hash *= 0x5bd1e995u;
+        Hash ^= Hash >> 15;
+        return Hash % 100u < 72u;
+    }
+
+    FVector LandingSpreadOffset(uint32_t Seed, int32_t BotIndex, float Radius)
+    {
+        if (Radius <= 0.0f)
+        {
+            return FVector(0.0f, 0.0f, 0.0f);
+        }
+        uint32_t Hash = Seed ^ (static_cast<uint32_t>(BotIndex + 1) * 2246822519u);
+        Hash ^= Hash >> 13;
+        Hash *= 0x5bd1e995u;
+        Hash ^= Hash >> 15;
+        const float Angle = (static_cast<float>(Hash & 0xffffu) / 65535.0f) * 6.2831853f;
+        const float Fraction = 0.15f + 0.55f * (static_cast<float>((Hash >> 16) & 0xffffu) / 65535.0f);
+        const float Distance = Radius * Fraction;
+        return FVector(FMath::Cos(Angle) * Distance, FMath::Sin(Angle) * Distance, 0.0f);
+    }
+
+    bool IsLootInStorm(const FVector& LootLocation, const FVector& SafeCenter, float SafeRadius, bool bNeedsRotation)
+    {
+        if (bNeedsRotation)
+        {
+            return true;
+        }
+        if (SafeRadius <= 0.0f)
+        {
+            return false;
+        }
+        const float DX = LootLocation.X - SafeCenter.X;
+        const float DY = LootLocation.Y - SafeCenter.Y;
+        const float Limit = SafeRadius * 0.95f;
+        return DX * DX + DY * DY > Limit * Limit;
+    }
 }

@@ -16,17 +16,24 @@ visible, ce qui était attendu et la ligne de journal correspondante.
      nombre de bots spawnés.
 
 2. **Bus, saut et vol plané**
-   - Preuve : les bots montent dans le bus, sautent au-dessus de leur point
-     visé, piquent puis atterrissent à environ 15 m (minimum) du POI.
+   - Preuve : les bots montent dans le bus, choisissent en priorité les
+     grandes villes nommées, sautent au-dessus de leur point visé (toit quand
+     le POI en a, sinon sol) et atterrissent dispersés autour du point, puis
+     descendent du toit vers le butin ; aucun bot collé à un autre.
    - À noter si ça rate : bot resté dans le bus, saut trop tôt ou trop tard,
-     atterrissage très loin, blocage en l'air ; POI et distance approximative.
+     tous les bots sur le même petit coin ou collés, bot bloqué sur un toit ;
+     POI et distance approximative.
 
 3. **Loot, coffres et farm**
-   - Preuve : les bots vont vers les POI, ouvrent des coffres, ramassent
-     armes, munitions et soins, et récoltent arbres, roches ou murs jusqu'à
-     250 matériaux.
-   - À noter si ça rate : coffre ou arme au sol ignoré, bot qui tourne sans
-     récolter, bot figé ; état visible (LOOT, SEARCH, HARVEST, TravelToPOI).
+   - Preuve : les bots vont vers les POI, ouvrent coffres et caisses de
+     munitions/matériaux/soins selon leurs besoins, prennent les armes
+     meilleures (pompe > fusil > pistolet > pioche, rareté), laissent le
+     surplus au sol, abandonnent le butin hors zone ou sous la tempête, et
+     récoltent arbres, roches ou murs (total < 250 ou un type < 30) sans
+     jamais récolter en combat ni en rotation.
+   - À noter si ça rate : coffre ou arme au sol ignoré, bot planté devant un
+     objet inutile, bot qui tourne sans récolter, récolte pendant la tempête,
+     bot figé ; état visible (LOOT, SEARCH, HARVEST, TravelToPOI).
 
 4. **Tempête, véhicules et sortie**
    - Preuve : dès la tempête ou la zone suivante, les bots courent vers le
@@ -299,6 +306,48 @@ visible, ce qui était attendu et la ligne de journal correspondante.
       absente, bot figé ou muet, double mouvement, téléportation, nombre de
       bots différent, équipe incorrecte, crash, boucle d'avertissements, log
       par tick, dépassement de budget durable ou point de tempête figé.
+
+---
+
+## Bêta v2.2.0 — protocole de test en jeu d'Orlan (dans l'ordre)
+
+Builds exacts : **10.40**, **12.41**, **13.40**, **14.60**, puis **14.30**
+s'il est disponible. `bots_config.json` par défaut (`debug: false`), journal
+serveur ouvert ; refaire aussi les points de la bêta v2.1.0 ci-dessous.
+
+1. **Arsenal et munitions** — résultat attendu : chaque bot porte une pompe
+   en priorité (puis fusil, pistolet, pioche), garde une réserve de
+   munitions par arme, laisse le surplus au sol, recharge sa pompe vide avant
+   de rush ou de changer d'arme, et ne rush qu'avec une pompe chargée ; un
+   fusil commun ne remplace pas une pompe. À noter : arme tenue, stock de
+   munitions, rush lancé pompe vide, arme inutile ramassée.
+2. **Matériaux et build fight** — résultat attendu : récolte quand le total
+   passe sous 250 ou qu'un type passe sous 30, jamais en combat ni en
+   rotation ; consommation visible sur les rampes, murs et planchers ; si la
+   prochaine pièce n'est pas payable, le bot arrête de construire et se bat
+   au sol, puis retourne récolter au calme. À noter : matériaux avant/après,
+   pièce posée sans matériaux, bot immobile à sec.
+3. **Butin et tempête** — résultat attendu : coffres et caisses ouverts selon
+   les besoins (munitions par classe, matériaux bas, soins, meilleure arme),
+   butin pris vite au début et entre deux combats, aucun bot planté devant un
+   objet inutile, butin hors zone ou sous la tempête abandonné. À noter :
+   objet utile ignoré, objet inutile ramassé, bot figé sur un coffre.
+4. **POI, toit et dispersion** — résultat attendu : les grandes villes
+   nommées sont choisies en priorité, moins de bots dans les petits coins ;
+   atterrissage sur le toit quand le POI en a (environ 7 fois sur 10) puis
+   passage à l'intérieur/au butin, sinon au sol ; bots dispersés, aucun collé
+   à un autre ; stagnation 1,5 / 2 / 2,5 s puis cible abandonnée après 3,5 à
+   5 s, portes et ouvertures franchies. À noter : POI, toit ou sol, bots
+   empilés, bot bloqué plus de 5 s.
+5. **Escouade en rush** — résultat attendu : en duo, le coéquipier le plus
+   proche suit l'attaquant à distance de soutien, sur un angle différent
+   (face/flanc/hauteur), du côté opposé, sans partager la même rampe ni la
+   même case de construction ; en fin de combat, les deux se regroupent et se
+   soignent. À noter : les deux sur le même angle ou la même rampe, suiveur
+   qui bloque l'attaquant, duo qui ne se regroupe pas.
+6. **Non-régression** — résultat attendu : les points de la bêta v2.1.0
+   (prise en main Phoebe, rush pompe, rampes, combat rapproché, bilan,
+   variantes 10.40/12.41/13.40/14.60) restent conformes.
 
 ---
 

@@ -940,3 +940,19 @@ Limites connues et travail restant :
   composant texte 3D séparé, absent du dépôt).
 - Aucune compilation MSVC ni test en jeu n'a pu être exécuté dans cet
   environnement Linux ; voir `CHANGELOG.md` pour les commandes Windows.
+
+## 9. Passe 2 CustomBots (v2.2.0) — ressources, butin, atterrissage, escouade
+
+- Le snapshot matériaux du runtime utilise `NeedsMaterials` (total sous
+  `materialHarvestTarget` ou un type sous 30, jamais en combat ni en
+  rotation) : l'état `Harvest` et l'objectif de récolte ne s'activent plus
+  pendant une rotation tempête, et les états `Loot`/`Search` abandonnent le
+  butin hors zone (`IsLootInStorm`).
+- Les décisions de choix de POI, de toit, de ramassage et de suivi de rush
+  sont des fonctions pures de `CustomBotsNavigation`, `CustomBotsCombat`,
+  `CustomBotsBuildFight` et `CustomBotsTeam`, appelées par le manager et le
+  contrôleur : même cerveau sur 10.40, 12.41, 13.40 et 14.60 (14.30 via
+  14.60).
+- Détail des règles : `02_BUS_DROP_AND_NAVIGATION.md` §6, `03_COMBAT_AND_TURBO_BUILDING.md`
+  §0 ter, `04_SURVIVAL_VEHICLES_AND_ITEMS.md` §9, `05_TEAMPLAY_AND_DEBUG_TOOLS.md`
+  §1.4 et `06_BUILD_FIGHT.md` §3.

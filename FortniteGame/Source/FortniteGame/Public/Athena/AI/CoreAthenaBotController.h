@@ -562,11 +562,15 @@ public:
 
     // The bus: where the bot lands (FCoreAthenaBotManager::AssignLandingSpots picks a named location or a
     // loot-rich spot near the bus's path) and when it jumps to get there.
-    void SetLandingSpot(const FVector& Spot, float Radius, float InJumpTime);
+    void SetLandingSpot(const FVector& Spot, float Radius, float InJumpTime, bool bInLandOnRoof = false, const FVector& InRoofPoint = FVector());
     // Phoebe's per-bot jump angle (degrees): the bot leaves the bus once its spot lies this far round from the flight's
     // direction.
     float GetRandomJumpOffAngle() const;
     bool HasLandingSpot() const { return bHasLandingSpot; }
+    // CustomBots player-like attack plan, read by a squadmate that follows this bot's rush.
+    int32_t GetCustomAttackApproach() const { return CustomAttackApproach; }
+    int32_t GetCustomAttackSide() const { return CustomAttackSide; }
+    bool IsCustomRushFollower() const { return bCustomRushFollower; }
     // A bot on a player's team: its player teammate left the bus (a pawn at Where): the bot jumps after them and, while it
     // falls, heads for Spot, its own building near them (FCoreAthenaBotManager::SquadDropSpot; bLanded: they are on the
     // ground).
@@ -1191,6 +1195,9 @@ private:
     float CustomAttackLateralOffset = 0.0f;
     int32_t CustomAttackPlanCounter = 0;
     float NextCustomAttackPlanAt = 0.0f;
+    // CustomBots squad rush: this bot follows the squadmate it last saw attacking the same enemy.
+    bool bCustomRushFollower = false;
+    TWeakObjectPtr<AFortPawn> CustomRushMatePawn;
     uint32_t CustomBotsSeed = 0;
     uint32_t CustomBuildFightSeed = 0;
     int32_t CustomBotsSkillLevel = 1;
@@ -1262,6 +1269,9 @@ private:
     bool bHasLandingSpot = false;
     FVector LandingSpot;
     float LandingRadius = 0.0f;
+    // Roof landing chosen at the bus for this bot (roof over a chest of its spot).
+    bool bLandOnRoof = false;
+    FVector RoofLandingPoint;
     int32_t EquippedIndex = -1;
     TWeakObjectPtr<AFortWeapon> EquippedWeapon;
     bool bPickaxeEquipped = false;

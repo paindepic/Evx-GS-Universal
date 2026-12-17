@@ -373,6 +373,28 @@ Chaque utilisation du repli incrémente `MissingAccessorUses`, chaque
 avertissement unique `MissingAccessorWarnings` (bilan final) sans nouvelle
 ligne. Voir `03_COMBAT_AND_TURBO_BUILDING.md` §0.4 et la checklist §13.
 
+## 1.4 Coordination de rush en duo (v2.2.0)
+
+Dans `RangeAttack`, le coéquipier le plus proche qui vise la même cible est
+choisi par `ShouldFollowRushAttacker(bValid, SelfDist, MateDist, SelfIndex,
+MateIndex, FollowRange)` (le plus proche mène, égalité par index de bot). Le
+suiveur (`bCustomRushFollower`, `CustomRushMatePawn`) reçoit :
+
+- un plan d'attaque différent du leader par `SquadFollowApproach(LeaderPlan,
+  Seed, BotIndex)` : jamais le même (frontal → flanc ou par-dessus, flanc →
+  frontal ou par-dessus, par-dessus → flanc) ; `FollowerUsesRamp(Plan)`
+  n'autorise la rampe que pour `Overhead` ;
+- un côté par `SquadFollowSide(LeaderSide, Seed, BotIndex)`, l'opposé du
+  leader quand il en a un, sinon un côté tiré au hash ;
+- un point de soutien en retrait et décalé par `SquadSupportPoint(Enemy,
+  Attacker, Side, DistanceDeSoutien, DécalageLatéral)` ; si ce point tombe
+  dans la même case de construction qu'une pièce alliée (`SharesBuildCell`,
+  `SquadBuildCellKey` 512 × 512 × 384), il est décalé pour ne pas poser la
+  même rampe ni le même mur.
+
+Hors rush ou ennemi mort, le suiveur est remis à zéro ; `Regroup` et `Heal`
+ramènent les deux coéquipiers ensemble et les soignent en fin de combat.
+
 ## Déplacement et combat propres (v1.12.5)
 
 Séparation douce et priorité alliée (le `BotIndex` le plus bas passe, le joueur

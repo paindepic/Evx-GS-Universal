@@ -97,6 +97,19 @@ d'un rush ne sont posées que si le plan d'attaque est `Overhead` et que le
 niveau reste sous le plafond du build et sous la hauteur nécessaire ; à la
 limite (ou en plan frontal/flanc), la rampe est omise et le bot engage.
 
+### Matériaux bas et repli au sol (v2.2.0)
+
+Le coût d'une pièce est vérifié avant chaque pas de rush :
+`CanAffordRushStep(Bois, Pierre, Métal, CoûtPièce, NombrePièces)` et
+`ShouldFallBackToGroundFight(Bois, Pierre, Métal, CoûtPièce, bPompeRush)`
+(pures, dans `CustomBotsBuildFight`) coupent le build quand le bot ne peut pas
+payer la pièce suivante. `CustomBotsBuildFightTick` retourne alors
+`false` (combat au sol, `RangeAttack` continue) au lieu de vider les
+matériaux ou de poser à sec ; `NeedsMaterials` / `MostNeededMaterial`
+relancent la récolte dès que le calme revient. Le suiveur d'escouade
+n'utilise une rampe que si son plan forcé est `Overhead` (`FollowerUsesRamp`)
+et décale sa case si elle est déjà prise (`SharesBuildCell`).
+
 ## 4. Génération et familles
 
 `BuildPatternForSeed(Seed, Index)` est déterministe et sans allocation.

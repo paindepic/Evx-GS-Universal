@@ -1351,6 +1351,106 @@ namespace
     }
 }
 
+void TestPass2ResourcesLootSquad()
+{
+    using namespace CustomBots;
+
+    // Weapon priority and shotgun rush readiness.
+    Check(WeaponPriorityRank(EWeaponClass::Shotgun) > WeaponPriorityRank(EWeaponClass::AssaultRifle), "shotgun over rifle", __LINE__);
+    Check(WeaponPriorityRank(EWeaponClass::AssaultRifle) > WeaponPriorityRank(EWeaponClass::Pistol), "rifle over pistol", __LINE__);
+    Check(WeaponPriorityRank(EWeaponClass::Pistol) > WeaponPriorityRank(EWeaponClass::Other), "pistol over pickaxe", __LINE__);
+    Check(WeaponTierOf(EWeaponClass::SMG) == EWeaponTier::Pistol && WeaponTierOf(EWeaponClass::Sniper) == EWeaponTier::Rifle, "weapon tiers", __LINE__);
+    Check(IsWeaponUpgrade(EWeaponClass::Pistol, 4, EWeaponClass::Shotgun, 0), "class beats rarity", __LINE__);
+    Check(IsWeaponUpgrade(EWeaponClass::AssaultRifle, 1, EWeaponClass::AssaultRifle, 2), "rarity inside a class", __LINE__);
+    Check(!IsWeaponUpgrade(EWeaponClass::Shotgun, 0, EWeaponClass::AssaultRifle, 4), "keep shotgun over rifle", __LINE__);
+    Check(!IsWeaponUpgrade(EWeaponClass::Pistol, 3, EWeaponClass::Pistol, 3), "same weapon is no upgrade", __LINE__);
+    Check(WeaponLootPriority(EWeaponClass::Shotgun, 0, true) < WeaponLootPriority(EWeaponClass::AssaultRifle, 0, true), "shotgun picked first in rush", __LINE__);
+    Check(WeaponLootPriority(EWeaponClass::Shotgun, 3, false) < WeaponLootPriority(EWeaponClass::Shotgun, 0, false), "rarer shotgun picked first", __LINE__);
+    Check(AmmoReserveTarget(EWeaponClass::Shotgun, true) == 80 && AmmoReserveTarget(EWeaponClass::AssaultRifle, true) == 120
+        && AmmoReserveTarget(EWeaponClass::Pistol, true) == 100 && AmmoReserveTarget(EWeaponClass::Shotgun, false) == 30, "ammo reserve targets", __LINE__);
+    Check(IsShotgunRushReady(true, true, false) && !IsShotgunRushReady(true, false, false), "rush needs a loaded shotgun", __LINE__);
+    Check(!IsShotgunRushReady(false, true, false) && IsShotgunRushReady(true, false, true), "rush readiness edge cases", __LINE__);
+    Check(LootPickupPriority(false, EWeaponClass::Other, 0, true, false, false, true, false, false, true)
+        < LootPickupPriority(false, EWeaponClass::Other, 0, true, false, false, false, false, false, true), "ammo priority when needed", __LINE__);
+    Check(LootPickupPriority(false, EWeaponClass::Other, 0, false, true, false, false, true, false, false)
+        < LootPickupPriority(false, EWeaponClass::Other, 0, false, true, false, false, false, false, false), "material priority when low", __LINE__);
+    Check(LootPickupPriority(false, EWeaponClass::Other, 0, false, false, true, false, false, true, false)
+        < LootPickupPriority(false, EWeaponClass::Other, 0, false, false, true, false, false, false, false), "heal priority when hurt", __LINE__);
+
+    // Material thresholds and rush fallback.
+    Check(TotalMaterials(10, 20, 30) == 60 && TotalMaterials(-5, 20, 0) == 20, "total materials clamps negatives", __LINE__);
+    Check(NeedsMaterials(80, 80, 80, 250, 30, false, false), "farm under target", __LINE__);
+    Check(!NeedsMaterials(100, 100, 100, 250, 30, true, false), "no farm in combat", __LINE__);
+    Check(!NeedsMaterials(100, 100, 100, 250, 30, false, true), "no farm while rotating", __LINE__);
+    Check(!NeedsMaterials(100, 80, 70, 250, 30, false, false), "reserve full", __LINE__);
+    Check(NeedsMaterials(0, 250, 0, 200, 30, false, false), "one material kind too low", __LINE__);
+    Check(MostNeededMaterial(0, 200, 10, 30) == 0 && MostNeededMaterial(100, 200, 150, 30) == -1, "most needed material", __LINE__);
+    Check(CanAffordRushStep(30, 0, 0, 10, 3) && !CanAffordRushStep(20, 20, 20, 10, 3), "rush step cost", __LINE__);
+    Check(ShouldFallBackToGroundFight(0, 0, 0, 10, true) && !ShouldFallBackToGroundFight(40, 0, 0, 10, true), "ground fallback without materials", __LINE__);
+    Check(!ShouldFallBackToGroundFight(0, 0, 0, 10, false), "no rush fallback flag", __LINE__);
+
+    // Bus spot score, roof choice and landing spread.
+    Check(LandingSpotScore(20.0f, true, 0, 0) > LandingSpotScore(20.0f, false, 0, 0), "named city bonus", __LINE__);
+    Check(LandingSpotScore(20.0f, false, 1, 0) < LandingSpotScore(20.0f, false, 0, 0), "crowd lowers the score", __LINE__);
+    Check(LandingSpotScore(20.0f, true, 0, 0) > LandingSpotScore(8.0f, false, 0, 0), "big city over small corner", __LINE__);
+    Check(LandingSpotScore(20.0f, false, 0, 1) < LandingSpotScore(20.0f, false, 0, 0), "squad lowers the score", __LINE__);
+    Check(!ShouldLandOnRoof(false, true, 123u, 0) && !ShouldLandOnRoof(true, false, 123u, 0), "roof needs a roof and loot", __LINE__);
+    int32_t RoofCount = 0;
+    for (int32_t Bot = 0; Bot < 100; ++Bot)
+    {
+        const bool bRoof = ShouldLandOnRoof(true, true, 0x1234u, Bot);
+        RoofCount += bRoof ? 1 : 0;
+        Check(bRoof == ShouldLandOnRoof(true, true, 0x1234u, Bot), "roof choice deterministic", __LINE__);
+    }
+    Check(RoofCount > 50 && RoofCount < 95, "roof choice mixes roof and ground", __LINE__);
+    const FVector OffsetA = LandingSpreadOffset(0x1111u, 1, 1000.0f);
+    const FVector OffsetB = LandingSpreadOffset(0x1111u, 2, 1000.0f);
+    const float OffsetLengthA = FMath::Sqrt(OffsetA.X * OffsetA.X + OffsetA.Y * OffsetA.Y);
+    const float OffsetLengthB = FMath::Sqrt(OffsetB.X * OffsetB.X + OffsetB.Y * OffsetB.Y);
+    const float SpreadDX = OffsetA.X - OffsetB.X;
+    const float SpreadDY = OffsetA.Y - OffsetB.Y;
+    Check(FMath::Sqrt(SpreadDX * SpreadDX + SpreadDY * SpreadDY) > 1.0f, "landing spread differs per bot", __LINE__);
+    Check(OffsetLengthA >= 149.0f && OffsetLengthA <= 701.0f && OffsetLengthB >= 149.0f && OffsetLengthB <= 701.0f, "landing spread stays in the spot", __LINE__);
+    Check(LandingSpreadOffset(0x1111u, 1, 0.0f).SizeSquared() == 0.0f, "zero radius no spread", __LINE__);
+    Check(!IsLootInStorm(FVector(0.0f, 0.0f, 0.0f), FVector(0.0f, 0.0f, 0.0f), 1000.0f, false), "loot at center is safe", __LINE__);
+    Check(IsLootInStorm(FVector(1200.0f, 0.0f, 0.0f), FVector(0.0f, 0.0f, 0.0f), 1000.0f, false), "loot outside zone is left", __LINE__);
+    Check(IsLootInStorm(FVector(0.0f, 0.0f, 0.0f), FVector(0.0f, 0.0f, 0.0f), 1000.0f, true), "rotation leaves all loot", __LINE__);
+
+    // Duo rush: different angle, opposite side, support point and build cell.
+    for (uint32_t Seed = 0; Seed < 8; ++Seed)
+    {
+        for (int32_t Follower = 0; Follower < 4; ++Follower)
+        {
+            const EAttackApproach Frontal = SquadFollowApproach(EAttackApproach::Frontal, Seed, Follower);
+            const EAttackApproach Flank = SquadFollowApproach(EAttackApproach::Flank, Seed, Follower);
+            const EAttackApproach Overhead = SquadFollowApproach(EAttackApproach::Overhead, Seed, Follower);
+            Check(Frontal != EAttackApproach::Frontal && (Frontal == EAttackApproach::Flank || Frontal == EAttackApproach::Overhead), "frontal leader gets flank or overhead", __LINE__);
+            Check(Flank != EAttackApproach::Flank && (Flank == EAttackApproach::Frontal || Flank == EAttackApproach::Overhead), "flank leader gets frontal or overhead", __LINE__);
+            Check(Overhead == EAttackApproach::Flank, "overhead leader gets flank", __LINE__);
+            Check(SquadFollowApproach(EAttackApproach::Frontal, Seed, Follower) == Frontal, "squad angle deterministic", __LINE__);
+            Check(FollowerUsesRamp(Overhead) == (Overhead == EAttackApproach::Overhead), "follower ramp only overhead", __LINE__);
+        }
+    }
+    Check(SquadFollowSide(1, 7u, 1) == -1 && SquadFollowSide(-1, 7u, 1) == 1, "follower takes the other side", __LINE__);
+    Check(SquadFollowSide(0, 7u, 1) == 1 || SquadFollowSide(0, 7u, 1) == -1, "neutral leader side pick", __LINE__);
+    const FVector Support = SquadSupportPoint(FVector(0.0f, 0.0f, 0.0f), FVector(0.0f, 600.0f, 0.0f), 1, 550.0f, 450.0f);
+    Check(Support.X < -400.0f && Support.Y > 700.0f, "support point is beside and behind the attacker", __LINE__);
+    const FVector OtherSupport = SquadSupportPoint(FVector(0.0f, 0.0f, 0.0f), FVector(0.0f, 600.0f, 0.0f), -1, 550.0f, 450.0f);
+    Check(Support.X < 0.0f && OtherSupport.X > 0.0f && Near(Support.Y, OtherSupport.Y), "support side flips", __LINE__);
+    Check(SharesBuildCell(FVector(10.0f, 10.0f, 10.0f), FVector(100.0f, 100.0f, 50.0f)), "same build cell", __LINE__);
+    Check(!SharesBuildCell(FVector(10.0f, 10.0f, 10.0f), FVector(600.0f, 10.0f, 10.0f)), "different x cell", __LINE__);
+    Check(!SharesBuildCell(FVector(10.0f, 10.0f, 10.0f), FVector(10.0f, 10.0f, 450.0f)), "different level", __LINE__);
+    Check(ShouldFollowRushAttacker(true, 600.0f, 1200.0f, 5, 3, 2000.0f), "follower follows a closer mate", __LINE__);
+    Check(!ShouldFollowRushAttacker(true, 1200.0f, 600.0f, 5, 3, 2000.0f), "closer bot attacks itself", __LINE__);
+    Check(ShouldFollowRushAttacker(true, 600.0f, 600.0f, 5, 3, 2000.0f) && !ShouldFollowRushAttacker(true, 600.0f, 600.0f, 2, 3, 2000.0f), "tie breaks on bot index", __LINE__);
+    Check(!ShouldFollowRushAttacker(false, 600.0f, 1200.0f, 5, 3, 2000.0f) && !ShouldFollowRushAttacker(true, 2500.0f, 3000.0f, 5, 3, 2000.0f), "follow needs same target in range", __LINE__);
+
+    // Staged stagnation: 1.5 / 2 / 2.5 s, abandonment 3.5 to 5 s after the stall.
+    Check(Near(StuckRecoveryDelay(true, false, false), 1.5f) && Near(StuckRecoveryDelay(false, false, false), 2.0f)
+        && Near(StuckRecoveryDelay(false, false, true), 2.5f), "stuck delays 1.5/2/2.5", __LINE__);
+    Check(Near(StuckRecoveryDelay(true, false, false) + 0.8f + 1.2f, 3.5f) && Near(StuckRecoveryDelay(false, false, true) + 0.8f + 1.2f, 4.5f), "abandon after 3.5 to 4.5 s", __LINE__);
+}
+
 int main()
 {
     TestTypesAndBrain();
@@ -1366,6 +1466,7 @@ int main()
     TestReactionsAndSummary();
     TestCompatRules();
     TestPlayerCombatAndTakeover();
+    TestPass2ResourcesLootSquad();
     if (Failures == 0)
     {
         std::printf("CustomBots tests OK\n");

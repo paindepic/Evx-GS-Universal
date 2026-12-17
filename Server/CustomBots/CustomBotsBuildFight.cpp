@@ -445,6 +445,51 @@ namespace CustomBots
         return Step;
     }
 
+    int32_t TotalMaterials(int32_t Wood, int32_t Stone, int32_t Metal)
+    {
+        return (Wood > 0 ? Wood : 0) + (Stone > 0 ? Stone : 0) + (Metal > 0 ? Metal : 0);
+    }
+
+    int32_t MostNeededMaterial(int32_t Wood, int32_t Stone, int32_t Metal, int32_t MinPerKind)
+    {
+        const int32_t Values[3] = { Wood, Stone, Metal };
+        const int32_t Floor = MinPerKind > 0 ? MinPerKind : 0;
+        int32_t Best = -1;
+        int32_t BestValue = Floor;
+        for (int32_t Kind = 0; Kind < 3; ++Kind)
+        {
+            if (Values[Kind] < BestValue)
+            {
+                BestValue = Values[Kind];
+                Best = Kind;
+            }
+        }
+        return Best;
+    }
+
+    bool NeedsMaterials(int32_t Wood, int32_t Stone, int32_t Metal, int32_t HarvestTarget, int32_t MinPerKind, bool bInCombat, bool bNeedsRotation)
+    {
+        if (bInCombat || bNeedsRotation)
+        {
+            return false;
+        }
+        const int32_t Target = HarvestTarget > 0 ? HarvestTarget : 0;
+        return TotalMaterials(Wood, Stone, Metal) < Target || MostNeededMaterial(Wood, Stone, Metal, MinPerKind) >= 0;
+    }
+
+    bool CanAffordRushStep(int32_t Wood, int32_t Stone, int32_t Metal, int32_t PieceCost, int32_t Pieces)
+    {
+        const int32_t Cost = PieceCost > 0 ? PieceCost : 0;
+        const int32_t Count = Pieces > 0 ? Pieces : 1;
+        const int32_t Best = Wood > Stone ? (Wood > Metal ? Wood : Metal) : (Stone > Metal ? Stone : Metal);
+        return Best >= Cost * Count;
+    }
+
+    bool ShouldFallBackToGroundFight(int32_t Wood, int32_t Stone, int32_t Metal, int32_t PieceCost, bool bShotgunRush)
+    {
+        return bShotgunRush && !CanAffordRushStep(Wood, Stone, Metal, PieceCost, 1);
+    }
+
     FBuildFightDecision ChooseBuildFight(const FBuildFightSituation& Situation, uint32_t Seed, int32_t PatternCounter, EBuildPhase Phase,
         int32_t Aggression, float TriggerDistance, int32_t MinMaterials, float BoxHealth, float BoxChance, float Roll)
     {

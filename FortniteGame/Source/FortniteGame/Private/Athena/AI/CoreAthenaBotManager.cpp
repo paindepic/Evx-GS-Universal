@@ -14,6 +14,7 @@
 #include "Athena/AI/FortAthenaAIBotController.h"
 #include "Athena/AI/FortServerBotManagerAthena.h"
 #include "Building/BuildingContainer.h"
+#include "Building/BuildingSMActor.h"
 #include "Athena/FortAthenaAircraft.h"
 #include "Athena/FortGameModeAthena.h"
 #include "Athena/FortGameStateAthena.h"
@@ -3672,7 +3673,7 @@ void FCoreAthenaBotManager::GatherLandingSpots()
         const float Value = LootAround(Center, Radius);
         if (Value >= 2.0f)
         {
-            LandingSpots.Add({ Center, Radius, Name, Value, 0 });
+            LandingSpots.Add({ Center, Radius, Name, Value, 0, true, false, FVector() });
             ++Named;
         }
     }
@@ -3714,11 +3715,50 @@ void FCoreAthenaBotManager::GatherLandingSpots()
         }
         if (!bNearNamed)
         {
-            LandingSpots.Add({ Center, 4500.0f, FString::Printf(L"chests at (%.0f, %.0f)", Center.X, Center.Y), LootAround(Center, 4500.0f), 0 });
+            LandingSpots.Add({ Center, 4500.0f, FString::Printf(L"chests at (%.0f, %.0f)", Center.X, Center.Y), LootAround(Center, 4500.0f), 0, false, false, FVector() });
         }
     }
     // Stable: spots of equal loot keep the order they were found in.
     Algo::StableSort(LandingSpots, [](const FCoreAthenaBotLandingSpot& A, const FCoreAthenaBotLandingSpot& B) { return A.Loot > B.Loot; });
+    // Roof landing: a trace from above each container of the richest spots finds a roof over loot (a house).
+    // The roof point is a little above the hit so the bot lands on top of it, then breaks through to the loot.
+    for (int32_t Index = 0; Index < LandingSpots.Num() && Index < 40; ++Index)
+    {
+        FCoreAthenaBotLandingSpot& Spot = LandingSpots[Index];
+        int32_t Traced = 0;
+        for (const FCoreAthenaBotContainer& Entry : Containers)
+        {
+            if (Traced >= 16)
+            {
+                break;
+            }
+            const float DX = Entry.Location.X - Spot.Location.X;
+            const float DY = Entry.Location.Y - Spot.Location.Y;
+            if (DX * DX + DY * DY > Spot.Radius * Spot.Radius)
+            {
+                continue;
+            }
+            ++Traced;
+            UObject* const WorldContext = reinterpret_cast<UObject*>(GetGameMode());
+            FVector Hit;
+            UObject* HitActor = nullptr;
+            UObject* HitComponent = nullptr;
+            const FVector Start(Entry.Location.X, Entry.Location.Y, Entry.Location.Z + 1800.0f);
+            const FVector End(Entry.Location.X, Entry.Location.Y, Entry.Location.Z + 60.0f);
+            if (!UKismetSystemLibrary::LineTraceSingle(WorldContext, Start, End, 0, false, true, Hit, HitActor, HitComponent))
+            {
+                continue;
+            }
+            ABuildingSMActor* const Building = HitActor ? Cast<ABuildingSMActor>(HitActor) : nullptr;
+            if (!Building || Cast<ABuildingContainer>(HitActor) || Building->bPlayerPlaced || Hit.Z < Entry.Location.Z + 140.0f || Hit.Z > Entry.Location.Z + 1100.0f)
+            {
+                continue;
+            }
+            Spot.bHasRoof = true;
+            Spot.RoofPoint = FVector(Hit.X, Hit.Y, Hit.Z + 25.0f);
+            break;
+        }
+    }
     FString Top;
     for (int32_t Index = 0; Index < LandingSpots.Num() && Index < 8; ++Index)
     {
@@ -3964,7 +4004,8 @@ void FCoreAthenaBotManager::AssignLandingSpots(float Now)
         if (const TPair<const FCandidate*, float>* Chosen = bLandsWithSquad ? SquadSpots.Find(Squad) : nullptr)
         {
             const FCoreAthenaBotLandingSpot& Spot = LandingSpots[Chosen->Key->Spot];
-            Bot->SetLandingSpot(Spot.Location, Spot.Radius, bWaitsForPlayer ? Latest : FMath::Clamp(Chosen->Value + RandomRange(0.1f, 0.6f), Earliest, Latest));
+            const bool bRoof = CustomBots::IsEnabled() && Spot.bHasRoof && CustomBots::ShouldLandOnRoof(true, true, Bot->GetCustomBotsSeed(), Bot->GetBotIndex());
+            Bot->SetLandingSpot(Spot.Location, Spot.Radius, bWaitsForPlayer ? Latest : FMath::Clamp(Chosen->Value + RandomRange(0.1f, 0.6f), Earliest, Latest), bRoof, Spot.RoofPoint);
             ++Assigned;
             continue;
         }
@@ -3974,6 +4015,29 @@ void FCoreAthenaBotManager::AssignLandingSpots(float Now)
             for (const FCandidate& Candidate : Candidates)
             {
                 Best = !Best || LandingSpots[Candidate.Spot].Loot > LandingSpots[Best->Spot].Loot ? &Candidate : Best;
+            }
+        }
+        else if (CustomBots::IsEnabled())
+        {
+            // CustomBots: big named cities score higher, a crowd or a squad already there lowers the score, so the
+            // biggest places draw the bots first and small corners stay quiet.
+            const auto TeamSquadsAt = [&](const FCandidate& Candidate)
+            {
+                const int32_t* TeamSquads = bSquadsInTeams ? TeamSquadsAtSpot.Find(TeamSpotKey(Bot->GetTeam(), Candidate.Spot)) : nullptr;
+                return TeamSquads ? *TeamSquads : 0;
+            };
+            float BestScore = -1.0f;
+            const int32_t Start = FMath::Rand() % Candidates.Num();
+            for (int32_t Offset = 0; Offset < Candidates.Num(); ++Offset)
+            {
+                const FCandidate& Candidate = Candidates[(Start + Offset) % Candidates.Num()];
+                const FCoreAthenaBotLandingSpot& Spot = LandingSpots[Candidate.Spot];
+                const float Score = CustomBots::LandingSpotScore(Spot.Loot, Spot.bNamed, Spot.Bots, TeamSquadsAt(Candidate));
+                if (Score > BestScore)
+                {
+                    BestScore = Score;
+                    Best = &Candidate;
+                }
             }
         }
         else
@@ -4026,7 +4090,8 @@ void FCoreAthenaBotManager::AssignLandingSpots(float Now)
                 }
             }
         }
-        Bot->SetLandingSpot(Spot.Location, Spot.Radius, bWaitsForPlayer ? Latest : JumpAt);
+        const bool bRoof = CustomBots::IsEnabled() && Spot.bHasRoof && CustomBots::ShouldLandOnRoof(true, true, Bot->GetCustomBotsSeed(), Bot->GetBotIndex());
+        Bot->SetLandingSpot(Spot.Location, Spot.Radius, bWaitsForPlayer ? Latest : JumpAt, bRoof, Spot.RoofPoint);
         if (bLandsWithSquad)
         {
             SquadSpots.Add(Squad, { Best, JumpAt });
@@ -4052,6 +4117,22 @@ void FCoreAthenaBotManager::AssignLandingSpots(float Now)
             for (const FCandidate& Candidate : Candidates)
             {
                 Best = !Best || LandingSpots[Candidate.Spot].Loot > LandingSpots[Best->Spot].Loot ? &Candidate : Best;
+            }
+        }
+        else if (CustomBots::IsEnabled())
+        {
+            float BestScore = -1.0f;
+            const int32_t Start = FMath::Rand() % Candidates.Num();
+            for (int32_t Offset = 0; Offset < Candidates.Num(); ++Offset)
+            {
+                const FCandidate& Candidate = Candidates[(Start + Offset) % Candidates.Num()];
+                const FCoreAthenaBotLandingSpot& Spot = LandingSpots[Candidate.Spot];
+                const float Score = CustomBots::LandingSpotScore(Spot.Loot, Spot.bNamed, Spot.Bots, 0);
+                if (Score > BestScore)
+                {
+                    BestScore = Score;
+                    Best = &Candidate;
+                }
             }
         }
         else
@@ -4090,7 +4171,8 @@ void FCoreAthenaBotManager::AssignLandingSpots(float Now)
                 }
             }
         }
-        Bot->SetLandingSpot(Spot.Location, Spot.Radius, JumpAt);
+        const bool bRoof = CustomBots::IsEnabled() && Spot.bHasRoof && CustomBots::ShouldLandOnRoof(true, true, Bot->GetCustomBotsSeed(), Bot->GetBotIndex());
+        Bot->SetLandingSpot(Spot.Location, Spot.Radius, JumpAt, bRoof, Spot.RoofPoint);
         ++Assigned;
     }
     FString Used;

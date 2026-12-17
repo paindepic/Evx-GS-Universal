@@ -84,6 +84,34 @@ des variantes 12.x sont en §0.3 à §0.5. Les nouveaux comportements sont
 gatés par `bNativeBridge && CustomBots::IsEnabled()` : 10.40 (backport et
 custom bots Core) garde exactement ses timings, strafes, sauts et décisions.
 
+## 0 ter. Passe 2 (v2.2.0) — munitions, rechargement avant rush et escouade
+
+- **Choix et ramassage des armes** : `WeaponTierOf` et `WeaponPriorityRank`
+  classent les armes pompe > fusil > pistolet > pioche ; en inventaire plein,
+  `IsWeaponUpgrade` remplace la plus faible seulement si la nouvelle est
+  d'une classe supérieure ou de même classe avec une meilleure rareté (un
+  fusil commun ne chasse pas une pompe). `WeaponLootPriority` et
+  `LootPickupPriority` font ramasser d'abord ce qui manque.
+- **Munitions** : `AmmoReserveTarget` fixe la réserve (pompe 80, fusil 120,
+  pistolet 100, arme non portée 30) ; `WantsPickup` et `GiveItem` plafonnent
+  le stock à cette réserve et laissent le surplus au sol. `ManageWeapon`
+  recharge la pompe vide avec sa réserve avant de changer d'arme ou de
+  lancer le rush. `IsShotgunRushReady` (pompe portée et chargée, ou
+  munitions infinies) conditionne `bShotgunRush` : aucun rush sans pompe
+  prête quand le bot peut l'avoir.
+- **Coordination d'escouade en rush** : dans `RangeAttack`, le coéquipier le
+  plus proche qui attaque la même cible et que `ShouldFollowRushAttacker`
+  désigne suit l'attaquant (`bCustomRushFollower`, `CustomRushMatePawn`).
+  Son plan d'attaque est forcé par `SquadFollowApproach` (jamais le même que
+  le leader ; flanc ou par-dessus, `FollowerUsesRamp` seulement en
+  `Overhead`) et `SquadFollowSide` (côté opposé) ; il vise
+  `SquadSupportPoint` (en retrait et sur le côté) et décale sa case si
+  `SharesBuildCell` est vrai (clé 512 × 512 × 384). En fin de combat, les
+  états `Regroup` et `Heal` regroupent et soignent le duo.
+- **Combat au sol** : `ShouldFallBackToGroundFight` et `CanAffordRushStep`
+  coupent le build de rush quand la prochaine pièce n'est pas payable ; le
+  bot continue au sol au lieu de poser à sec (voir `06_BUILD_FIGHT.md`).
+
 ### 0.1 Audit API 12.x (SDK 12.41)
 
 Chaque délégué, offset et nom utilisé par le pont a été vérifié dans les
