@@ -9092,7 +9092,11 @@ bool FCoreAthenaBotController::Storm(float Now)
     // Once on its way in, it goes well inside (it stopped at the edge, wandered out and turned back in). On the native
     // bridge, a bot already heading for the safe zone uses the same 0.75 threshold as Goal Storm, so it keeps running
     // while outside 75% of the next circle instead of stopping inside the storm.
+#if WITH_SERVER_CODE
     const bool bNativeHeading = bNativeBridge && CustomBots::IsEnabled() && bHeadingForSafeZone;
+#else
+    const bool bNativeHeading = false;
+#endif
     if (Dist2D(Location, Center) <= Radius * ((Goal == ECoreAthenaBotGoal::Storm || bNativeHeading) ? 0.75f : 0.95f))
     {
         return false;
@@ -15677,11 +15681,14 @@ void FCoreAthenaBotController::CancelHeal()
     }
     else if (AFortPlayerPawnAthena* Pawn = GetPawn())
     {
+#if WITH_SERVER_CODE
         if (bNativeBridge && CustomBots::IsEnabled())
         {
             EquipPickaxe();
         }
-        else if (UFortWeaponItemDefinition* PickaxeWeapon = GetPickaxeWeapon())
+        else
+#endif
+        if (UFortWeaponItemDefinition* PickaxeWeapon = GetPickaxeWeapon())
         {
             EquippedWeapon = TimedStep(*this, L"equip", PickaxeWeapon, [&] { return Pawn->EquipWeaponDefinition(PickaxeWeapon, PickaxeItemGuid()); });
             bPickaxeEquipped = true;
