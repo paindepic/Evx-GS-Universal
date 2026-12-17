@@ -52,6 +52,20 @@ if config["combat"].get("buildPhaseLightAlive") != 50:
     raise SystemExit("bots_config.example.json: buildPhaseLightAlive must be 50")
 if config["combat"].get("buildPhaseFullAlive") != 20:
     raise SystemExit("bots_config.example.json: buildPhaseFullAlive must be 20")
+if config["combat"].get("unarmedMeleeRange") != 600.0:
+    raise SystemExit("bots_config.example.json: unarmedMeleeRange must be 600.0")
+if config["survival"].get("criticalRetreatHealth") != 40.0:
+    raise SystemExit("bots_config.example.json: criticalRetreatHealth must be 40.0")
+if config["survival"].get("criticalRetreatShield") != 0.0:
+    raise SystemExit("bots_config.example.json: criticalRetreatShield must be 0.0")
+if config["survival"].get("stormContactDistance") != 600.0:
+    raise SystemExit("bots_config.example.json: stormContactDistance must be 600.0")
+if config["team"].get("reviveSafeEnemyDistance") != 5000.0:
+    raise SystemExit("bots_config.example.json: reviveSafeEnemyDistance must be 5000.0")
+if config["team"].get("downedGraceSeconds") != 8.0:
+    raise SystemExit("bots_config.example.json: downedGraceSeconds must be 8.0")
+if config["team"].get("downedReviveGraceSeconds") != 20.0:
+    raise SystemExit("bots_config.example.json: downedReviveGraceSeconds must be 20.0")
 if "earlyGameBuildChance" in config["combat"]:
     raise SystemExit("bots_config.example.json: earlyGameBuildChance was removed (phases use living players)")
 print("bots_config.example.json OK")

@@ -141,14 +141,14 @@ Chaque construction loggue une ligne avec le pattern, la famille, la graine et
 la phase :
 
 ```text
-Battle Royale bots: Bot_12 build pattern 8 family jump-fight seed 2882400012 phase full (a build-fight pattern, 3 pieces)
+Battle Royale bots: Lucas build pattern 8 family jump-fight seed 2882400012 phase full (a build-fight pattern, 3 pieces)
 ```
 
 Le démarrage d'un pattern loggue aussi sa hauteur, son orientation et son
 timing :
 
 ```text
-Battle Royale bots: Bot_12 starts build pattern 8 family jump-fight seed 2882400012 phase full (2 steps, target height 2, orientation 1, timing 0.088 s, 12.0 m away, enemy height +180)
+Battle Royale bots: Lucas starts build pattern 8 family jump-fight seed 2882400012 phase full (2 steps, target height 2, orientation 1, timing 0.088 s, 12.0 m away, enemy height +180)
 ```
 
 Vérifié localement (g++ sur le module pur) : grammaire > 1 milliard

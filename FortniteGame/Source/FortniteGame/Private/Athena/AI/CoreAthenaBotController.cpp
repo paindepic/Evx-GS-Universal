@@ -4092,6 +4092,13 @@ void FCoreAthenaBotController::Tick(float Now, float DeltaSeconds)
     // The storm closing in: a heal is put off until the bot is in (it stood still in the storm for a medkit's 10 s).
     const bool bCustomStorm = CustomBots::IsEnabled() && CustomBrainState == static_cast<uint8_t>(CustomBots::EBrainState::Storm);
     bHeadingForSafeZone = ShouldHeadForSafeZone(Now) || bCustomStorm;
+    // In the storm or far from the circle, the bot runs for the safe zone instead of fighting, unless an enemy is
+    // already in contact (visible within survival.stormContactDistance).
+    const CustomBots::FConfig& CustomStormConfig = CustomBots::GetConfig();
+    const AFortPawn* const StormTarget = CurrentTarget.Get();
+    const float StormTargetDistance = StormTarget ? (LocationOf(StormTarget) - LocationOf(Pawn)).Size() : -1.0f;
+    const bool bStormContact = CustomBots::ShouldFightInStorm(bHeadingForSafeZone, bHasVisualLineOfSightOnTarget && StormTarget != nullptr, StormTargetDistance, CustomStormConfig.StormContactDistance);
+    const bool bRunToZone = CustomBots::IsEnabled() && bHeadingForSafeZone && !bStormContact;
     if (bHeadingForSafeZone && HealingItem)
     {
         CancelHeal();
@@ -4152,6 +4159,22 @@ void FCoreAthenaBotController::Tick(float Now, float DeltaSeconds)
         SetTargeting(false);
         Intent = L"build fight";
     }
+    // CustomBots v1.10.0: in the storm or far from the circle, running for the safe zone comes before RangeAttack,
+    // unless an enemy is already in contact (bStormContact). Vehicle first for long rotations, then on foot.
+    else if (bRunToZone && CustomBotsUseVehicle(Now))
+    {
+        StopFiring();
+        SetTargeting(false);
+        Intent = L"vehicle";
+        SetGoal(ECoreAthenaBotGoal::Storm, Now);
+    }
+    else if (bRunToZone && Storm(Now))
+    {
+        StopFiring();
+        SetTargeting(false);
+        Intent = L"storm";
+        SetGoal(ECoreAthenaBotGoal::Storm, Now);
+    }
     else if (HealingItem || !RangeAttack(Now))
     {
         StopFiring();
@@ -4166,17 +4189,6 @@ void FCoreAthenaBotController::Tick(float Now, float DeltaSeconds)
         if (bHarvestToUnstick && Harvest(Now))
         {
             Intent = L"harvest";
-        }
-        // CustomBots Lot C: long storm rotation by vehicle (ChooseVehicleKind, vehicleMinDistance).
-        else if (CustomBots::IsEnabled() && bHeadingForSafeZone && CustomBotsUseVehicle(Now))
-        {
-            Intent = L"vehicle";
-            SetGoal(ECoreAthenaBotGoal::Storm, Now);
-        }
-        else if (bHeadingForSafeZone && Storm(Now))
-        {
-            Intent = L"storm";
-            SetGoal(ECoreAthenaBotGoal::Storm, Now);
         }
         else if (ReviveTeammate(Now))
         {
@@ -4700,6 +4712,7 @@ void FCoreAthenaBotController::UpdateCurrentTarget(float Now)
     // each other, but a bot choosing to fight a player there is Core's AI, not the game's, and the player comes back on
     // the island (GildedTyphoon_99 eliminated a player with its pickaxe in the reported log).
     const bool bWarmup = State == ECoreAthenaBotState::Warmup;
+    const bool bSelfArmed = HasUsableWeapon();
     // A teammate down: the enemies around are dealt with before the revive, other bots included, whatever the engage roll
     // (CoreV2 #373: bots let enemy bots be and walked over to revive in front of them).
     bool bTeammateDown = false;
@@ -4746,7 +4759,9 @@ void FCoreAthenaBotController::UpdateCurrentTarget(float Now)
         // Players come first: after the bus, a bot is passed by unless it is after this one (or the roll says fight), and
         // sorted 15 m farther than a player (on the warmup island every bot is fair game and players are left out, #452).
         FCoreAthenaBotController* OtherBot = State != ECoreAthenaBotState::Warmup ? Manager->FindBot(reinterpret_cast<UObject*>(Other)) : nullptr;
-        if (OtherBot && Other != Previous && !(bTeammateDown && Distance < ReviveEngageRange) && !WillEngageBot(OtherBot, Now))
+        const bool bUnarmedDuel = CustomBots::IsEnabled() && OtherBot
+            && CustomBots::ShouldEngageUnarmedDuel(bSelfArmed, OtherBot->HasUsableWeapon(), Distance, CustomBots::GetConfig().UnarmedMeleeRange);
+        if (OtherBot && Other != Previous && !(bTeammateDown && Distance < ReviveEngageRange) && !bUnarmedDuel && !WillEngageBot(OtherBot, Now))
         {
             ++BotsIgnored;
             continue;
@@ -4976,14 +4991,10 @@ bool FCoreAthenaBotController::ShouldDeferThirst(AFortPawn* Downed, float Now) c
     // No squadmate close enough to revive it (none at all, or the nearest too far to make it in time): nothing to wait
     // for, so it is fair game (it is still sorted behind standing enemies, so a lone downed one is finished in its time).
     const float NearestMate = Manager->NearestStandingSquadmateDistance(Downed);
-    if (NearestMate >= ThirstNoReviverRange)
-    {
-        return false;
-    }
-    // A squadmate right on the body could be reviving (or about to): keep sparing the downed and fight the reviver, as a
-    // player would. Otherwise hold off for a few seconds so a revive can begin.
-    const float Grace = NearestMate <= ThirstReviveRange ? ThirstReviveGrace : ThirstGrace;
-    return Manager->DBNODownedElapsed(Downed, Now) < Grace;
+    const CustomBots::FConfig& Config = CustomBots::GetConfig();
+    const float Grace = CustomBots::IsEnabled() ? Config.DownedGraceSeconds : ThirstGrace;
+    const float ReviveGrace = CustomBots::IsEnabled() ? Config.DownedReviveGraceSeconds : ThirstReviveGrace;
+    return CustomBots::ShouldDeferDowned(Manager->DBNODownedElapsed(Downed, Now), NearestMate, ThirstReviveRange, ThirstNoReviverRange, Grace, ReviveGrace);
 #else
     return false;
 #endif
@@ -5166,7 +5177,10 @@ const FCoreAthenaBotConsumable* FCoreAthenaBotController::GetConsumableInfo(UFor
     Info->HealthCap = NumberOf(Ability, L"HealingCap", 100.0f);
     Info->Shield = NumberOf(Ability, L"ShieldingAmount", 0.0f);
     Info->ShieldCap = NumberOf(Ability, L"SmallShieldCap", 100.0f);
-    Info->UseTime = FMath::Max(NumberOf(Ability, L"TriggerDuration", 2.0f), 0.5f);
+    const float TriggerDuration = NumberOf(Ability, L"TriggerDuration", 0.0f);
+    const int32_t HealKind = CustomHealKindOf(Weapon);
+    const float FallbackUseTime = HealKind > 0 ? CustomBots::HealUseTimeFor(static_cast<CustomBots::EHealItem>(HealKind)) : 2.0f;
+    Info->UseTime = FMath::Max(TriggerDuration > 0.0f ? TriggerDuration : FallbackUseTime, 0.5f);
     // The Chug Jug's ability gives its shield in its graph ("Gives full health and shield", Athena_SuperMedkit).
     if (AbilityClass->GetName().Contains(L"SuperMedkit", ESearchCase::CaseSensitive))
     {
@@ -6550,6 +6564,10 @@ bool FCoreAthenaBotController::RangeAttack(float Now)
     const FVector TargetLocation = LocationOf(Target);
     const float Distance = (TargetLocation - Location).Size();
     const bool bArmed = HasUsableWeapon();
+    // Two unarmed bots close enough fight with their pickaxes instead of standing still (combat.unarmedMeleeRange).
+    FCoreAthenaBotController* const TargetBot = Manager->FindBot(reinterpret_cast<UObject*>(Target));
+    const bool bUnarmedBotDuel = CustomBots::IsEnabled() && TargetBot
+        && CustomBots::ShouldEngageUnarmedDuel(bArmed, TargetBot->HasUsableWeapon(), Distance, CustomBots::GetConfig().UnarmedMeleeRange);
     // Skydiving or gliding (its weapon holstered, CanFireWeapon), a bot neither shoots, swings nor aims down sights, as a
     // player can't (CoreV2 #429): it keeps after its target and fires once it has landed.
     const bool bCanFire = CanFireWeapon();
@@ -6615,7 +6633,8 @@ bool FCoreAthenaBotController::RangeAttack(float Now)
     }
     // Unarmed, a player loots first: they only swing their pickaxe back at someone hitting them right next to them
     // (bots that landed together brawled with their pickaxes, and half a lobby went out that way in the first zone).
-    if (!bArmed && (Distance > 300.0f || Now - LastHurtTime > 3.0f))
+    // Two unarmed bots in pickaxe range still duel (v1.10.0).
+    if (!bArmed && !bUnarmedBotDuel && (Distance > 300.0f || Now - LastHurtTime > 3.0f))
     {
         return false;
     }
@@ -7729,6 +7748,12 @@ bool FCoreAthenaBotController::Storm(float Now)
     if (Dist2D(Location, Center) <= Radius * (Goal == ECoreAthenaBotGoal::Storm ? 0.75f : 0.95f))
     {
         return false;
+    }
+    if (CustomBots::IsEnabled() && Now >= NextCustomStormLogAt)
+    {
+        NextCustomStormLogAt = Now + 5.0f;
+        const float DistanceToCircle = FMath::Max(Dist2D(Location, Center) - Radius, 0.0f);
+        UE_LOG(LogAthenaBots, Log, TEXT("Battle Royale bots: %s runs to the safe zone (%.0f m to the circle)"), *BotName, DistanceToCircle / 100.0f);
     }
     // Given up on the way in (TryToUnstuck's GiveUp: held in one place, no nearer in 15 s), it walks the detour first, as
     // ChooseGoal has it walk one for any other goal. Storm ran ahead of ChooseGoal and set the same goal again, so
@@ -10819,9 +10844,10 @@ void FCoreAthenaBotController::CustomBotsComboStance(float Now)
 bool FCoreAthenaBotController::CustomBotsCriticalRetreat(float Now)
 {
 #if WITH_SERVER_CODE
-    // CustomBots Lot C: under healMedkitThreshold with a health item left and a threat, a bot leaves the fight: a
-    // deterministic box (four walls and a roof, base building queue) when it has materials, else it runs away from the
-    // threat; Heal starts once the threat is out of sight and the hit memory has expired, then RangeAttack resumes.
+    // CustomBots v1.10.0: at or under criticalRetreatHealth (about 40 HP) or criticalRetreatShield (0 = no shield)
+    // with a useful healing or shield item left and a threat, a bot leaves the fight: a deterministic box (four walls
+    // and a roof, base building queue) when it has materials, else it runs away from the threat; Heal starts once the
+    // threat is out of sight and the hit memory has expired, then RangeAttack resumes.
     AFortPlayerPawnAthena* Pawn = GetPawn();
     const CustomBots::FConfig& Config = CustomBots::GetConfig();
     if (!Pawn || !CustomBots::IsEnabled() || !Config.bCriticalRetreat || State != ECoreAthenaBotState::Landed || Pawn->bIsDBNO || Pawn->bIsDying
@@ -10831,22 +10857,26 @@ bool FCoreAthenaBotController::CustomBotsCriticalRetreat(float Now)
         return false;
     }
     const float Health = Pawn->GetHealth();
-    const float Threshold = FMath::Clamp(Config.HealMedkitThreshold, 1.0f, 100.0f);
-    if (Health >= Threshold)
-    {
-        return false;
-    }
-    bool bHasHealthHeal = false;
+    const float Shield = Pawn->GetShield();
+    const float MaxHealth = FMath::Max(Pawn->GetMaxHealth(), 1.0f);
+    const float MaxShield = FMath::Max(Pawn->GetMaxShield(), 1.0f);
+    bool bHasHealItem = false;
     for (const TPair<UFortItemDefinition*, int32_t>& Held : Consumables)
     {
         const FCoreAthenaBotConsumable* Info = Held.Value > 0 ? GetConsumableInfo(Held.Key) : nullptr;
-        if (Info && Info->Health > 0.0f && Health < FMath::Min(Info->HealthCap, FMath::Max(Pawn->GetMaxHealth(), 1.0f)))
+        if (!Info)
         {
-            bHasHealthHeal = true;
+            continue;
+        }
+        const bool bHealthHelp = Info->Health > 0.0f && Health < FMath::Min(Info->HealthCap, MaxHealth);
+        const bool bShieldHelp = Info->Shield > 0.0f && Shield < FMath::Min(Info->ShieldCap, MaxShield);
+        if (bHealthHelp || bShieldHelp)
+        {
+            bHasHealItem = true;
             break;
         }
     }
-    if (!bHasHealthHeal)
+    if (!CustomBots::ShouldRetreatForHeal(Health, Shield, bHasHealItem, Config.CriticalRetreatHealth, Config.CriticalRetreatShield))
     {
         return false;
     }
@@ -11284,6 +11314,11 @@ bool FCoreAthenaBotController::CustomBotsUtilityTick(float Now, bool bHeadingFor
     const bool bShieldBubbleUsable = ShieldGadget && UFortGadgetItemDefinition::HasAbilitySet() && ShieldGadget->AbilitySet.LoadSynchronous() != nullptr;
     CustomBots::EUtilityKind Chosen = CustomBots::ChooseUtility(bHeadingForSafeZone, bNeedsEscape, bEnemyNearby, bEnemyIsPlayer, bTeamFight, Rift != nullptr, bShieldBubbleUsable,
         Grappler != nullptr, LaunchPad != nullptr, Boogie != nullptr);
+    // Running for the safe zone comes first: only Rift-To-Go is used on the way, other utilities wait until the bot is in.
+    if (bHeadingForSafeZone && Chosen != CustomBots::EUtilityKind::RiftToGo)
+    {
+        return false;
+    }
     UFortItemDefinition* Item = nullptr;
     UAbilitySystemComponent* const AbilitySystem = static_cast<UAbilitySystemComponent*>(Pawn->AbilitySystemComponent);
     const auto TryUse = [&](CustomBots::EUtilityKind Kind, UFortItemDefinition*& OutItem) -> bool
@@ -12968,7 +13003,9 @@ bool FCoreAthenaBotController::ReviveTeammate(float Now)
     };
     const auto TargetPawn = [&]() { return Target ? Target->GetPawn() : PlayerTarget; };
     const auto TargetName = [&]() { return Target ? Target->GetBotName() : PlayerTarget ? NameOf(PlayerTarget) : FString(); };
-    const bool bThreat = IsUnderThreat(Now) || (CurrentTarget.Get() && bHasVisualLineOfSightOnTarget) || InStorm(Pawn) || InStorm(TargetPawn());
+    const float SafeEnemyDistance = CustomBots::IsEnabled() ? FMath::Clamp(CustomBots::GetConfig().ReviveSafeEnemyDistance, 500.0f, 15000.0f) : 5000.0f;
+    const bool bEnemyNear = !CustomBots::IsReviveSafeFromEnemies(Manager->NearestEnemyDistance(Pawn, Team), SafeEnemyDistance);
+    const bool bThreat = IsUnderThreat(Now) || (CurrentTarget.Get() && bHasVisualLineOfSightOnTarget) || bEnemyNear || InStorm(Pawn) || InStorm(TargetPawn());
     const bool bTargetValid = Target ? Target->IsAlive() && Target->IsDBNO() && Target->GetPawn()
         : PlayerTarget && PlayerTarget->bIsDBNO && !PlayerTarget->bIsDying && !PlayerTarget->IsPendingKill();
     if (!bTargetValid || bThreat)

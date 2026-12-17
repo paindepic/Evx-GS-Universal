@@ -8,6 +8,19 @@ Référence technique : `docs/custom-bots/01_BRAIN_AND_STATES.md` à
 
 ## 0. Statut d'intégration (mis à jour)
 
+- **Survie, tempête, équipe et identité (v1.10.0)** : retraite critique à
+  40 PV ou sans bouclier avec soin/bouclier utile (`criticalRetreatHealth`,
+  `criticalRetreatShield`), temps d'usage réels des consommables
+  (`HealUseTimeFor` : mini 2 s, bandage 4 s, potion 5 s, medkit 10 s, Chug
+  Jug 15 s), course vers la zone prioritaire sauf ennemi visible au contact
+  (`stormContactDistance` 600 uu, log court throttlé), `SquadId` partagé en
+  duos et escouades, réanimation seulement sans ennemi debout à moins de
+  50 m (`reviveSafeEnemyDistance` 5000 uu), grâce DBNO 8 s/20 s
+  (`downedGraceSeconds`, `downedReviveGraceSeconds`), duel à la pioche entre
+  deux bots sans arme (`unarmedMeleeRange` 600 uu), 208 prénoms lisibles
+  uniques (`ReadableBotNames`, `IsReadableBotName`) et bot de test
+  `Sparring <Prénom>`. Tests portables et JSON verts, compilation CI et
+  release v1.10.0 ; comportement en jeu non vérifié sans Fortnite.
 - **Construction par bot (v1.9.0)** : graine à la création
   (`BuildSeedForBot`), carnet de 12 patterns par bot (`BuildPatternBook`),
   grammaire calculée de **1 382 400 000** combinaisons (5 types de pièces,
@@ -185,10 +198,11 @@ Déjà en place dans `Server/CustomBots/` (commits `17cd38d3`, `7aa695f4`) :
   match), plafond de 4 spawns par tick ;
 - `bots_config.json` (nombre de bots, plafond de spawn, mode debug, mix de
   difficulté 40/40/20, navigation, combat, survie, équipe) ;
-- commande `cheat testbot` : `Bot_1` armé (AR, pompe, soins, 500 matériaux)
-  devant le joueur, protégé du retrait des surplus ;
-- mode debug : libellés live `[HUNT] Bot_1`, `[TURBO-BUILD] Bot_1`,
-  `[HEAL] Bot_1` via le nom répliqué du player state ;
+- commande `cheat testbot` : `Sparring <Prénom>` armé (AR, pompe, soins, 500
+  matériaux) devant le joueur, protégé du retrait des surplus ;
+- mode debug : libellés live `[HUNT] Lucas`, `[TURBO-BUILD] Lucas`,
+  `[HEAL] Lucas` via le nom répliqué du player state, nom lisible restauré
+  quand le debug est coupé ;
 - 5 documents dans `docs/custom-bots/`.
 
 Limites au point de départ (avant l'intégration ci-dessus) :
@@ -247,7 +261,7 @@ exécuteurs.
 | 0.3 Boot Chapitre 2 | Même vérification sur un build 12.x avec le backport ou Phoebe | Même résultat, aucune erreur |
 | 0.4 Baseline CPU | Match de test avec `bots.count` à 99 ou valeur max supportée ; relever `CustomBots: match ended (... avg ..., max ..., deferred ...)` | `max` du cerveau < 15 ms ; aucun dépassement bloquant |
 | 0.5 Tests logiques | Vérifications hors runtime des helpers purs (types, cerveau, navigation, survie, équipe, config), sans framework de test | Résultats consignés dans le rapport |
-| 0.6 `testbot` | `cheat testbot` en match 10.40 | `Bot_1` apparaît devant le joueur, armé, 500 matériaux |
+| 0.6 `testbot` | `cheat testbot` en match 10.40 | `Sparring Lucas` apparaît devant le joueur, armé, 500 matériaux |
 
 ### Phase 1 — Exécuteurs du cerveau
 
@@ -293,7 +307,7 @@ appelle les fonctions natives/contrôleur aux moments déjà prévus.
 | Réanimation | Filtre `IsReviveCandidateInRange` + zone nettoyée → ranimer | contrôleur (réanimation) | Un coéquipier DBNO à moins de 50 m est ranimé |
 | Emote | `CanEmoteAfterElimination` remplace le tirage aléatoire | contrôleur (émote) | Pas d'émote sous menace ou hors cercle |
 | `testbot` Chapitre 2 | Donner le même loadout (AR, pompe, soins, 500 matériaux) au bot natif Phoebe, ou conserver et documenter la limite | contrôleur natif/mutateur (sans toucher `CoreClient`) | Test en 12.x validé ou limite clairement affichée |
-| Debug | Vérifier `[HUNT] Bot_1`, `[TURBO-BUILD] Bot_1`, `[HEAL] Bot_1` au-dessus de la tête | déjà branché via nom répliqué du player state | Libellé visible et changé à chaque transition |
+| Debug | Vérifier `[HUNT] Lucas`, `[TURBO-BUILD] Lucas`, `[HEAL] Lucas` au-dessus de la tête | déjà branché via nom répliqué du player state | Libellé visible et changé à chaque transition ; nom lisible restauré quand debug est coupé |
 
 ### Phase 2 — Configuration, administration et performance
 

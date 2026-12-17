@@ -31,15 +31,21 @@ contre 50 BV en 5 s) quand le bouclier manque.
   contrôleur de base).
 - Le contrôleur de base annule le soin dès qu'un ennemi est en combat
   (`CancelHeal`), et pose une boîte pour se soigner (`Bunker(Now, nullptr, false)`).
-- Retraite critique : sous `healMedkitThreshold` (35 PV) avec un soin de
-  santé en stock et une menace (cible en vue ou attaquant subi depuis moins
-  de 8 s), `CustomBotsCriticalRetreat` (appelé dans `Tick`) fait sortir le bot
-  du combat avant de soigner : boîte déterministe (quatre murs et un toit via
-  `StartBuildingQueue`, sans tirage aléatoire) s'il a des matériaux, sinon
-  fuite à 900 uu opposée à la menace. `HideEndTime` le garde à couvert, `Heal`
-  démarre dès qu'il n'est plus en combat, puis le combat reprend au-dessus du
-  seuil. `survival.criticalRetreat` (défaut vrai) désactive ce comportement.
-  En Tempête, l'état `Storm` reste prioritaire. Non vérifié en boot.
+- Retraite critique (v1.10.0) : à `criticalRetreatHealth` (40 PV) ou moins,
+  ou avec un bouclier à `criticalRetreatShield` (0) ou moins, avec un soin de
+  santé ou de bouclier utile en stock et une menace (cible en vue ou attaquant
+  subi depuis moins de 8 s), `CustomBotsCriticalRetreat` (appelé dans `Tick`)
+  fait sortir le bot du combat avant de soigner : boîte déterministe (quatre
+  murs et un toit via `StartBuildingQueue`, sans tirage aléatoire) s'il a des
+  matériaux, sinon fuite à 900 uu opposée à la menace pour casser la ligne de
+  vue. `HideEndTime` le garde à couvert, `Heal` démarre dès qu'il n'est plus
+  en combat, puis le combat reprend au-dessus du seuil. `survival.criticalRetreat`
+  (défaut vrai) désactive ce comportement. En Tempête, l'état `Storm` reste
+  prioritaire. Non vérifié en boot.
+- Temps d'usage : `HealUseTimeFor` donne le repli quand l'aptitude du build
+  n'expose pas `TriggerDuration` (mini-bouclier 2 s, bandage 4 s, potion de
+  bouclier 5 s, medkit 10 s, Chug Jug 15 s). Le soin reste annulé en combat
+  (`CancelHeal`) et n'est jamais lancé en plein duel découvert.
 
 ## 2. Rotation de Tempête
 
@@ -64,6 +70,15 @@ true <=> bOutside && 0 <= SecondsToShrink <= ReserveSeconds
 
 Une fois le bot dans le prochain cercle, l'état `Storm` s'arrête : il peut de
 nouveau looter, se regrouper ou se battre.
+
+Priorité de course (v1.10.0) : `ShouldFightInStorm(bNeedsRotation,
+bEnemyVisible, EnemyDistance, ContactDistance)` ne renvoie vrai que si un
+ennemi est **visible** et à `stormContactDistance` (600 uu, 6 m) ou moins.
+Dans la tempête ou avec la zone loin, le bot court vers la zone sûre au lieu
+de se battre, sauf contact déjà engagé ; le véhicule de rotation reste
+utilisé pour les longs trajets. Un log court throttlé (5 s par bot) est
+écrit quand il court : `Battle Royale bots: <Nom> runs to the safe zone
+(X m to the circle)`.
 
 ## 3. Endgame Tarp (tunnel bas de fin de partie)
 
@@ -247,6 +262,12 @@ Tests de logique :
   `ShieldPotion` ; PV 45 + bouclier 20 + Chug Jug → `ChugJug` ; rien → `None`.
 - `ShouldRotateToStorm` : dans la tempête → vrai ; hors zone suivante à 10 s
   du rétrécissement avec réserve 15 s → vrai ; dans le cercle → faux.
+- `HealUseTimeFor` : mini 2 s, bandage 4 s, potion 5 s, medkit 10 s, Chug
+  Jug 15 s, `None` 0 s.
+- `ShouldRetreatForHeal` : 40 PV → vrai ; 100 PV sans bouclier → vrai ;
+  100 PV + 50 bouclier → faux ; sans soin utile → faux ; mort → faux.
+- `ShouldFightInStorm` : contact visible à 5 m → vrai ; ennemi à 7 m → faux ;
+  pas de vue ou pas de rotation → faux.
 - `ChooseVehicleKind` : 250 m + Quadcrasher → `Quadcrasher` ; 150 m → `None` ;
   250 m sur l'eau + Bateau → `Motorboat`.
 - `ChooseUtility` : rotation + Faille → `RiftToGo` ; ennemi bot + Boogie →
@@ -259,9 +280,14 @@ Tests de logique :
 Critères en match :
 
 - [ ] Un bot sous 50 PV se soigne hors combat, dans l'ordre défini.
-- [ ] Un bot sous 35 PV menacé pose une boîte ou rompt la vue, puis se soigne
-      avant de reprendre le combat.
-- [ ] Un bot hors du cercle court vers le prochain cercle avant la fermeture.
+- [ ] Un bot à 40 PV ou moins, ou sans bouclier, menacé, pose une boîte ou
+      rompt la vue, puis se soigne avant de reprendre le combat.
+- [ ] Les soins utilisent un temps d'usage réel (mini 2 s, bandage 4 s,
+      potion 5 s, medkit 10 s, Chug Jug 15 s) et ne se lancent pas en plein
+      duel découvert.
+- [ ] Un bot hors du cercle court vers le prochain cercle avant la fermeture,
+      même avec un ennemi visible à plus de 6 m, et loggue `runs to the safe
+      zone` ; il ne se bat que si l'ennemi est au contact.
 - [ ] Un bot à plus de 200 m de la zone monte dans un véhicule disponible.
 - [ ] Un bot en fin de partie construit un abri bas et s'y soigne.
 - [ ] Un bot en combat d'équipe avec une Bulle protectrice l'active et
@@ -273,10 +299,14 @@ Critères en match :
 
 Branché : `ChooseHealItem` (ordre strict et seuils de config quand un soin
 classé est porté ; les consommables non classés gardent le choix natif),
-retraite critique `CustomBotsCriticalRetreat` (boîte quatre murs + toit ou
-fuite hors de vue sous `healMedkitThreshold`, avant `Heal` ; non bootée),
-rotation de tempête forcée par l'état `Storm` (chemin `Storm` /
-`ShouldHeadForSafeZone`) ; le snapshot du runtime applique
+`HealUseTimeFor` en repli de `TriggerDuration` dans `GetConsumableInfo`,
+retraite critique `CustomBotsCriticalRetreat` (`ShouldRetreatForHeal` :
+40 PV ou bouclier 0 avec soin/bouclier utile ; boîte quatre murs + toit ou
+fuite hors de vue, avant `Heal` ; non bootée), rotation de tempête forcée par
+l'état `Storm` (chemin `Storm` / `ShouldHeadForSafeZone`) avec
+`ShouldFightInStorm` et `stormContactDistance` (course prioritaire sauf
+ennemi visible au contact, log court throttlé) ; le snapshot du runtime
+applique
 `ShouldRotateToStorm` et `safeZoneEdgeBuffer` (cercle suivant réduit du
 tampon, urgence quand le rétrécissement est à 15 s ou moins),
 `CustomBotsEndgameTarp` (trois murs + toit via `StartBuildingQueue`,

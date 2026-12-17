@@ -39,6 +39,38 @@ namespace CustomBots
         return true;
     }
 
+    bool IsReadableBotName(const wchar_t* Name)
+    {
+        if (!Name)
+        {
+            return false;
+        }
+        int32_t Length = 0;
+        bool bPreviousSpace = true;
+        for (const wchar_t* Cursor = Name; *Cursor; ++Cursor)
+        {
+            const wchar_t Character = *Cursor;
+            const bool bLetter = (Character >= L'A' && Character <= L'Z') || (Character >= L'a' && Character <= L'z');
+            if (bLetter)
+            {
+                bPreviousSpace = false;
+            }
+            else if (Character == L' ' && !bPreviousSpace)
+            {
+                bPreviousSpace = true;
+            }
+            else
+            {
+                return false;
+            }
+            if (++Length > 24)
+            {
+                return false;
+            }
+        }
+        return Length >= 2 && !bPreviousSpace;
+    }
+
     FString FormatDebugLabel(const wchar_t* StateLabel, const FString& BotName)
     {
         return FString::Printf(L"[%s] %s", StateLabel ? StateLabel : L"None", *BotName);

@@ -20,6 +20,10 @@ namespace CustomBots
     bool CanEmoteAfterElimination(float Now, float LastCombatTime, float NearestEnemyDistance, float DistanceToSafeZoneEdge,
         bool bHasSafeZone, float EmoteSafeDistance, float EmoteCombatQuietTime);
 
+    // True when Name is readable for a player: letters and single spaces only, 2 to 24 characters.
+    // Rejects technical strings such as Bot_1, [HUNT] Name or names with digits and underscores.
+    bool IsReadableBotName(const wchar_t* Name);
+
     // The debug label shown above a bot: "[STATE] Name".
     FString FormatOverheadLabel(EBrainState State, const FString& BotName);
 

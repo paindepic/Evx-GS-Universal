@@ -53,6 +53,24 @@ namespace CustomBots
         return EHealItem::None;
     }
 
+    float HealUseTimeFor(EHealItem Item)
+    {
+        switch (Item)
+        {
+        case EHealItem::Bandage: return 4.0f;
+        case EHealItem::Medkit: return 10.0f;
+        case EHealItem::SmallShield: return 2.0f;
+        case EHealItem::ShieldPotion: return 5.0f;
+        case EHealItem::ChugJug: return 15.0f;
+        default: return 0.0f;
+        }
+    }
+
+    bool ShouldRetreatForHeal(float Health, float Shield, bool bHasHealItem, float HealthThreshold, float ShieldThreshold)
+    {
+        return bHasHealItem && Health > 0.0f && (Health <= HealthThreshold || Shield <= ShieldThreshold);
+    }
+
     bool ShouldRotateToStorm(const FVector& Location, const FVector& SafeCenter, float SafeRadius, bool bInStorm, float SecondsToShrink, float ReserveSeconds)
     {
         if (bInStorm)
@@ -63,6 +81,31 @@ namespace CustomBots
         const float DY = Location.Y - SafeCenter.Y;
         const bool bOutside = DX * DX + DY * DY > SafeRadius * SafeRadius;
         return bOutside && SecondsToShrink >= 0.0f && SecondsToShrink <= ReserveSeconds;
+    }
+
+    bool ShouldFightInStorm(bool bNeedsRotation, bool bEnemyVisible, float EnemyDistance, float ContactDistance)
+    {
+        return bNeedsRotation && bEnemyVisible && EnemyDistance >= 0.0f && EnemyDistance <= ContactDistance;
+    }
+
+    bool ShouldEngageUnarmedDuel(bool bSelfArmed, bool bOtherArmed, float Distance, float MaxDistance)
+    {
+        return !bSelfArmed && !bOtherArmed && Distance >= 0.0f && Distance <= MaxDistance;
+    }
+
+    bool IsReviveSafeFromEnemies(float NearestEnemyDistance, float SafeDistance)
+    {
+        return NearestEnemyDistance < 0.0f || NearestEnemyDistance >= SafeDistance;
+    }
+
+    bool ShouldDeferDowned(float Elapsed, float NearestMateDistance, float ReviveRange, float NoReviverRange, float Grace, float ReviveGrace)
+    {
+        if (NearestMateDistance >= NoReviverRange)
+        {
+            return false;
+        }
+        const float Hold = NearestMateDistance <= ReviveRange ? ReviveGrace : Grace;
+        return Elapsed < Hold;
     }
 
     bool ShouldBuildEndgameTarp(int32_t StormPhase, float Health, bool bBeingShot, bool bNeedsRotation, bool bConfigEnabled, int32_t MinPhase)

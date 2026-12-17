@@ -503,7 +503,7 @@ namespace
         }
 
         // Heal need (the base controller chooses the item; this is the brain's flag).
-        Snapshot.bNeedsHeal = Snapshot.Health < Config.HealBandageThreshold;
+        Snapshot.bNeedsHeal = Snapshot.Health < Config.HealBandageThreshold || Snapshot.Shield <= 0.0f;
 
         // Enemies: nearest one, sight cone + strict line trace, 5 s memory.
         float BestEnemyDistance = -1.0f;
@@ -747,6 +747,12 @@ namespace
                 Runtime.DebugLabel = Label;
                 Bot.SetDebugDisplayName(Runtime.DebugLabel);
             }
+        }
+        else if (!Runtime.DebugLabel.IsEmpty())
+        {
+            // Debug labels turned off (hot reload): put the readable bot name back on the player state.
+            Runtime.DebugLabel.Empty();
+            Bot.SetDebugDisplayName(Bot.GetBotName());
         }
         // Executor directive (Phase 1): the base controller runs these decisions through its own
         // movement, combat, building and healing functions (no new hook, no direct pawn calls here).

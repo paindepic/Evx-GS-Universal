@@ -30,6 +30,17 @@ saute par-dessus les obstacles bas et ne s'arrête pas pour du loot au passage.
 Le contrôleur de base possède déjà `StayWithTeam` et
 `GetSquadLeash`/`GetSquadMapMarker` : le regroupement se branche dessus.
 
+### 1.3 Duos et escouades (v1.10.0)
+
+En duos et en escouades (`TeamSize > 1`), `GetNextBotTeamAndSquadId` donne
+aux bots d'une même équipe le même `SquadId` (en plus du même identifiant
+d'équipe) : le premier bot de l'équipe reçoit un id libre via
+`GetNextUniqueSquadID`, les suivants réutilisent celui déjà porté par un bot
+vivant de la même équipe. `PlaceBotOnTeam` écrit ce `SquadId` dans
+`AFortPlayerStateAthena::SquadId`, donc le tableau des scores et la barre
+d'escouade voient une vraie escouade. Les scores d'équipe et de bot restent
+suivis par `TakeTeamScore`, `AddBotKill` et `AddTeamKillScore`.
+
 ## 2. Réanimation après nettoyage (rayon 50 m)
 
 - `IsReviveCandidateInRange(SelfLocation, DownedLocation, Radius)` :
@@ -37,6 +48,12 @@ Le contrôleur de base possède déjà `StayWithTeam` et
 - Un coéquipier est candidat s'il est DBNO (`IsDBNO()` ou `bIsDBNO` pour un
   joueur) et qu'il n'y a plus d'ennemi menaçant (nettoyage) : aucun ennemi
   visible dans le cône, aucun dégât dans les 2 s (`IsUnderThreat`).
+- Depuis la v1.10.0, `IsReviveSafeFromEnemies(NearestEnemyDistance,
+  SafeDistance)` exige qu'aucun ennemi **debout** ne soit à moins de
+  `team.reviveSafeEnemyDistance` (5000 uu, 50 m) ; `NearestEnemyDistance`
+  parcourt les bots, joueurs vivants, boss et monstres hostiles connus. Un
+  ennemi plus proche interrompt la réanimation en cours et empêche d'en
+  commencer une.
 - Séquence : état `Regroup` (ou `Revive` côté contrôleur), approche jusqu'à
   portée d'interaction, lancement de la réanimation avec
   `AFortPlayerControllerAthena::ServerDBNOReviveStarted` / l'interaction
@@ -46,6 +63,10 @@ Le contrôleur de base possède déjà `StayWithTeam` et
   filtre de portée et la priorité.
 - Plusieurs candidats dans 50 m : le plus proche d'abord, à égalité le bot le
   plus proche du chef d'escouade.
+- Ennemi à terre : `ShouldDeferDowned` laisse `team.downedGraceSeconds`
+  (8 s) avant de l'achever, porté à `team.downedReviveGraceSeconds` (20 s)
+  quand un coéquipier debout est à portée de réanimation ; aucune grâce si
+  aucun coéquipier ne peut le ranimer.
 
 ## 3. Emotes humaines après une élimination
 
@@ -98,8 +119,9 @@ Comportement :
   `FCoreAthenaBotManager::SpawnTestBot(Spot, Yaw + 180°)` :
   - `Spot` = position du joueur + 250 uu dans sa direction ;
   - contrôleur `FortAthenaAIBotController` (repli `AAIController`), player
-    state Athena, équipe libre via `GetNextBotTeamAndSquadId`, nom `Bot_1`,
-    `Bot_2`…, niveau du panneau puis mix de difficulté, pawn spawné à
+    state Athena, équipe libre via `GetNextBotTeamAndSquadId`, nom lisible
+    `Sparring <Prénom>` (liste `ReadableBotNames`), niveau du panneau puis mix
+    de difficulté, pawn spawné à
     `Spot + 100 uu` en Z, face au joueur ;
   - marqué `bTestBot` : exclu de `CountAliveBots` et `RemoveSurplusBots` (il
     n'est jamais retiré comme surplus) ;
@@ -111,9 +133,9 @@ Comportement :
   Bandages, les gadgets utilitaires et un piège trouvés par
   `TestBotCarriedItems`. Matériaux : 500 bois, 500 pierre, 500 métal
   (`SetMaterials(500, 500, 500)`).
-- Réponse : `testbot: Bot_N spawned in front of you (2 weapons, heals, utility
-  items, 500 materials)` ; en cas d'échec, message explicite (plafond de
-  spawn, pas de place, etc.).
+- Réponse : `testbot: Sparring Lucas spawned in front of you (2 weapons,
+  heals, utility items, 500 materials)` ; en cas d'échec, message explicite
+  (plafond de spawn, pas de place, etc.).
 - Le bot de test utilise le contrôleur Core existant pour se déplacer et
   combattre immédiatement.
 
@@ -128,7 +150,8 @@ Comportement :
   sans redémarrer le serveur ; réponse chat
   `bots_config.json reloaded: enabled|disabled, shotReactionRadius ...,
   meleeJump ..., buildSeed ..., buildPhaseLightAlive ...,
-  buildPhaseFullAlive ...` et ligne de journal
+  buildPhaseFullAlive ..., criticalRetreatHealth ..., stormContactDistance ...,
+  reviveSafeEnemyDistance ...` et ligne de journal
   `CustomBots: loaded <chemin> (...)` ;
 - fichier absent ou JSON invalide → l'ancienne configuration reste active ;
   réponse `bots_config.json not reloaded (missing or invalid); previous
@@ -146,13 +169,13 @@ prochains ticks cérébraux et événements utilisent les nouveaux réglages.
   bot. Forme objet acceptée : `"debug": { "enabled": true,
   "overheadLabels": true }`.
 - Libellés live calculés par `DebugStateLabel` (doc 01) :
-  - `[HUNT] Bot_1`, `[HEAL] Bot_1`, `[TURBO-BUILD] Bot_1`, `[LOOT] Bot_1`,
-    `[TRAVELTOPOI] Bot_1`… (libellés en majuscules, comme `StateName`) ;
+  - `[HUNT] Lucas`, `[HEAL] Lucas`, `[TURBO-BUILD] Lucas`, `[LOOT] Lucas`,
+    `[TRAVELTOPOI] Lucas`… (libellés en majuscules, comme `StateName`) ;
   - `TURBO-BUILD` : le bot a des matériaux, la phase de build par vivants est
     ouverte (`PlayersLeft() <= combat.buildPhaseLightAlive`) et il vient d'être
     touché depuis ≤ `combat.turboBuildWindow` (1,5 s) ;
-  - `HEAL` : santé < `survival.healBandageThreshold` (50 PV) et aucun ennemi
-    visible ;
+  - `HEAL` : santé < `survival.healBandageThreshold` (50 PV) ou bouclier ≤ 0,
+    et aucun ennemi visible ;
   - `NONE` : mort ou en échauffement.
 - Le libellé est écrit dans le nom répliqué du `AFortPlayerStateAthena`
   (`FCoreAthenaBotController::SetDebugDisplayName`) : la plaque de nom native
@@ -164,8 +187,9 @@ prochains ticks cérébraux et événements utilisent les nouveaux réglages.
   bot et retourne le libellé courant (ou vide si le mode debug est inactif).
 - Journalisation : avec `debug` ou `debugLog` actif, chaque transition écrit
   `CustomBots: <ancien> -> <nouveau> ([LIBELLÉ] Nom)` dans le journal.
-- Note : désactiver `debug` en cours de match ne restaure pas les noms déjà
-  préfixés ; activer le mode debug au chargement du serveur.
+- Depuis la v1.10.0, désactiver `debug` en cours de match (rechargement à
+  chaud) restaure le nom lisible du bot sur son player state : aucun libellé
+  technique ne reste visible.
 
 ### 5.1 Bilan de match et log de réaction aux tirs
 
@@ -211,9 +235,16 @@ Tests de logique :
 - `IsInsideRegroupRadius` : 24,9 m → vrai ; 25,1 m → faux.
 - `CanEmoteAfterElimination` : combat il y a 2 s → faux ; ennemi à 40 m →
   faux ; ennemi à 50 m, calme 5 s, dans le cercle → vrai ; hors cercle → faux.
-- `FormatDebugLabel(L"HUNT", FString("Bot_1"))` → `"[HUNT] Bot_1"`.
-- `FormatOverheadLabel(EBrainState::Loot, FString("Bot1"))` →
-  `"[LOOT] Bot1"`.
+- `FormatDebugLabel(L"HUNT", FString("Lucas"))` → `"[HUNT] Lucas"`.
+- `FormatOverheadLabel(EBrainState::Loot, FString("Lucas"))` →
+  `"[LOOT] Lucas"`.
+- `IsReadableBotName` : `Lucas`, `Emma Stone` → vrai ; `Bot_1`, `[HUNT]
+  Lucas`, `Lucas1`, espaces en tête/queue/doubles, une lettre, nul → faux.
+- `IsReviveSafeFromEnemies` : aucun ennemi (-1) ou 50 m → vrai ; 49,99 m →
+  faux.
+- `ShouldDeferDowned` : 5 s avec coéquipier proche → vrai ; 15 s → vrai ;
+  20 s → faux ; 7 s sans coéquipier proche → vrai ; 8 s → faux ; aucun
+  coéquipier à portée → faux.
 - `FMatchSummary` : `RecordMatchState` compte Loot/Hunt et ignore None et les
   états invalides ; `FormatMatchStates` → `"LOOT 1, HUNT 2"` ou `"none"` ;
   `MatchSummaryAverageMs` → 0 sans mise à jour, sinon `TotalMs / BrainUpdates`.
@@ -226,13 +257,22 @@ Tests de logique :
 
 En match (Windows, après compilation) :
 
-- [ ] `cheat testbot` fait apparaître `Bot_1` à ~2,5 m devant le joueur, armé
-      (AR, pompe, soins) avec 500 matériaux, sur 10.40 via le backport Core.
+- [ ] `cheat testbot` fait apparaître `Sparring Lucas` à ~2,5 m devant le
+      joueur, armé (AR, pompe, soins) avec 500 matériaux, sur 10.40 via le
+      backport Core.
 - [ ] Sur Chapitre 2 (bots natifs), `cheat testbot` donne au bot Phoebe le
       même loadout (fusil + pompe en main, soins, 500 matériaux).
-- [ ] Avec `"debug": true`, la plaque au-dessus de `Bot_1` affiche
-      `[HUNT] Bot_1`, `[TURBO-BUILD] Bot_1` ou `[HEAL] Bot_1` selon l'état.
-- [ ] Un bot à moins de 50 m d'un coéquipier DBNO, zone nettoyée, le ranime.
+- [ ] Avec `"debug": true`, la plaque au-dessus de `Lucas` affiche
+      `[HUNT] Lucas`, `[TURBO-BUILD] Lucas` ou `[HEAL] Lucas` selon l'état ;
+      couper `debug` restaure `Lucas`.
+- [ ] Un bot à moins de 50 m d'un coéquipier DBNO, zone nettoyée et aucun
+      ennemi debout à moins de 50 m, le ranime ; un ennemi à 40 m l'en empêche.
+- [ ] En duo, les deux bots ont le même identifiant d'équipe et le même
+      `SquadId` au tableau des scores, avec des scores distincts.
+- [ ] Un ennemi à terre reste en vie environ 8 s (20 s si un coéquipier peut
+      le ranimer) avant d'être achevé.
+- [ ] Les noms des bots sont des prénoms lisibles et uniques, sans chiffre,
+      underscore ni crochet ; les skins sont par défaut ou aléatoires.
 - [ ] Un bot qui élimine un ennemi danse seulement si la zone est sûre.
 - [ ] `cheat reloadbotsconfig` recharge le fichier à chaud ; un fichier
       invalide conserve l'ancienne configuration (message clair).
@@ -255,10 +295,18 @@ via `cheat reloadbotsconfig` / `reloadbots` (`ReloadConfig`).
 Branché dans le contrôleur : l'état `Regroup` passe avant le loot et appelle
 `StayWithTeam` ; `ReviveTeammate` utilise `ReviveSearchRadius` (50 m par
 defaut) et `IsReviveCandidateInRange` en plus des vérifications de menace et
-de tempête existantes.
+de tempête existantes. Depuis la v1.10.0 : `NearestEnemyDistance` et
+`IsReviveSafeFromEnemies` bloquent la réanimation si un ennemi debout est à
+moins de `reviveSafeEnemyDistance` (50 m) ; `ShouldDeferDowned` applique
+`downedGraceSeconds` (8 s) et `downedReviveGraceSeconds` (20 s) ;
+`GetNextBotTeamAndSquadId` partage le `SquadId` en duos et escouades ;
+`ReadableBotNames` (208 prénoms) et `IsReadableBotName` remplacent les noms
+techniques, et `Sparring <Prénom>` nomme le bot de test.
 
 Déjà assuré par le contrôleur/manager de base : gestion des escouades
-(`SquadId`, `TeammatesOf`, `PlayerTeammatesOf`), réanimation DBNO.
+(`SquadId`, `TeammatesOf`, `PlayerTeammatesOf`), réanimation DBNO, scores
+d'équipe et de bot (`TakeTeamScore`, `AddBotKill`, `AddTeamKillScore`), skins
+par défaut ou aléatoires.
 
 Reste : le loadout Chapitre 2 de `testbot` (`GivePhoebeTestBotLoadout`) n'a
 été vérifié que statiquement : ni la compilation MSVC ni un boot sur un build

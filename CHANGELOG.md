@@ -1,5 +1,62 @@
 # Changelog — Evx (EvolutionX)
 
+## [v1.10.0] — 16 décembre 2026
+
+### CustomBots — Survie, tempête, équipe et identité
+
+- **Survie sous 40 PV ou sans bouclier** : nouveaux réglages
+  `survival.criticalRetreatHealth` (40) et `survival.criticalRetreatShield`
+  (0). Un bot menacé qui a un soin ou un bouclier utile quitte le combat :
+  boîte de quatre murs et toit s'il a des matériaux, sinon fuite pour casser
+  la ligne de vue, puis soin dès que la menace est hors de vue et avant de
+  réengager. Le snapshot `bNeedsHeal` tient compte du bouclier à 0.
+- **Temps d'usage réels des soins** : `HealUseTimeFor` fournit le repli
+  quand l'aptitude du build n'expose pas `TriggerDuration` : mini-bouclier
+  2 s, bandage 4 s, potion de bouclier 5 s, medkit 10 s, Chug Jug 15 s. Le
+  soin reste annulé en combat et le bot ne se soigne pas en plein duel
+  découvert.
+- **Tempête prioritaire** : `survival.stormContactDistance` (600 uu, 6 m).
+  Dans la tempête ou avec la zone loin, le bot court vers la zone sûre au
+  lieu de se battre, sauf si un ennemi visible est déjà au contact ; le
+  véhicule de rotation reste utilisé pour les longs trajets. Log court
+  throttlé toutes les 5 s par bot : `runs to the safe zone (X m to the
+  circle)`.
+- **Escouades et duos** : en duos et en escouades, les bots d'une même
+  équipe reçoivent le même `SquadId` (en plus du même identifiant d'équipe),
+  visible au tableau des scores. La réanimation vérifie qu'aucun ennemi
+  debout n'est à moins de `team.reviveSafeEnemyDistance` (5000 uu, 50 m)
+  avant de commencer ou de continuer. Un ennemi à terre laisse un court temps
+  de grâce configurable : `team.downedGraceSeconds` (8 s), porté à
+  `team.downedReviveGraceSeconds` (20 s) quand un coéquipier debout est à
+  portée de réanimation.
+- **Corps à corps sans arme** : `combat.unarmedMeleeRange` (600 uu). Deux
+  bots sans arme à portée se battent à la pioche au lieu de rester immobiles
+  ou de s'ignorer ; un bot armé ou une cible armée garde le comportement
+  précédent.
+- **Identité** : liste de 208 prénoms lisibles et uniques (`ReadableBotNames`)
+  à la place des anciens noms techniques, filtre `IsReadableBotName`
+  (lettres et espaces simples uniquement, 2 à 24 caractères, sans chiffre,
+  underscore ni crochet), noms de secours lisibles, bot de test renommé
+  `Sparring <Prénom>`. Les libellés de debug `[STATE] Nom` restent réservés
+  au mode debug et le nom lisible est restauré quand on le désactive. Skins
+  par défaut ou aléatoires et scores distincts déjà branchés.
+- **Tests et documentation** : tests portables étendus (temps d'usage,
+  retraite 40 PV/bouclier 0, contact tempête, duel sans arme, réanimation
+  sûre à 50 m, grâce DBNO, noms lisibles, valeurs par défaut) et validation
+  JSON mise à jour (`criticalRetreatHealth`, `criticalRetreatShield`,
+  `stormContactDistance`, `unarmedMeleeRange`, `reviveSafeEnemyDistance`,
+  `downedGraceSeconds`, `downedReviveGraceSeconds`). Docs 01, 03, 04, 05,
+  plan d'intégration, README FR/EN et `bots_config.example.json` mis à jour.
+  CI et release v1.10.0 publiées par le workflow.
+- **Non vérifié en jeu** : la boîte ou la fuite sous 40 PV, le soin hors de
+  vue, les temps d'usage réels des consommables, la course vers la zone sous
+  le feu, le partage du `SquadId` au tableau des scores, la réanimation
+  bloquée par un ennemi à moins de 50 m, la grâce DBNO, le duel à la pioche
+  entre deux bots sans arme et l'affichage des nouveaux noms demandent un
+  boot Windows/Fortnite.
+
+Evx ❤️
+
 ## [v1.9.0] — 16 décembre 2026
 
 ### CustomBots — Chaque bot construit à sa façon

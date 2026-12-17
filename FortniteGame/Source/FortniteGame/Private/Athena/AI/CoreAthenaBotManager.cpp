@@ -3,6 +3,7 @@
 #include "CustomBots/CustomBotsConfig.h"
 #include "CustomBots/CustomBotsNavigation.h"
 #include "CustomBots/CustomBotsRuntime.h"
+#include "CustomBots/CustomBotsTeam.h"
 #endif
 #include "Athena/AI/CoreAthenaBotManager.h"
 #include "Athena/Mutators/FortAthenaMutator_Bots.h"
@@ -419,6 +420,38 @@ static const wchar_t* const BotNames[] = {
     L"G_u_l_l_06", L"K1ttiwake", L"T3rn_Around", L"N0ddy_x",
 };
 static constexpr int32_t NumBotNames = static_cast<int32_t>(sizeof(BotNames) / sizeof(BotNames[0]));
+
+// Readable, unique player-facing bot names (v1.10.0): letters and single spaces only, no digits, underscores or
+// brackets. The legacy BotNames list above stays for compatibility but is no longer used to name bots.
+static const wchar_t* const ReadableBotNames[] = {
+    L"Lucas", L"Emma", L"Noah", L"Olivia", L"Liam", L"Ava", L"Ethan", L"Sophia",
+    L"Mason", L"Isabella", L"Logan", L"Mia", L"James", L"Amelia", L"Benjamin", L"Harper",
+    L"Jacob", L"Evelyn", L"Michael", L"Abigail", L"Elijah", L"Emily", L"Oliver", L"Ella",
+    L"William", L"Elizabeth", L"Alexander", L"Camila", L"Henry", L"Luna", L"Daniel", L"Sofia",
+    L"Jackson", L"Avery", L"Sebastian", L"Mila", L"Jack", L"Aria", L"Aiden", L"Scarlett",
+    L"Owen", L"Penelope", L"Samuel", L"Layla", L"Matthew", L"Chloe", L"Joseph", L"Victoria",
+    L"Levi", L"Madison", L"Mateo", L"Nora", L"David", L"Lily", L"John", L"Eleanor",
+    L"Wyatt", L"Hannah", L"Carter", L"Lillian", L"Julian", L"Addison", L"Luke", L"Aubrey",
+    L"Grayson", L"Ellie", L"Isaac", L"Stella", L"Jayden", L"Natalie", L"Gabriel", L"Zoe",
+    L"Anthony", L"Leah", L"Dylan", L"Hazel", L"Leo", L"Violet", L"Lincoln", L"Aurora",
+    L"Jaxon", L"Savannah", L"Asher", L"Audrey", L"Christopher", L"Brooklyn", L"Josiah", L"Bella",
+    L"Andrew", L"Claire", L"Thomas", L"Skylar", L"Joshua", L"Lucy", L"Ezra", L"Paisley",
+    L"Hudson", L"Everly", L"Charles", L"Anna", L"Caleb", L"Caroline", L"Isaiah", L"Nova",
+    L"Ryan", L"Genesis", L"Nathan", L"Emilia", L"Adrian", L"Kennedy", L"Christian", L"Maya",
+    L"Maverick", L"Willow", L"Colton", L"Kinsley", L"Elias", L"Naomi", L"Aaron", L"Aaliyah",
+    L"Eli", L"Elena", L"Landon", L"Sarah", L"Jonathan", L"Ariana", L"Nolan", L"Allison",
+    L"Hunter", L"Gabriella", L"Cameron", L"Alice", L"Santiago", L"Madelyn", L"Connor", L"Cora",
+    L"Robert", L"Ruby", L"Easton", L"Eva", L"Greyson", L"Serenity", L"Jordan", L"Autumn",
+    L"Ian", L"Adeline", L"Dominic", L"Hailey", L"Cooper", L"Gianna", L"Roman", L"Valentina",
+    L"Carson", L"Isla", L"Austin", L"Eliana", L"Xavier", L"Quinn", L"Jace", L"Nevaeh",
+    L"Tristan", L"Sadie", L"Kai", L"Piper", L"Bryson", L"Lydia", L"Parker", L"Alexa",
+    L"Adam", L"Josephine", L"Chase", L"Emery", L"Blake", L"Julia", L"Jason", L"Delilah",
+    L"Bentley", L"Arianna", L"Theo", L"Vivian", L"Camden", L"Kaylee", L"Damian", L"Sophie",
+    L"Rowan", L"Clara", L"Silas", L"Raelynn", L"Waylon", L"Lyla", L"Micah", L"Daisy",
+    L"Jude", L"Lilah", L"Everett", L"Brielle", L"Declan", L"Rylee", L"Zane", L"Melody",
+    L"Maxwell", L"Eden", L"Brooks", L"Jade", L"Brynlee", L"Diego", L"Raegan", L"Ryker",
+};
+static constexpr int32_t NumReadableBotNames = static_cast<int32_t>(sizeof(ReadableBotNames) / sizeof(ReadableBotNames[0]));
 
 // A team set: each team once, in ascending order (the first is the lowest team).
 static void AddTeam(TArray<uint8_t>& Teams, uint8_t Team)
@@ -1127,11 +1160,11 @@ void FCoreAthenaBotManager::ShuffleBotNames()
     {
         return;
     }
-    for (int32_t Index = 0; Index < NumBotNames; ++Index)
+    for (int32_t Index = 0; Index < NumReadableBotNames; ++Index)
     {
         NameOrder.Add(Index);
     }
-    for (int32_t Index = NumBotNames - 1; Index > 0; --Index)
+    for (int32_t Index = NumReadableBotNames - 1; Index > 0; --Index)
     {
         Swap(NameOrder[Index], NameOrder[FMath::Rand() % (Index + 1)]);
     }
@@ -1143,9 +1176,9 @@ TArray<FString> FCoreAthenaBotManager::CandidateBotNames()
     // says are taken (the list has thousands, so it isn't sent whole).
     ShuffleBotNames();
     TArray<FString> Names;
-    for (int32_t Slot = 0; Slot < FMath::Min(NumBotNames, CheckedBotNames); ++Slot)
+    for (int32_t Slot = 0; Slot < FMath::Min(NumReadableBotNames, CheckedBotNames); ++Slot)
     {
-        Names.Add(FString(BotNames[NameOrder[Slot]]));
+        Names.Add(FString(ReadableBotNames[NameOrder[Slot]]));
     }
     return Names;
 }
@@ -2330,6 +2363,20 @@ bool FCoreAthenaBotManager::GetNextBotTeamAndSquadId(uint8_t& OutTeam, uint8_t& 
             if (OnTeam < TeamSize)
             {
                 OutTeam = Team;
+                // Duos and squads: bots on the same team share one squad id, so the scoreboard and the game's
+                // squad logic see them as one squad (v1.10.0).
+                if (TeamSize > 1)
+                {
+                    for (const auto& Bot : PlayerBots)
+                    {
+                        if (Bot->IsAlive() && Bot->GetTeam() == Team && Bot->GetSquad() != 0)
+                        {
+                            OutSquadId = Bot->GetSquad();
+                            return true;
+                        }
+                    }
+                    OutSquadId = GetNextUniqueSquadID();
+                }
                 return true;
             }
         }
@@ -2605,18 +2652,20 @@ bool FCoreAthenaBotManager::RegisterBot(float Now, uint8_t Team, uint8_t Squad, 
         InUse.Add(Other->GetBotName());
     }
     FString Name;
-    for (int32_t Tries = 0; Tries < NumBotNames && Name.IsEmpty(); ++Tries, ++NextNameSlot)
+    for (int32_t Tries = 0; Tries < NumReadableBotNames && Name.IsEmpty(); ++Tries, ++NextNameSlot)
     {
-        const wchar_t* const BaseName = BotNames[NameOrder[NextNameSlot % NumBotNames]];
-        FString Candidate = NextNameSlot < NumBotNames ? FString(BaseName) : FString::Printf(L"%s%d", BaseName, NextNameSlot / NumBotNames + 1);
-        if (!TakenBotNames.Contains(Candidate) && !InUse.Contains(Candidate))
+        const int32_t Slot = NameOrder[NextNameSlot % NumReadableBotNames];
+        const int32_t Cycle = NextNameSlot / NumReadableBotNames;
+        FString Candidate = Cycle == 0 ? FString(ReadableBotNames[Slot])
+            : FString::Printf(L"%s %s", ReadableBotNames[Slot], ReadableBotNames[(Slot + Cycle) % NumReadableBotNames]);
+        if (CustomBots::IsReadableBotName(*Candidate) && !TakenBotNames.Contains(Candidate) && !InUse.Contains(Candidate))
         {
             Name = MoveTemp(Candidate);
         }
     }
     if (Name.IsEmpty())
     {
-        Name = FString::Printf(L"%s%d", BotNames[NameOrder[BotIndex % NumBotNames]], 100 + BotIndex);
+        Name = FString::Printf(L"%s %s", ReadableBotNames[NameOrder[BotIndex % NumReadableBotNames]], ReadableBotNames[NameOrder[(BotIndex + 1) % NumReadableBotNames]]);
     }
     Bot->AssignDisplayName(Name);
     PlaceBotOnTeam(Bot.Get());
@@ -2715,7 +2764,8 @@ FCoreAthenaBotController* FCoreAthenaBotManager::SpawnTestBot(const FVector& Loc
     Bot->SetSquad(Squad);
     Bot->SetOnPlayersTeam(false);
     Bot->SetTestBot(true);
-    Bot->AssignDisplayName(FString::Printf(L"Bot_%d", NextTestBotIndex++));
+    const int32_t TestIndex = NextTestBotIndex++;
+    Bot->AssignDisplayName(FString::Printf(L"Sparring %s", ReadableBotNames[TestIndex % NumReadableBotNames]));
     PlaceBotOnTeam(Bot.Get());
     Bot->InitializeSkills(Settings.Level);
     if (!Bot->SpawnPawnAt(FVector(Location.X, Location.Y, Location.Z + 100.0f), Yaw, false))
@@ -4390,6 +4440,45 @@ float FCoreAthenaBotManager::NearestStandingSquadmateDistance(const AFortPawn* D
             continue;
         }
         Nearest = FMath::Min(Nearest, (LocationOf(reinterpret_cast<const AActor*>(Pawn)) - DownedLocation).Size());
+    }
+    return Nearest;
+}
+
+float FCoreAthenaBotManager::NearestEnemyDistance(const AFortPawn* Self, uint8_t Team) const
+{
+    if (!Self)
+    {
+        return -1.0f;
+    }
+    const FVector Location = LocationOf(reinterpret_cast<const AActor*>(Self));
+    float Nearest = -1.0f;
+    const auto Consider = [&](const AFortPawn* Other)
+    {
+        if (!Other || Other == Self || Other->bIsDying || Other->IsPendingKill() || Other->bIsDBNO || Other->IsDead())
+        {
+            return;
+        }
+        if (TeamOfPawn(reinterpret_cast<const APawn*>(Other)) == Team)
+        {
+            return;
+        }
+        const float Distance = (LocationOf(reinterpret_cast<const AActor*>(Other)) - Location).Size();
+        if (Nearest < 0.0f || Distance < Nearest)
+        {
+            Nearest = Distance;
+        }
+    };
+    for (const TWeakObjectPtr<AFortPawn>& Weak : EnemyPawns)
+    {
+        Consider(Weak.Get());
+    }
+    for (const TWeakObjectPtr<AFortPawn>& Weak : BossPawns)
+    {
+        Consider(Weak.Get());
+    }
+    for (const TWeakObjectPtr<AFortPawn>& Weak : MonsterPawns)
+    {
+        Consider(Weak.Get());
     }
     return Nearest;
 }

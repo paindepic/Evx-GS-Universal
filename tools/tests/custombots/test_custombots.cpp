@@ -356,6 +356,40 @@ namespace
         Check(ChooseHealItem(100.0f, 100.0f, 3, 3, 3, 3, 3, 50.0f, 35.0f, 40.0f) == EHealItem::None, "heal full none", __LINE__);
         Check(ChooseHealItem(35.0f, 100.0f, 3, 3, 0, 0, 0, 50.0f, 35.0f, 40.0f) == EHealItem::Bandage, "heal medkit threshold is strict", __LINE__);
 
+        Check(Near(HealUseTimeFor(EHealItem::Bandage), 4.0f), "heal use time bandage 4 s", __LINE__);
+        Check(Near(HealUseTimeFor(EHealItem::Medkit), 10.0f), "heal use time medkit 10 s", __LINE__);
+        Check(Near(HealUseTimeFor(EHealItem::SmallShield), 2.0f), "heal use time mini 2 s", __LINE__);
+        Check(Near(HealUseTimeFor(EHealItem::ShieldPotion), 5.0f), "heal use time shield potion 5 s", __LINE__);
+        Check(Near(HealUseTimeFor(EHealItem::ChugJug), 15.0f), "heal use time chug jug 15 s", __LINE__);
+        Check(Near(HealUseTimeFor(EHealItem::None), 0.0f), "heal use time none 0 s", __LINE__);
+
+        Check(ShouldRetreatForHeal(40.0f, 0.0f, true, 40.0f, 0.0f), "retreat at 40 hp", __LINE__);
+        Check(ShouldRetreatForHeal(100.0f, 0.0f, true, 40.0f, 0.0f), "retreat without shield", __LINE__);
+        Check(!ShouldRetreatForHeal(100.0f, 50.0f, true, 40.0f, 0.0f), "no retreat healthy with shield", __LINE__);
+        Check(!ShouldRetreatForHeal(20.0f, 0.0f, false, 40.0f, 0.0f), "no retreat without heal item", __LINE__);
+        Check(!ShouldRetreatForHeal(0.0f, 0.0f, true, 40.0f, 0.0f), "no retreat dead", __LINE__);
+
+        Check(ShouldFightInStorm(true, true, 500.0f, 600.0f), "storm contact fight", __LINE__);
+        Check(!ShouldFightInStorm(true, true, 700.0f, 600.0f), "storm far enemy run", __LINE__);
+        Check(!ShouldFightInStorm(true, false, 100.0f, 600.0f), "storm no sight run", __LINE__);
+        Check(!ShouldFightInStorm(false, true, 100.0f, 600.0f), "no rotation no storm fight", __LINE__);
+
+        Check(ShouldEngageUnarmedDuel(false, false, 500.0f, 600.0f), "unarmed duel in range", __LINE__);
+        Check(!ShouldEngageUnarmedDuel(true, false, 500.0f, 600.0f), "unarmed duel self armed", __LINE__);
+        Check(!ShouldEngageUnarmedDuel(false, true, 500.0f, 600.0f), "unarmed duel other armed", __LINE__);
+        Check(!ShouldEngageUnarmedDuel(false, false, 700.0f, 600.0f), "unarmed duel out of range", __LINE__);
+
+        Check(IsReviveSafeFromEnemies(-1.0f, 5000.0f), "revive safe no enemy", __LINE__);
+        Check(IsReviveSafeFromEnemies(5000.0f, 5000.0f), "revive safe at 50 m", __LINE__);
+        Check(!IsReviveSafeFromEnemies(4999.0f, 5000.0f), "revive unsafe under 50 m", __LINE__);
+
+        Check(ShouldDeferDowned(5.0f, 1000.0f, 1500.0f, 8000.0f, 8.0f, 20.0f), "downed grace with reviver", __LINE__);
+        Check(ShouldDeferDowned(15.0f, 1000.0f, 1500.0f, 8000.0f, 8.0f, 20.0f), "downed revive grace", __LINE__);
+        Check(!ShouldDeferDowned(20.0f, 1000.0f, 1500.0f, 8000.0f, 8.0f, 20.0f), "downed revive grace ends", __LINE__);
+        Check(ShouldDeferDowned(7.0f, 3000.0f, 1500.0f, 8000.0f, 8.0f, 20.0f), "downed short grace", __LINE__);
+        Check(!ShouldDeferDowned(8.0f, 3000.0f, 1500.0f, 8000.0f, 8.0f, 20.0f), "downed short grace ends", __LINE__);
+        Check(!ShouldDeferDowned(1.0f, 8000.0f, 1500.0f, 8000.0f, 8.0f, 20.0f), "downed no reviver", __LINE__);
+
         Check(ShouldRotateToStorm(FVector(0.0f, 0.0f, 0.0f), FVector(0.0f, 0.0f, 0.0f), 1000.0f, true, -1.0f, 15.0f), "storm inside", __LINE__);
         Check(ShouldRotateToStorm(FVector(2000.0f, 0.0f, 0.0f), FVector(0.0f, 0.0f, 0.0f), 1000.0f, false, 15.0f, 15.0f), "storm shrink due", __LINE__);
         Check(!ShouldRotateToStorm(FVector(2000.0f, 0.0f, 0.0f), FVector(0.0f, 0.0f, 0.0f), 1000.0f, false, 16.0f, 15.0f), "storm shrink later", __LINE__);
@@ -415,6 +449,17 @@ namespace
         Check(CanEmoteAfterElimination(10.0f, 5.0f, -1.0f, 1000.0f, true, 4500.0f, 4.0f), "emote no enemy nearby", __LINE__);
         Check(!CanEmoteAfterElimination(10.0f, 5.0f, -1.0f, -1.0f, true, 4500.0f, 4.0f), "emote outside safe zone", __LINE__);
         Check(CanEmoteAfterElimination(10.0f, 5.0f, -1.0f, -1000.0f, false, 4500.0f, 4.0f), "emote without safe zone flag", __LINE__);
+
+        Check(IsReadableBotName(L"Lucas"), "readable name simple", __LINE__);
+        Check(IsReadableBotName(L"Emma Stone"), "readable name with space", __LINE__);
+        Check(!IsReadableBotName(L"Bot_1"), "readable name rejects underscore and digit", __LINE__);
+        Check(!IsReadableBotName(L"[HUNT] Lucas"), "readable name rejects brackets", __LINE__);
+        Check(!IsReadableBotName(L"Lucas1"), "readable name rejects digit", __LINE__);
+        Check(!IsReadableBotName(L" Lucas"), "readable name rejects leading space", __LINE__);
+        Check(!IsReadableBotName(L"Lucas "), "readable name rejects trailing space", __LINE__);
+        Check(!IsReadableBotName(L"Lucas  Stone"), "readable name rejects double space", __LINE__);
+        Check(!IsReadableBotName(L"A"), "readable name rejects one letter", __LINE__);
+        Check(!IsReadableBotName(nullptr), "readable name rejects null", __LINE__);
     }
 
     void TestBuildFight()
@@ -757,6 +802,13 @@ namespace
         Check(Defaults.BuildSeed == 0, "default buildSeed 0", __LINE__);
         Check(Defaults.BuildPhaseLightAlive == 50, "default buildPhaseLightAlive 50", __LINE__);
         Check(Defaults.BuildPhaseFullAlive == 20, "default buildPhaseFullAlive 20", __LINE__);
+        Check(Near(Defaults.CriticalRetreatHealth, 40.0f), "default criticalRetreatHealth 40", __LINE__);
+        Check(Near(Defaults.CriticalRetreatShield, 0.0f), "default criticalRetreatShield 0", __LINE__);
+        Check(Near(Defaults.StormContactDistance, 600.0f), "default stormContactDistance 600", __LINE__);
+        Check(Near(Defaults.UnarmedMeleeRange, 600.0f), "default unarmedMeleeRange 600", __LINE__);
+        Check(Near(Defaults.ReviveSafeEnemyDistance, 5000.0f), "default reviveSafeEnemyDistance 5000", __LINE__);
+        Check(Near(Defaults.DownedGraceSeconds, 8.0f), "default downedGraceSeconds 8", __LINE__);
+        Check(Near(Defaults.DownedReviveGraceSeconds, 20.0f), "default downedReviveGraceSeconds 20", __LINE__);
 
         // Gunfire heard and located inside the reaction radius (2500 uu = 25 m).
         AFortPawn Shooter;

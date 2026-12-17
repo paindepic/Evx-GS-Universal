@@ -282,6 +282,19 @@ accroupissement par à-coups (`Crouch`/`UnCrouch` via les fonctions réfléchies
   dès que le soin de bouclier démarre, et le soin reste soumis à
   `IsInCombat` (le combat doit être fini).
 
+## 7ter. Duel à la pioche entre deux bots sans arme (v1.10.0)
+
+`ShouldEngageUnarmedDuel(bSelfArmed, bOtherArmed, Distance, MaxDistance)`
+est vrai quand les deux combattants sont sans arme et à `combat.unarmedMeleeRange`
+(600 uu) ou moins. `RangeAttack` et `UpdateCurrentTarget` l'utilisent :
+- `UpdateCurrentTarget` accepte la cible bot sans arme malgré le tirage
+  `WillEngageBot` qui l'ignorait auparavant ;
+- `RangeAttack` ne retourne plus faux pour un bot sans arme dans ce cas et
+  laisse le contrôleur de base sortir la pioche et frapper.
+
+Un bot armé, ou une cible armée, garde le comportement précédent (pas de
+corps-à-corps à mains nues). Non vérifié en boot.
+
 ## 8. Interdiction des escaliers infinis
 
 `CanAddRampFloor(Memory, MaxFloors)` : `Memory.RampFloors < clamp(maxRampFloors, 1, 3)`
@@ -301,6 +314,7 @@ infinie ni de bot perché hors de portée.
 | `combat.hearingRadius` | 8000.0 | rayon d'écoute du bruit tiers (uu) |
 | `combat.shotReactionRadius` | 2500.0 | rayon de réaction aux tirs (uu, 25 m ; borné à `hearingRadius`) : un bot sans cible active va vers la source |
 | `combat.meleeJump` | true | saut au corps-à-corps contre une cible visible à ≤ 350 uu |
+| `combat.unarmedMeleeRange` | 600.0 | portée (uu) sous laquelle deux bots sans arme se battent à la pioche |
 | `combat.turboBuildDefensive` | true | active le Turbo-Build défensif |
 | `combat.turboBuildWindow` | 1.5 | fenêtre après un dégât (s) |
 | `combat.turboBuildCooldown` | 0.35 | délai minimal entre rafales (s) |
@@ -386,6 +400,11 @@ plein (propre ou ennemi) face à un ennemi connu en triangle ou fenêtre quand
 `boxEditEnabled` est vrai (défaut), puis le remet plein (`resetEdits`) quand
 le combat est fini ; tri du Loot et des caisses par distance au focus du
 cerveau.
+
+Duel sans arme (v1.10.0) : `ShouldEngageUnarmedDuel` est branché dans
+`RangeAttack` et `UpdateCurrentTarget` avec `combat.unarmedMeleeRange`
+(600 uu) ; deux bots sans arme à portée se battent à la pioche, un bot armé
+ou une cible armée garde le comportement précédent.
 
 Tirs et bruit (v1.8.0) : les tirs des joueurs, bots natifs et sbires sont
 captés dès le tir par les délégués `OnWeaponEquippedDelegate`

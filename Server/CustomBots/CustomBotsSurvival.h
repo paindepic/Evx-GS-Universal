@@ -59,9 +59,31 @@ namespace CustomBots
     EHealItem ChooseHealItem(float Health, float Shield, int32_t Bandages, int32_t Medkits, int32_t SmallShields, int32_t ShieldPotions, int32_t ChugJugs,
         float BandageThreshold, float MedkitThreshold, float ShieldThreshold);
 
+    // Canonical use time (seconds) of a healing item kind when the build's ability has no TriggerDuration:
+    // mini shield 2 s, bandage 4 s, medkit 10 s, shield potion 5 s, Chug Jug 15 s.
+    float HealUseTimeFor(EHealItem Item);
+
+    // True when a bot carrying a healing item should leave the fight to heal: health at or under
+    // HealthThreshold (about 40 HP), or shield at or under ShieldThreshold (0 = no shield).
+    bool ShouldRetreatForHeal(float Health, float Shield, bool bHasHealItem, float HealthThreshold, float ShieldThreshold);
+
     // True when the bot should run for the next circle rather than fight or loot:
     // in the storm, or outside the next zone with the shrink closer than ReserveSeconds.
     bool ShouldRotateToStorm(const FVector& Location, const FVector& SafeCenter, float SafeRadius, bool bInStorm, float SecondsToShrink, float ReserveSeconds);
+
+    // True when a bot that must rotate fights instead of running: only an enemy already in contact
+    // (visible and within ContactDistance) is fought.
+    bool ShouldFightInStorm(bool bNeedsRotation, bool bEnemyVisible, float EnemyDistance, float ContactDistance);
+
+    // True when two unarmed bots are close enough to fight with their pickaxes.
+    bool ShouldEngageUnarmedDuel(bool bSelfArmed, bool bOtherArmed, float Distance, float MaxDistance);
+
+    // True when no standing enemy is inside SafeDistance of the bot that wants to revive.
+    bool IsReviveSafeFromEnemies(float NearestEnemyDistance, float SafeDistance);
+
+    // A downed enemy is given grace seconds before being finished: longer when a standing
+    // squadmate is within ReviveRange, none when no squadmate can reach it.
+    bool ShouldDeferDowned(float Elapsed, float NearestMateDistance, float ReviveRange, float NoReviverRange, float Grace, float ReviveGrace);
 
     // Low tunnel ("Endgame Tarp") in the final circles: phase >= min phase, low
     // health or being shot, no need to rotate yet.

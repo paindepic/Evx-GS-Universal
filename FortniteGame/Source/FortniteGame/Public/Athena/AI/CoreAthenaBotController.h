@@ -1127,6 +1127,8 @@ private:
     // CustomBots utilities: cooldown between two uses, and trap placement cooldown.
     float NextCustomUtilityAt = 0.0f;
     float NextCustomTrapAt = 0.0f;
+    // Short storm rotation log throttle (one line every 5 s per bot).
+    float NextCustomStormLogAt = 0.0f;
     // CustomBots build fight: seed fixed at creation, active pattern, family, phase, step, target, rush timers and
     // the bot's resolved skill level.
     TWeakObjectPtr<AFortPawn> CustomBuildFightTarget;

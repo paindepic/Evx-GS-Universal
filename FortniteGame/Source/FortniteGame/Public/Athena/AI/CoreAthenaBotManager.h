@@ -331,6 +331,9 @@ public:
     // The distance to the nearest standing squadmate of Downed (same team, and same squad in a large team game), neither
     // DBNO nor dead: who could revive it. FLT_MAX when no one can. A bot holds off thirsting while a revive could happen.
     float NearestStandingSquadmateDistance(const AFortPawn* Downed) const;
+    // Distance to the nearest standing enemy of Self (another team, not DBNO, not dead), or -1 when none is known.
+    // Used before a revive: no enemy closer than team.reviveSafeEnemyDistance (50 m by default).
+    float NearestEnemyDistance(const AFortPawn* Self, uint8_t Team) const;
     // Players and bots still in the match (the HUD's players-left count), for the late-game check.
     int32_t PlayersLeft() const;
 

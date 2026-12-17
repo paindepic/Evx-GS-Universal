@@ -102,14 +102,20 @@ namespace CustomBots
         bool bBossHuntingEnabled = true;
         float BossHuntRange = 35000.0f;
         int32_t BossMaxHunters = 4;
+        // Two unarmed bots closer than this fight with their pickaxes instead of standing still.
+        float UnarmedMeleeRange = 600.0f;
 
         // --- Survival, vehicles and items (04_SURVIVAL_VEHICLES_AND_ITEMS.md) ---
         float HealBandageThreshold = 50.0f;
         float HealMedkitThreshold = 35.0f;
         float ShieldPotionThreshold = 40.0f;
-        // Critical retreat: under healMedkitThreshold with a health item and a threat, box up (or break line of sight),
-        // heal, then re-engage.
+        // Critical retreat: at or under CriticalRetreatHealth (about 40 HP) or CriticalRetreatShield (0 = no shield)
+        // with a useful healing item and a threat, box up (or break line of sight), heal, then re-engage.
         bool bCriticalRetreat = true;
+        float CriticalRetreatHealth = 40.0f;
+        float CriticalRetreatShield = 0.0f;
+        // A bot that must rotate only fights an enemy already in contact (visible within this distance, uu).
+        float StormContactDistance = 600.0f;
         float VehicleMinDistance = 20000.0f;
         bool bEndgameTarp = true;
         int32_t EndgameTarpMinPhase = 2;
@@ -126,6 +132,11 @@ namespace CustomBots
 
         // --- Squad, emotes and debug (05_TEAMPLAY_AND_DEBUG_TOOLS.md) ---
         float ReviveSearchRadius = 5000.0f;
+        // A bot only starts or continues a revive when no standing enemy is closer than this (50 m).
+        float ReviveSafeEnemyDistance = 5000.0f;
+        // Downed enemy grace: short grace, longer when a standing squadmate can revive it.
+        float DownedGraceSeconds = 8.0f;
+        float DownedReviveGraceSeconds = 20.0f;
         float RegroupRadius = 2500.0f;
         float EmoteSafeDistance = 4500.0f;
         float EmoteCombatQuietTime = 4.0f;

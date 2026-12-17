@@ -498,6 +498,7 @@ namespace
             Config.bBossHuntingEnabled = ReadBool(Combat, L"bossHuntingEnabled", Config.bBossHuntingEnabled);
             Config.BossHuntRange = FMath::Clamp(ReadFloat(Combat, L"bossHuntRange", Config.BossHuntRange), 2000.0f, 100000.0f);
             Config.BossMaxHunters = FMath::Clamp(ReadInt(Combat, L"bossMaxHunters", Config.BossMaxHunters), 1, 12);
+            Config.UnarmedMeleeRange = FMath::Clamp(ReadFloat(Combat, L"unarmedMeleeRange", Config.UnarmedMeleeRange), 100.0f, 2000.0f);
         }
         if (const FJsonValue* const Survival = Section(Root, L"survival"))
         {
@@ -505,6 +506,9 @@ namespace
             Config.HealMedkitThreshold = FMath::Clamp(ReadFloat(Survival, L"healMedkitThreshold", Config.HealMedkitThreshold), 0.0f, 100.0f);
             Config.ShieldPotionThreshold = FMath::Clamp(ReadFloat(Survival, L"shieldPotionThreshold", Config.ShieldPotionThreshold), 0.0f, 100.0f);
             Config.bCriticalRetreat = ReadBool(Survival, L"criticalRetreat", Config.bCriticalRetreat);
+            Config.CriticalRetreatHealth = FMath::Clamp(ReadFloat(Survival, L"criticalRetreatHealth", Config.CriticalRetreatHealth), 1.0f, 100.0f);
+            Config.CriticalRetreatShield = FMath::Clamp(ReadFloat(Survival, L"criticalRetreatShield", Config.CriticalRetreatShield), 0.0f, 100.0f);
+            Config.StormContactDistance = FMath::Clamp(ReadFloat(Survival, L"stormContactDistance", Config.StormContactDistance), 100.0f, 3000.0f);
             Config.VehicleMinDistance = FMath::Max(ReadFloat(Survival, L"vehicleMinDistance", Config.VehicleMinDistance), 0.0f);
             Config.bEndgameTarp = ReadBool(Survival, L"endgameTarp", Config.bEndgameTarp);
             Config.EndgameTarpMinPhase = FMath::Max(ReadInt(Survival, L"endgameTarpMinPhase", Config.EndgameTarpMinPhase), 0);
@@ -521,6 +525,9 @@ namespace
         {
             Config.RegroupRadius = FMath::Max(ReadFloat(Team, L"regroupRadius", Config.RegroupRadius), 100.0f);
             Config.ReviveSearchRadius = FMath::Max(ReadFloat(Team, L"reviveSearchRadius", Config.ReviveSearchRadius), 100.0f);
+            Config.ReviveSafeEnemyDistance = FMath::Clamp(ReadFloat(Team, L"reviveSafeEnemyDistance", Config.ReviveSafeEnemyDistance), 500.0f, 15000.0f);
+            Config.DownedGraceSeconds = FMath::Clamp(ReadFloat(Team, L"downedGraceSeconds", Config.DownedGraceSeconds), 0.0f, 60.0f);
+            Config.DownedReviveGraceSeconds = FMath::Clamp(ReadFloat(Team, L"downedReviveGraceSeconds", Config.DownedReviveGraceSeconds), 0.0f, 120.0f);
             Config.EmoteSafeDistance = FMath::Max(ReadFloat(Team, L"emoteSafeDistance", Config.EmoteSafeDistance), 0.0f);
             Config.EmoteCombatQuietTime = FMath::Max(ReadFloat(Team, L"emoteCombatQuietTime", Config.EmoteCombatQuietTime), 0.0f);
             Config.bTestBotCommandEnabled = ReadBool(Team, L"testBotCommandEnabled", Config.bTestBotCommandEnabled);

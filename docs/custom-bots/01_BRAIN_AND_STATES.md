@@ -217,8 +217,8 @@ active, `ShouldReactToGunfire` déclenche la réaction : le cerveau vise la
 source, le contrôleur la reçoit par `SetCustomBotsDirective` et la choisit
 dans `UpdateCurrentTarget` lorsqu'elle est à portée et encore ennemie. Un log
 court et throttlé (2 s par source) indique la source (joueur ou bot), la
-distance et l'état visé : `CustomBots: Bot_3 hears gunfire from Player_1
-(player) at 1420 uu: no active target -> hunt` ou `target Bot_7 (active,
+distance et l'état visé : `CustomBots: Lucas hears gunfire from Player_1
+(player) at 1420 uu: no active target -> hunt` ou `target Emma (active,
 kept)`.
 
 La fonction `OnBotDamaged` mémorise la cible, l'attaquant, l'heure et le bruit
@@ -342,11 +342,11 @@ cerveau choisit un libellé live pour chaque bot :
 | --- | --- |
 | `NONE` | bot mort ou en échauffement |
 | `TURBO-BUILD` | `turboBuildDefensive` actif, phase de build par vivants ouverte (`PlayersLeft() <= buildPhaseLightAlive`), matériaux > 0 et le bot a été touché depuis ≤ `turboBuildWindow` (1,5 s par défaut) |
-| `HEAL` | `bNeedsHeal` (santé < `healBandageThreshold`) et aucun ennemi visible |
+| `HEAL` | `bNeedsHeal` (santé < `healBandageThreshold` ou bouclier ≤ 0) et aucun ennemi visible |
 | `TRAVELTOPOI`, `LOOT`, `HARVEST`, `SEARCH`, `HUNT`, `STORM`, `REGROUP`, `WANDER` | état courant du cerveau |
 
-Le libellé complet est `[LIBELLÉ] NomDuBot` : par exemple `[HUNT] Bot_1`,
-`[TURBO-BUILD] Bot_1`, `[HEAL] Bot_1`. Il est écrit dans le nom répliqué du
+Le libellé complet est `[LIBELLÉ] NomDuBot` : par exemple `[HUNT] Lucas`,
+`[TURBO-BUILD] Lucas`, `[HEAL] Lucas`. Il est écrit dans le nom répliqué du
 `AFortPlayerStateAthena` du bot (`SetDebugDisplayName`), qui est celui affiché
 par la plaque de nom native du jeu au-dessus de sa tête. Aucun acteur ni
 composant de texte supplémentaire n'est créé. Le nom de base (`GetBotName()`)
@@ -474,13 +474,17 @@ Structure JSON complète (toutes les clés, valeur = défaut) :
     "buildPhaseFullAlive": 20,
     "bossHuntingEnabled": true,
     "bossHuntRange": 35000.0,
-    "bossMaxHunters": 4
+    "bossMaxHunters": 4,
+    "unarmedMeleeRange": 600.0
   },
   "survival": {
     "healBandageThreshold": 50.0,
     "healMedkitThreshold": 35.0,
     "shieldPotionThreshold": 40.0,
     "criticalRetreat": true,
+    "criticalRetreatHealth": 40.0,
+    "criticalRetreatShield": 0.0,
+    "stormContactDistance": 600.0,
     "vehicleMinDistance": 20000.0,
     "endgameTarp": true,
     "endgameTarpMinPhase": 2,
@@ -493,6 +497,9 @@ Structure JSON complète (toutes les clés, valeur = défaut) :
   "team": {
     "regroupRadius": 2500.0,
     "reviveSearchRadius": 5000.0,
+    "reviveSafeEnemyDistance": 5000.0,
+    "downedGraceSeconds": 8.0,
+    "downedReviveGraceSeconds": 20.0,
     "emoteSafeDistance": 4500.0,
     "emoteCombatQuietTime": 4.0,
     "testBotCommandEnabled": true,
@@ -525,6 +532,13 @@ Clés principales :
 | `combat.bossHuntingEnabled` | `true` | Active la chasse aux boss et sbires MANG (12.00+). |
 | `combat.bossHuntRange` | `35000` | Portée de chasse d'un garde (uu, 350 m). |
 | `combat.bossMaxHunters` | `4` | Bots maximum poursuivant le même garde. |
+| `combat.unarmedMeleeRange` | `600.0` | Portée (uu) sous laquelle deux bots sans arme se battent à la pioche. |
+| `survival.criticalRetreatHealth` | `40.0` | Seuil de PV sous lequel un bot menacé se retire pour se soigner. |
+| `survival.criticalRetreatShield` | `0.0` | Seuil de bouclier sous lequel il se retire pour se soigner (0 = plus de bouclier). |
+| `survival.stormContactDistance` | `600.0` | En rotation, distance (uu) d'un ennemi visible encore combattu au lieu de courir vers la zone. |
+| `team.reviveSafeEnemyDistance` | `5000.0` | Distance (uu, 50 m) : aucun ennemi debout plus près avant de ranimer. |
+| `team.downedGraceSeconds` | `8.0` | Grâce avant d'achever un ennemi à terre. |
+| `team.downedReviveGraceSeconds` | `20.0` | Grâce prolongée quand un coéquipier debout peut ranimer l'ennemi à terre. |
 
 Les sections `navigation`, `combat`, `survival` et `team` sont détaillées dans
 les documents 02 à 05. Clés de compatibilité acceptées : `debugLog` et
@@ -551,7 +565,8 @@ les documents 02 à 05. Clés de compatibilité acceptées : `debugLog` et
      - `Spot` = position du joueur + 250 uu dans sa direction ;
      - création du contrôleur (`FortAthenaAIBotController` ou `AAIController`),
        player state Athena, équipe libre via `GetNextBotTeamAndSquadId`,
-       nom `Bot_1`, `Bot_2`…, `InitializeSkills(Settings.Level)` puis niveau
+       nom lisible `Sparring <Prénom>` (liste `ReadableBotNames`),
+       `InitializeSkills(Settings.Level)` puis niveau
        effectif par le mix de difficulté ;
      - pawn spawné à `Spot + 100 uu` en Z, face au joueur, tick du manager
        activé ;
@@ -564,8 +579,8 @@ les documents 02 à 05. Clés de compatibilité acceptées : `debugLog` et
      pour chaque arme via `GetWeaponInfo().AmmoDefinition`, 3 Medkits et 6
      Bandages ; matériaux fixés à **500 bois, 500 pierre, 500 métal** via
      `SetMaterials(500, 500, 500)` ;
-  6. réponse dans le chat/console : `testbot: Bot_N spawned in front of you
-     (2 weapons, heals, 500 materials)`.
+  6. réponse dans le chat/console : `testbot: Sparring Lucas spawned in front
+     of you (2 weapons, heals, 500 materials)`.
 - En cas d'échec : message explicite (pas de partie BR, pas de pawn, plafond
   4 spawns/tick atteint, aucune équipe libre, commande désactivée).
 
@@ -573,7 +588,7 @@ les documents 02 à 05. Clés de compatibilité acceptées : `debugLog` et
 
 Quand `"debug": true` dans `bots_config.json` :
 
-- les libellés `[HUNT] Bot_1`, `[TURBO-BUILD] Bot_1`, `[HEAL] Bot_1`, etc.
+- les libellés `[HUNT] Lucas`, `[TURBO-BUILD] Lucas`, `[HEAL] Lucas`, etc.
   sont affichés au-dessus de chaque bot via le nom répliqué de son player
   state (plaque de nom native du jeu) ;
 - chaque transition d'état est journalisée :
@@ -581,9 +596,9 @@ Quand `"debug": true` dans `bots_config.json` :
 - `debug: false` (défaut) laisse les noms de bots intacts et ne journalise pas
   les transitions.
 
-Note : si le mode debug est désactivé en cours de match, les noms déjà
-préfixés restent jusqu'à la fin du match ou au respawn du bot ; activer
-`debug` au chargement pour un affichage propre.
+Depuis la v1.10.0, désactiver le mode debug en cours de match (rechargement
+à chaud) restaure le nom lisible du bot sur son player state ; aucun libellé
+technique ne reste visible.
 
 ### 6.3 Rechargement à chaud de `bots_config.json`
 
@@ -594,7 +609,8 @@ nouvelles valeurs sont lues sans redémarrer le serveur ni recompiler :
 - fichier valide → confirmation dans le chat
   (`bots_config.json reloaded: enabled|disabled, shotReactionRadius ...,
   meleeJump ..., buildSeed ..., buildPhaseLightAlive ...,
-  buildPhaseFullAlive ...`) et nouvelles valeurs actives ;
+  buildPhaseFullAlive ..., criticalRetreatHealth ..., stormContactDistance ...,
+  reviveSafeEnemyDistance ...`) et nouvelles valeurs actives ;
 - fichier absent ou JSON invalide → l'ancienne configuration reste active,
   message explicite et avertissement dans le journal du serveur.
 
@@ -618,8 +634,8 @@ CustomBots: WANDER -> LOOT ([LOOT] BotName)
 Réaction à un tir proche (throttlée à 2 s par source) :
 
 ```text
-CustomBots: Bot_3 hears gunfire from Player_1 (player) at 1420 uu: no active target -> hunt
-CustomBots: Bot_3 hears gunfire from Bot_7 (bot) at 900 uu: target Bot_5 (active, kept)
+CustomBots: Lucas hears gunfire from Player_1 (player) at 1420 uu: no active target -> hunt
+CustomBots: Lucas hears gunfire from Emma (bot) at 900 uu: target Noah (active, kept)
 ```
 
 À la fin du match :
@@ -631,8 +647,8 @@ Critères d'acceptation :
 - [ ] Au boot d'un match avec bots : la ligne `CustomBots: match init` apparaît, aucune erreur.
 - [ ] Avec 99 bots : aucun frame au-dessus du budget de 15 ms pour le cerveau, reports comptés ; jamais plus de 4 spawns par tick.
 - [ ] Mix 40/40/20 : les indices 0-3, 4-7, 8-9 de chaque tranche de 10 reçoivent les niveaux 4, 7, 9.
-- [ ] `cheat testbot` fait apparaître `Bot_1` à ~2,5 m devant le joueur, armé (AR + pompe + soins) avec 500 matériaux.
-- [ ] Avec `"debug": true`, la plaque au-dessus de `Bot_1` affiche `[HUNT] Bot_1`, `[TURBO-BUILD] Bot_1` ou `[HEAL] Bot_1` selon l'état.
+- [ ] `cheat testbot` fait apparaître `Sparring Lucas` à ~2,5 m devant le joueur, armé (AR + pompe + soins) avec 500 matériaux.
+- [ ] Avec `"debug": true`, la plaque au-dessus de `Lucas` affiche `[HUNT] Lucas`, `[TURBO-BUILD] Lucas` ou `[HEAL] Lucas` selon l'état ; couper `debug` restaure `Lucas`.
 - [ ] Sans `bots_config.json`, comportement identique aux défauts.
 
 ## 8. Statut d'implémentation
@@ -647,11 +663,11 @@ Implémenté et branché dans cette modification :
 - mix de difficulté 40/40/20 appliqué dans `InitializeSkills` ;
 - ancrages 1 (Init), 2 (Tick), 3 (tirs/dégâts via notifications natives sans
   hook `ProcessEvent`), 4 (fin de match) ;
-- `cheat testbot` : spawn immédiat de `Bot_N` armé (AR, pompe, soins, 500
-  matériaux) devant le joueur, protégé du retrait des surplus ;
-- mode debug : libellé live `[HUNT] Bot_1` / `[TURBO-BUILD] Bot_1` /
-  `[HEAL] Bot_1` au-dessus de la tête via le nom répliqué du player state, et
-  journal des transitions.
+- `cheat testbot` : spawn immédiat de `Sparring <Prénom>` armé (AR, pompe,
+  soins, 500 matériaux) devant le joueur, protégé du retrait des surplus ;
+- mode debug : libellé live `[HUNT] Lucas` / `[TURBO-BUILD] Lucas` /
+  `[HEAL] Lucas` au-dessus de la tête via le nom répliqué du player state, et
+  journal des transitions ; le nom lisible est restauré quand on le coupe.
 
 Intégration des exécuteurs (mise à jour) :
 
@@ -690,6 +706,14 @@ Intégration des exécuteurs (mise à jour) :
   remplacé quand il casse, saut au corps-à-corps (`meleeJump`), soin de
   bouclier après chaque deuxième kill, bilan de match `FMatchSummary` et
   commande `reloadbotsconfig` (docs 01, 03, 05).
+- **survie, tempête, équipe et identité (v1.10.0)** : retraite critique à
+  40 PV ou sans bouclier avec soin/bouclier utile, temps d'usage réels des
+  consommables, course vers la zone prioritaire sauf ennemi visible au
+  contact (`stormContactDistance`) avec log court, `SquadId` partagé en duos
+  et escouades, réanimation seulement sans ennemi debout à moins de 50 m
+  (`reviveSafeEnemyDistance`), grâce DBNO 8 s/20 s, duel à la pioche entre
+  deux bots sans arme (`unarmedMeleeRange`), 208 prénoms lisibles uniques et
+  filtre `IsReadableBotName` (docs 01, 03, 04, 05).
 
 Limites connues et travail restant :
 
