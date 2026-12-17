@@ -1406,6 +1406,7 @@ static const wchar_t* GoalName(ECoreAthenaBotGoal Goal)
     }
 }
 
+#if WITH_SERVER_CODE
 // CustomBots 1:1: the controller's goal for a brain executor (BuildGoalActionOrder).
 static ECoreAthenaBotGoal CustomBotsGoalOf(CustomBots::EGoalAction Action)
 {
@@ -1422,6 +1423,7 @@ static ECoreAthenaBotGoal CustomBotsGoalOf(CustomBots::EGoalAction Action)
     default: return ECoreAthenaBotGoal::None;
     }
 }
+#endif
 
 namespace
 {
