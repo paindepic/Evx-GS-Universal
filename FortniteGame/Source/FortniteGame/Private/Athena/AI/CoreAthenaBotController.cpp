@@ -8211,7 +8211,8 @@ bool FCoreAthenaBotController::RangeAttack(float Now)
         : FVector(TrackedTargetLocation.X, TrackedTargetLocation.Y, TrackedTargetLocation.Z + 20.0f);
     // A teammate between the bot and the target: no shot through an ally; step aside to clear the lane.
     AFortPlayerPawnAthena* AllyInLine = nullptr;
-    const bool bAllyInLine = CustomBots::IsEnabled() && AllyInLineOfFire(Eye, AimPoint, 46.0f, &AllyInLine);
+    const FVector AllyEye(Location.X, Location.Y, Location.Z + 60.0f);
+    const bool bAllyInLine = CustomBots::IsEnabled() && AllyInLineOfFire(AllyEye, AimPoint, 46.0f, &AllyInLine);
     if (bAllyInLine)
     {
         const FVector Toward = Direction2D(Location, TargetLocation);
@@ -9847,7 +9848,6 @@ void FCoreAthenaBotController::ResetMovementQuality()
     BlockingAllyDistance = 0.0f;
     YieldUntil = 0.0f;
     YieldSideSign = 1.0f;
-    NextClearLaneTime = 0.0f;
     UnreachableTarget = nullptr;
     UnreachableLocation = FVector();
     UnreachableTargetUntil = 0.0f;
