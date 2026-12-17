@@ -369,3 +369,13 @@ sprint ou véhicule restent actifs ou laissent le bot en combat/déplacement.
 Chaque utilisation du repli incrémente `MissingAccessorUses`, chaque
 avertissement unique `MissingAccessorWarnings` (bilan final) sans nouvelle
 ligne. Voir `03_COMBAT_AND_TURBO_BUILDING.md` §0.4 et la checklist §13.
+
+## Déplacement et combat propres (v1.12.5)
+
+Séparation douce et priorité alliée (le `BotIndex` le plus bas passe, le joueur
+= -1), déblocage étagé stagnation, saut par fenêtre/ouverture, abandon des
+cibles inaccessibles (8 s) et retour Hunt/Search, aucun tir sans LOS sur un
+allié ou un coéquipier ; `ApplyBotDamage` ignore les dégâts alliés. Détails :
+`02_BUS_DROP_AND_NAVIGATION.md` §5ter et `03_COMBAT_AND_TURBO_BUILDING.md`
+§0.6. Actif sur Phoebe natif et custom bot sous `CustomBots::IsEnabled()` ;
+comportement en jeu non vérifié ici.

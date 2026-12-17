@@ -173,6 +173,40 @@ marche jusqu'à elle pour farmer ses matériaux.
   de sol, le pawn reste où le jeu l'a laissé et un avertissement court est
   journalisé.
 
+## 5ter. Anti-blocage et qualité de déplacement (v1.12.5)
+
+Helpers portables (testés) : `StuckRecoveryDelay(bInCombat, bInStorm, bLongTravel)`
+(1,5 s combat/tempête, 2,5 s long trajet, 2 s sinon), `AdvanceStuckRecovery`
+(stades : saut + pas de côté, puis `LateralBypass` 0,8 s après, puis `Abandon`
+1,2 s après ; progression > 1,4 m ou action volontaire = reset),
+`AllySeparation` (poussée douce dans un rayon de 160 uu),
+`LateralBypassPoint` / `UnstickDirection` (point latéral à 90°),
+`ShouldAbandonTarget` (sans LOS 3,5 s et sans progression 2,5 s, ou sans LOS
+5 s), `ShouldYieldToAlly` (`BotIndex` le plus bas prioritaire, joueur = -1).
+
+Dans `FCoreAthenaBotController` (gaté `CustomBots::IsEnabled()`, actif sur pawn
+Phoebe natif et custom bot) :
+
+- `UpdateMovementQuality` suit la position chaque tick ; saut + pas de côté,
+  puis contournement (`FindClearLateralPoint`, 320 uu, essai de l'autre côté),
+  puis abandon (`AbandonStuckTargetOrGoal` : cible marquée 8 s, but/loot/coffre/
+  chasse remis à zéro, détour 700 uu sur 2 s). `TryToUnstuck` existant reste
+  actif et est suspendu pendant un contournement.
+- `MoveTowards` intègre la séparation alliée (0,55–0,65 en chemin et steering)
+  et le yield latéral 0,45 s quand un allié prioritaire bloque devant, dans un
+  couloir ou une porte ; `UpdateAllyMovementState` scanne les coéquipiers tous
+  les 0,15 s.
+- `JumpThroughOpeningAhead` : détecte une fenêtre/ouverture (bas bloqué,
+  poitrail/tête dégagés, sol au même niveau au-delà) et saute à travers ;
+  portes, murs et pentes gardent `OpenDoorInTheWay`, `SteerAroundObstacles`,
+  `FreeItself` et le contournement.
+- Cibles inaccessibles : `UpdateMovementQuality` marque `UnreachableTarget`
+  (8 s) et la saute dans `UpdateCurrentTarget` (candidats, boss, bruit,
+  boxed-in, mémoire), `Investigate`/focus Hunt (`IsFocusUnreachable`), et
+  ignore les cibles hors zone sûre quand le bot y est.
+- Actions volontairement immobiles (soin, réanimation, file de construction,
+  conduite, bunker, tir avec LOS) ne déclenchent jamais le déblocage.
+
 ## 6. Paramètres
 
 | Clé JSON | Défaut | Effet |
@@ -213,7 +247,9 @@ Fourni : `Normalize`, `HorizontalReach`,
 `ComputeBusJump`, `DiveSteering`, `LookAroundYaw`, `ShouldSprintJump`,
 `ShouldHarvestInMotion`, `UnstickDirection`, et depuis la v1.11.0
 `ClassifySlope`, `POIArrivalRadius`, `VehicleExitPoint`,
-`VehicleExitCandidateCount`.
+`VehicleExitCandidateCount`, et depuis la v1.12.5 `StuckRecoveryDelay`,
+`AdvanceStuckRecovery`, `EStuckAction`, `AllySeparation`, `LateralBypassPoint`,
+`ShouldAbandonTarget`, `ShouldYieldToAlly`.
 
 Exécuté dans le contrôleur de base et le manager : `ComputeBusJump` fixe
 l'heure de saut dans `FCoreAthenaBotManager::AssignLandingSpots` quand le spot

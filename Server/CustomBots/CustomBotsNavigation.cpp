@@ -118,6 +118,105 @@ namespace CustomBots
         return FMath::Max(POIRadius * 0.33f, 1500.0f);
     }
 
+    float StuckRecoveryDelay(bool bInCombat, bool bInStorm, bool bLongTravel)
+    {
+        if (bInCombat || bInStorm)
+        {
+            return 1.5f;
+        }
+        return bLongTravel ? 2.5f : 2.0f;
+    }
+
+    EStuckAction AdvanceStuckRecovery(FVector& Anchor, float& Since, float& StageSince, uint8_t& Stage,
+        bool bMoving, bool bVoluntaryStill, const FVector& Location, float Now, float Delay)
+    {
+        if (!bMoving || bVoluntaryStill)
+        {
+            Anchor = Location;
+            Since = -1.0f;
+            StageSince = Now;
+            Stage = 0;
+            return EStuckAction::None;
+        }
+        if (Since < 0.0f)
+        {
+            Anchor = Location;
+            Since = Now;
+            StageSince = Now;
+            Stage = 0;
+            return EStuckAction::None;
+        }
+        const float DX = Location.X - Anchor.X;
+        const float DY = Location.Y - Anchor.Y;
+        if (DX * DX + DY * DY > 140.0f * 140.0f)
+        {
+            Anchor = Location;
+            Since = Now;
+            StageSince = Now;
+            Stage = 0;
+            return EStuckAction::None;
+        }
+        if (Stage == 0 && Now - Since >= FMath::Max(Delay, 0.25f))
+        {
+            Stage = 1;
+            StageSince = Now;
+            return EStuckAction::JumpSide;
+        }
+        if (Stage == 1 && Now - StageSince >= 0.8f)
+        {
+            Stage = 2;
+            StageSince = Now;
+            return EStuckAction::LateralBypass;
+        }
+        if (Stage == 2 && Now - StageSince >= 1.2f)
+        {
+            Stage = 3;
+            StageSince = Now;
+            return EStuckAction::Abandon;
+        }
+        return EStuckAction::None;
+    }
+
+    FVector AllySeparation(const FVector& Location, const FVector& AllyLocation, float Radius, float& OutWeight)
+    {
+        OutWeight = 0.0f;
+        if (Radius <= 1.0f)
+        {
+            return FVector(0.0f, 0.0f, 0.0f);
+        }
+        const float DX = Location.X - AllyLocation.X;
+        const float DY = Location.Y - AllyLocation.Y;
+        const float DistSq = DX * DX + DY * DY;
+        if (DistSq >= Radius * Radius || DistSq < 1.0f)
+        {
+            return FVector(0.0f, 0.0f, 0.0f);
+        }
+        const float Distance = FMath::Sqrt(DistSq);
+        OutWeight = FMath::Clamp(1.0f - Distance / Radius, 0.0f, 1.0f);
+        return FVector(DX / Distance, DY / Distance, 0.0f);
+    }
+
+    FVector LateralBypassPoint(const FVector& Location, const FVector& Destination, float SideSign, float Distance)
+    {
+        const FVector To = Normalize(FVector(Destination.X - Location.X, Destination.Y - Location.Y, 0.0f));
+        const float Sign = SideSign < 0.0f ? -1.0f : 1.0f;
+        return FVector(Location.X + (-To.Y * Sign) * Distance, Location.Y + (To.X * Sign) * Distance, Location.Z);
+    }
+
+    bool ShouldAbandonTarget(bool bHasLos, float NoLosSeconds, float NoProgressSeconds)
+    {
+        if (bHasLos)
+        {
+            return false;
+        }
+        return (NoLosSeconds >= 3.5f && NoProgressSeconds >= 2.5f) || NoLosSeconds >= 5.0f;
+    }
+
+    bool ShouldYieldToAlly(int32_t SelfIndex, int32_t AllyIndex, bool bAllyInFront)
+    {
+        return bAllyInFront && AllyIndex < SelfIndex;
+    }
+
     int32_t VehicleExitCandidateCount()
     {
         return 6;

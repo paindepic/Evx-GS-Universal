@@ -2,6 +2,51 @@
 
 > **Projet en alpha — en construction et en test. Rien n'est garanti.**
 
+## [v1.12.5] — 17 décembre 2026
+
+### CustomBots — Anti-blocage et qualité de déplacement (Phoebe natifs et custom bots)
+
+- **Stagnation étagée** : suivi de position par bot (`StuckAnchor`) avec
+  délai court selon l'état (`StuckRecoveryDelay` : 1,5 s en combat/tempête,
+  2,5 s sur long trajet, 2 s sinon) ; déblocage en trois temps
+  (`AdvanceStuckRecovery`) : saut + pas de côté (0,8 s), contournement par
+  point latéral dégagé (`LateralBypassPoint`/`FindClearLateralPoint`, 0,7 s),
+  puis abandon de la cible/du but (`AbandonStuckTargetOrGoal`, détour court
+  700 uu/2 s) ; progression > 1,4 m, arrêt ou action volontaire (soin,
+  construction, réanimation, conduite, bunker, tir avec ligne de vue)
+  réinitialisent le minuteur. `TryToUnstuck` existant conservé et suspendu
+  pendant un contournement actif.
+- **Alliés** : séparation douce (`AllySeparation`, rayon 160 uu, poids
+  0,55–0,65 en chemin et en steering) et priorité en couloir/porte
+  (`ShouldYieldToAlly`, `BotIndex` le plus bas prioritaire, joueur = -1) :
+  le bot non prioritaire cède latéralement 0,45 s au lieu de pousser ; scan
+  alliés limité à 0,15 s.
+- **Obstacles et terrain** : détection de fenêtre/ouverture (`JumpThroughOpeningAhead` :
+  trace basse sur mur/sol, poitrail et tête dégagés, sol même niveau
+  au-delà, saut + traversée 0,75 s) en complément du saut d'obstacle bas et
+  de l'ouverture de porte ; mur tenu sur chemin, portes et baies restent
+  couverts par `OpenDoorInTheWay`, `SteerAroundObstacles`, `FreeItself` et le
+  contournement latéral.
+- **Cible inaccessible** : suivi LOS + progression (`ShouldAbandonTarget` :
+  sans LOS 3,5 s et sans progression 2,5 s, ou sans LOS 5 s) ; cible marquée
+  `UnreachableTarget` 8 s, sautée au ciblage/chasse/boss/bruit, focus Hunt
+  ignoré (`IsFocusUnreachable`) ; cibles hors zone sûre ignorées quand le bot
+  est dans la zone ; retour Hunt/Search/Detour au lieu de camper.
+- **Combat propre** : aucun tir sans ligne de vue (hors prise de boîte
+  volontaire) ni sur un allié ; `AllyInLineOfFire` (rayon 46 uu) bloque le
+  tir, annule la rafale et fait glisser le bot latéralement pour dégager la
+  ligne ; garde d'équipe dans `RangeAttack`, `FireShot` et `ApplyBotDamage`
+  (aucun dégât allié même par tir perdu/explosion).
+- **Gate et non-régression 10.40** : ces règles sont gatées
+  `CustomBots::IsEnabled()` et actives sur les deux pawns (Phoebe natif et
+  custom) comme demandé ; les constantes 10.40 existantes (strafe 0,45–1,05 s,
+  réaction brute, sauts, build fight) restent inchangées ; CustomBots
+  désactivé, le code 10.40 est strictement identique.
+- **Test portable** : `StuckRecoveryDelay`, `AdvanceStuckRecovery`,
+  `AllySeparation`, `LateralBypassPoint`, `ShouldAbandonTarget`,
+  `ShouldYieldToAlly` ajoutés au test unique ; `bash tools/tests/custombots/run_tests.sh`
+  vert. Comportement réel non vérifié en jeu (pas de SDK ni de run).
+
 ## [v1.12.4] — 17 décembre 2026
 
 ### CustomBots — Robustesse et charge du pont Phoebe pour 100 bots

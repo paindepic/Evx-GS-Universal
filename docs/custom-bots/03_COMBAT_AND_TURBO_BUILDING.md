@@ -177,6 +177,28 @@ repli. Les UFUNCTION `Jump`, `AddMovementInput`, `PawnStartFire`,
   absent en 10.40). Les bots Core et le backport 10.40 gardent donc leurs
   timings, sauts, strafes et décisions d'origine.
 
+### 0.6 Combat propre et cibles inaccessibles (v1.12.5)
+
+- **Pas de tir sans ligne de vue** : le tir reste conditionné à
+  `bHasVisualLineOfSightOnTarget` (seule exception existante : prise de boîte
+  volontaire `bCustomBoxTake`) ; aucun tir sur un coéquipier.
+- **Ligne de tir alliée** : `AllyInLineOfFire(Start, End, 46 uu)` teste les
+  coéquipiers bots et joueurs sur le segment ; si un allié est sur la ligne,
+  `RangeAttack` annule la rafale (`StopFiring`) et ajoute un pas latéral
+  0,4 s pour dégager la ligne ; `FireShot` refait la vérification avant tout
+  tir. `UpdateAllyMovementState`/`ShouldYieldToAlly` font céder le bot non
+  prioritaire devant une porte ou dans un couloir.
+- **Pas de dégât allié** : `RangeAttack` et `FireShot` rejettent une cible de
+  la même équipe, `ApplyBotDamage` ignore un dégât entre alliés
+  (`TeamOfPawn` identique, hors 0xFF).
+- **Cibles inaccessibles** : `ShouldAbandonTarget` (3,5 s sans LOS + 2,5 s
+  sans progression, ou 5 s sans LOS) marque la cible `UnreachableTarget` 8 s ;
+  `UpdateCurrentTarget` la saute, `Investigate`/Hunt (`IsFocusUnreachable`) et
+  les cibles hors zone sûre sont ignorés ; le bot reprend Hunt/Search/Detour.
+- Gate : règles actives sous `CustomBots::IsEnabled()` sur pawn Phoebe natif
+  et custom bot ; timings 10.40 inchangés (CustomBots désactivé = code 10.40
+  identique).
+
 ## 1. Cône de vision
 
 `IsInVisionCone(ViewerLocation, ViewerYaw, TargetLocation, ConeDegrees)` :

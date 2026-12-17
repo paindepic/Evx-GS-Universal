@@ -247,6 +247,27 @@ visible, ce qui était attendu et la ligne de journal correspondante.
       échoue au boot) : ni le serveur ni le client ne doivent sauter dans du
       code démonté ; vérifier les logs de boot et l'absence de crash après
       tentative de déchargement.
+    - **v1.12.5 — anti-blocage et déplacement** : en match réel (Phoebe
+      natifs et custom bots), observer les bots contre murs, collines, portes,
+      baies vitrées et bâtiments : plus aucun bot ne reste plusieurs secondes
+      sur un point fixe hors soin/bunker volontaire ; un bot bloqué saute et
+      change de côté (~1,5–3 s selon l'état), contourne par un point latéral,
+      puis abandonne cible/but avec un court détour et repart.
+    - **v1.12.5 — alliés et portes** : plusieurs bots dans un couloir ou une
+      porte : pas de paquet qui se pousse ; un bot cède le passage à l'autre
+      (priorité au plus petit `BotIndex`, joueur prioritaire), séparation douce
+      en marche ; devant une porte avec ennemi en vue, les alliés ne bloquent
+      pas la ligne de tir.
+    - **v1.12.5 — cibles inaccessibles et combat** : ennemi sur un toit,
+      derrière un mur ou hors zone sûre : après ~3,5–5 s sans LOS/progression,
+      le bot le marque inaccessible et change de cible ou revient Hunt/Search
+      (jamais planté à camper) ; aucun tir sans ligne de vue (hors prise de
+      boîte), aucun tir ni dégât sur un coéquipier, pas de rafale à travers un
+      allié ; les bots sautent par une fenêtre/ouverture quand c'est possible.
+    - **v1.12.5 — non-régression 10.40** : en 10.40 (backport + custom bots),
+      vérifier que strafes 0,45–1,05 s, réactions brutes, sauts et décisions
+      restent identiques à v1.12.4 ; avec `enabled: false`, comportement
+      strictement inchangé.
     - À noter si ça rate : toute ligne `takes over`/`hands ... back` répétée ou
       absente, bot figé ou muet, double mouvement, téléportation, nombre de
       bots différent, équipe incorrecte, crash, boucle d'avertissements, log

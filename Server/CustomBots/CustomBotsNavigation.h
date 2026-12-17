@@ -61,4 +61,47 @@ namespace CustomBots
     // vehicle's origin; the controller drops the pawn onto the ground there.
     int32_t VehicleExitCandidateCount();
     FVector VehicleExitPoint(const FVector& VehicleLocation, float VehicleYaw, int32_t Slot);
+
+    // v1.12.5: stuck recovery and allied movement quality. The controller
+    // tracks the pawn itself; these helpers keep the timing and directions
+    // deterministic and testable for both native Phoebe and Core bots.
+    enum class EStuckAction : uint8_t
+    {
+        None = 0,
+        JumpSide,
+        LateralBypass,
+        Abandon,
+    };
+
+    // How long a moving bot may stay within 1.4 m of its anchor before the
+    // first recovery step: shorter in combat or in the storm, longer on a
+    // long rotation.
+    float StuckRecoveryDelay(bool bInCombat, bool bInStorm, bool bLongTravel);
+
+    // Advances the recovery stages: JumpSide, then LateralBypass 0.8 s later,
+    // then Abandon 1.2 s after that while the bot is still stuck. Moving more
+    // than 1.4 m from the anchor, stopping or a voluntary stationary action
+    // (heal, build, revive) resets the tracker. Stage is 0 tracking, 1 after
+    // jump/side step, 2 after lateral bypass, 3 abandoned until the caller
+    // resets it.
+    EStuckAction AdvanceStuckRecovery(FVector& Anchor, float& Since, float& StageSince, uint8_t& Stage,
+        bool bMoving, bool bVoluntaryStill, const FVector& Location, float Now, float Delay);
+
+    // Soft separation push away from one ally (unit direction, 0 when out of
+    // Range). OutWeight is 0 at the edge and 1 at the same spot.
+    FVector AllySeparation(const FVector& Location, const FVector& AllyLocation, float Radius, float& OutWeight);
+
+    // A side point `Distance` away at 90 degrees from the way to Destination
+    // (SideSign +1 right, -1 left), used to walk around a blocking bot or
+    // obstacle before giving up.
+    FVector LateralBypassPoint(const FVector& Location, const FVector& Destination, float SideSign, float Distance);
+
+    // A target with no line of sight and no approach progress is abandoned:
+    // 3.5 s without sight and 2.5 s without getting closer, or 5 s without
+    // sight regardless (roof, wall, out of reach).
+    bool ShouldAbandonTarget(bool bHasLos, float NoLosSeconds, float NoProgressSeconds);
+
+    // Two allies in a corridor or doorway: the lower BotIndex has priority
+    // (a player teammate is -1). Only an ally ahead blocks the other.
+    bool ShouldYieldToAlly(int32_t SelfIndex, int32_t AllyIndex, bool bAllyInFront);
 }

@@ -836,6 +836,12 @@ Intégration des exécuteurs (mise à jour) :
   de pattern supprimés et avertissement unique si un délégué de tir manque
   (balayage `AmmoCount` en repli). Checklist de test :
   [`TEST_VENDREDI.md`](TEST_VENDREDI.md).
+- **anti-blocage et qualité de déplacement (v1.12.5)** : déblocage étagé
+  (saut/pas de côté, contournement latéral, abandon de cible/but), séparation
+  douce et priorité alliée en couloir/porte, saut par fenêtre/ouverture,
+  cibles inaccessibles marquées 8 s et retour Hunt/Search, tir sans LOS/allier/
+  équipe bloqué ; actif sur pawn Phoebe et custom bot sous
+  `CustomBots::IsEnabled()` (docs 02 §5ter, 03 §0.6).
 
 Limites connues et travail restant :
 

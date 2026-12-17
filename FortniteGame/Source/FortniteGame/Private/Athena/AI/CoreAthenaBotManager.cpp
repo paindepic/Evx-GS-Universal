@@ -4436,6 +4436,16 @@ void FCoreAthenaBotManager::ApplyBotDamage(FCoreAthenaBotController* Attacker, A
     {
         return;
     }
+    if (CustomBots::IsEnabled())
+    {
+        // A bot never hurts its own squad (bot or player), even through a stray shot or explosion.
+        const uint8_t AttackerTeam = TeamOfPawn(reinterpret_cast<const APawn*>(Attacker->GetPawn()));
+        const uint8_t VictimTeam = TeamOfPawn(Victim);
+        if (AttackerTeam != 0xFF && VictimTeam != 0xFF && AttackerTeam == VictimTeam)
+        {
+            return;
+        }
+    }
     const float Now = World->GetTimeSeconds();
     NoteBotHit(Attacker, Victim);
     CustomBots::OnBotDamaged(Victim, reinterpret_cast<const AFortPawn*>(Attacker->GetPawn()), Damage);

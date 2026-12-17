@@ -280,6 +280,68 @@ namespace
         Check(Near(ExitYawed.X, -80.0f) && Near(ExitYawed.Y, 200.0f), "vehicle exit rotates with yaw", __LINE__);
         const FVector ExitClamped = VehicleExitPoint(FVector(100.0f, 200.0f, 300.0f), 0.0f, -5);
         Check(Near(ExitClamped.X, 100.0f) && Near(ExitClamped.Y, 380.0f), "vehicle exit slot clamped", __LINE__);
+
+        // v1.12.5: stuck recovery stages, ally separation and priority, lateral bypass, unreachable target.
+        Check(Near(StuckRecoveryDelay(true, false, false), 1.5f), "stuck delay combat", __LINE__);
+        Check(Near(StuckRecoveryDelay(false, true, false), 1.5f), "stuck delay storm", __LINE__);
+        Check(Near(StuckRecoveryDelay(false, false, true), 2.5f), "stuck delay long travel", __LINE__);
+        Check(Near(StuckRecoveryDelay(false, false, false), 2.0f), "stuck delay default", __LINE__);
+
+        FVector Anchor(0.0f, 0.0f, 0.0f);
+        float Since = -1.0f;
+        float StageSince = 0.0f;
+        uint8_t Stage = 0;
+        Check(AdvanceStuckRecovery(Anchor, Since, StageSince, Stage, true, false, FVector(0.0f, 0.0f, 0.0f), 10.0f, 2.0f) == EStuckAction::None,
+            "stuck tracker starts", __LINE__);
+        Check(AdvanceStuckRecovery(Anchor, Since, StageSince, Stage, true, false, FVector(100.0f, 0.0f, 0.0f), 11.0f, 2.0f) == EStuckAction::None,
+            "stuck under delay", __LINE__);
+        Check(AdvanceStuckRecovery(Anchor, Since, StageSince, Stage, true, false, FVector(100.0f, 0.0f, 0.0f), 12.0f, 2.0f) == EStuckAction::JumpSide,
+            "stuck first stage jumps", __LINE__);
+        Check(AdvanceStuckRecovery(Anchor, Since, StageSince, Stage, true, false, FVector(100.0f, 0.0f, 0.0f), 12.7f, 2.0f) == EStuckAction::None,
+            "stuck waits between stages", __LINE__);
+        Check(AdvanceStuckRecovery(Anchor, Since, StageSince, Stage, true, false, FVector(100.0f, 0.0f, 0.0f), 12.9f, 2.0f) == EStuckAction::LateralBypass,
+            "stuck second stage bypasses", __LINE__);
+        Check(AdvanceStuckRecovery(Anchor, Since, StageSince, Stage, true, false, FVector(100.0f, 0.0f, 0.0f), 14.2f, 2.0f) == EStuckAction::Abandon,
+            "stuck third stage abandons", __LINE__);
+        Check(AdvanceStuckRecovery(Anchor, Since, StageSince, Stage, true, false, FVector(100.0f, 0.0f, 0.0f), 14.5f, 2.0f) == EStuckAction::None,
+            "stuck abandoned waits for reset", __LINE__);
+
+        FVector ResetAnchor(0.0f, 0.0f, 0.0f);
+        float ResetSince = -1.0f;
+        float ResetStageSince = 0.0f;
+        uint8_t ResetStage = 0;
+        AdvanceStuckRecovery(ResetAnchor, ResetSince, ResetStageSince, ResetStage, true, false, FVector(0.0f, 0.0f, 0.0f), 20.0f, 1.5f);
+        Check(AdvanceStuckRecovery(ResetAnchor, ResetSince, ResetStageSince, ResetStage, true, false, FVector(200.0f, 0.0f, 0.0f), 21.0f, 1.5f) == EStuckAction::None
+            && ResetStage == 0 && Near(ResetSince, 21.0f), "stuck progress resets tracker", __LINE__);
+        Check(AdvanceStuckRecovery(ResetAnchor, ResetSince, ResetStageSince, ResetStage, true, false, FVector(200.0f, 0.0f, 0.0f), 22.6f, 1.5f) == EStuckAction::JumpSide,
+            "stuck restarts after progress", __LINE__);
+        Check(AdvanceStuckRecovery(ResetAnchor, ResetSince, ResetStageSince, ResetStage, true, true, FVector(200.0f, 0.0f, 0.0f), 23.0f, 1.5f) == EStuckAction::None
+            && ResetStage == 0, "stuck voluntary still resets", __LINE__);
+
+        float Weight = 0.0f;
+        const FVector Push = AllySeparation(FVector(0.0f, 0.0f, 0.0f), FVector(100.0f, 0.0f, 0.0f), 200.0f, Weight);
+        Check(Near(Push.X, -1.0f) && Near(Push.Y, 0.0f) && Near(Weight, 0.5f), "ally separation push and weight", __LINE__);
+        AllySeparation(FVector(0.0f, 0.0f, 0.0f), FVector(300.0f, 0.0f, 0.0f), 200.0f, Weight);
+        Check(Near(Weight, 0.0f), "ally separation out of range", __LINE__);
+        AllySeparation(FVector(0.0f, 0.0f, 0.0f), FVector(0.0f, 0.0f, 0.0f), 200.0f, Weight);
+        Check(Near(Weight, 0.0f), "ally separation same spot safe", __LINE__);
+
+        const FVector BypassRight = LateralBypassPoint(FVector(0.0f, 0.0f, 100.0f), FVector(1000.0f, 0.0f, 100.0f), 1.0f, 320.0f);
+        Check(Near(BypassRight.X, 0.0f) && Near(BypassRight.Y, 320.0f) && Near(BypassRight.Z, 100.0f), "lateral bypass right", __LINE__);
+        const FVector BypassLeft = LateralBypassPoint(FVector(0.0f, 0.0f, 100.0f), FVector(1000.0f, 0.0f, 100.0f), -1.0f, 320.0f);
+        Check(Near(BypassLeft.X, 0.0f) && Near(BypassLeft.Y, -320.0f), "lateral bypass left", __LINE__);
+
+        Check(!ShouldAbandonTarget(false, 3.4f, 2.4f), "target abandon under delay", __LINE__);
+        Check(ShouldAbandonTarget(false, 3.5f, 2.5f), "target abandon no LOS and no progress", __LINE__);
+        Check(!ShouldAbandonTarget(false, 3.5f, 2.4f), "target abandon needs both", __LINE__);
+        Check(ShouldAbandonTarget(false, 5.0f, 0.0f), "target abandon long no LOS", __LINE__);
+        Check(!ShouldAbandonTarget(true, 9.0f, 9.0f), "target with LOS kept", __LINE__);
+
+        Check(ShouldYieldToAlly(5, 2, true), "higher bot index yields", __LINE__);
+        Check(!ShouldYieldToAlly(2, 5, true), "lower bot index keeps priority", __LINE__);
+        Check(!ShouldYieldToAlly(5, 2, false), "no yield when ally behind", __LINE__);
+        Check(ShouldYieldToAlly(5, -1, true), "bot yields to player", __LINE__);
+        Check(!ShouldYieldToAlly(-1, 5, true), "player never yields", __LINE__);
     }
 
     void TestCombat()

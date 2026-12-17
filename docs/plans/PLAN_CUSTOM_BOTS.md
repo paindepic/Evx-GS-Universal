@@ -8,6 +8,19 @@ Référence technique : `docs/custom-bots/01_BRAIN_AND_STATES.md` à
 
 ## 0. Statut d'intégration (mis à jour)
 
+- **Anti-blocage et qualité de déplacement (v1.12.5)** : helpers portables
+  `StuckRecoveryDelay`, `AdvanceStuckRecovery`, `AllySeparation`,
+  `LateralBypassPoint`, `ShouldAbandonTarget`, `ShouldYieldToAlly` ; dans le
+  contrôleur : stagnation étagée (saut/pas de côté → contournement latéral →
+  abandon cible/but + détour court), séparation douce et yield allié
+  (couloir/porte, priorité `BotIndex`/joueur), saut par fenêtre/ouverture
+  (`JumpThroughOpeningAhead`), cibles inaccessibles marquées 8 s et retour
+  Hunt/Search (`IsFocusUnreachable`), cibles hors zone ignorées, combat propre
+  (pas de tir sans LOS/hors prise de boîte, `AllyInLineOfFire`, gardes équipe
+  dans `RangeAttack`/`FireShot`/`ApplyBotDamage`). Gate
+  `CustomBots::IsEnabled()` sur les deux pawns (Phoebe natif et custom),
+  constantes 10.40 intactes ; test portable unique étendu vert. Comportement
+  réel non vérifié en jeu.
 - **Robustesse et charge du pont Phoebe (v1.12.4)** : validité entre ticks
   (délégués, pawn/contrôleur/cibles, changement de pawn, `ReviveTarget`),
   hooks natifs bornés et neutres CustomBots désactivé, module épinglé
@@ -497,3 +510,27 @@ avancer en parallèle s'ils ne touchent pas les mêmes fichiers du contrôleur.
   et JSON exécutés une fois ; commit poussé, CI MSBuild Windows verte,
   release v1.12.3 (`Core.dll`, `CoreClient.dll`, `CoreRedirect.dll`).
 - [ ] Validation en jeu 12.x par Orlan (checklist `TEST_VENDREDI.md` §13).
+
+## 10. v1.12.5 — anti-blocage et qualité de déplacement
+
+- [x] **Stagnation** : suivi de position + délai court selon l'état (1,5 s
+  combat/tempête, 2,5 s long trajet, 2 s sinon), étapes saut/pas de côté,
+  contournement latéral dégagé, abandon cible/but avec détour 700 uu/2 s ;
+  reset sur progression > 1,4 m, arrêt ou action volontaire.
+- [x] **Alliés** : séparation douce 160 uu, priorité en couloir/porte
+  (`BotIndex` le plus bas, joueur = -1), yield latéral 0,45 s, scan 0,15 s.
+- [x] **Obstacles/terrain** : saut par fenêtre/ouverture (`JumpThroughOpeningAhead`),
+  portes/baies/murs/pentes via `OpenDoorInTheWay`, `SteerAroundObstacles`,
+  `FreeItself` et contournement latéral.
+- [x] **Cibles inaccessibles** : `ShouldAbandonTarget` (3,5/2,5 s ou 5 s),
+  marquage 8 s, saut au ciblage/boss/bruit/mémoire, focus Hunt ignoré, hors
+  zone ignoré, retour Hunt/Search/Detour.
+- [x] **Combat propre** : pas de tir sans LOS (hors prise de boîte), pas de
+  tir/dégât allié (`AllyInLineOfFire`, `FireShot`, `RangeAttack`,
+  `ApplyBotDamage`), pas de gêne alliée devant une porte.
+- [x] **Non-régression 10.40** : règles gatées `CustomBots::IsEnabled()` sur
+  les deux pawns, timings/constantes 10.40 inchangés.
+- [x] **Tests et docs** : test portable unique étendu vert, docs 01/02/03/05,
+  checklist §13, plan et CHANGELOG alignés.
+- [ ] Compilation CI Windows, release v1.12.5 (Core.dll, CoreClient.dll,
+  CoreRedirect.dll) et validation en jeu par Orlan.

@@ -712,6 +712,19 @@ private:
     void MoveTowards(const FVector& Destination, float Now, float AcceptanceRadius = 100.0f);
     void StopMoving();
     void TryToUnstuck(float Now);
+    // v1.12.5 movement quality, for both native Phoebe pawns and Core custom bots while CustomBots is on. Tracks the
+    // pawn's own progress (stuck detection), stages jump/side step, lateral bypass and target/goal change; keeps allied
+    // separation and yields in corridors; drops a target that cannot be reached or seen; never lets an ally stand in
+    // the line of fire. Voluntary stationary actions (heal, revive, build, harvest, posted sniper) are left alone.
+    void ResetMovementQuality();
+    void UpdateMovementQuality(float Now, bool bVoluntaryStill);
+    void UpdateAllyMovementState(float Now, const FVector& Location, const FVector& MoveDirection);
+    bool AllyInLineOfFire(const FVector& Start, const FVector& End, float Radius, AFortPlayerPawnAthena** OutAlly = nullptr);
+    void MarkTargetUnreachable(AFortPawn* Target, float Now);
+    void AbandonStuckTargetOrGoal(float Now);
+    bool IsFocusUnreachable(float Now) const;
+    bool JumpThroughOpeningAhead(const FVector& Direction, float Now);
+    bool FindClearLateralPoint(const FVector& Location, const FVector& Destination, float SideSign, float Distance, FVector& OutPoint) const;
     // 21.40's _Movement: a path on the invoker navmesh (AAIController::MoveToLocation with pathfinding), a far goal a leg
     // on the navmesh at a time, the next leg asked for before the last one ends. False when the bot steers instead, and
     // SteerGoal is where it steers to (the goal, or its nearest navmesh point when it is just off the navmesh).
@@ -1322,6 +1335,33 @@ private:
     int32_t WarmupBrawls = 0;
     FVector LastStuckCheckLocation;
     int32_t StuckChecks = 0;
+    // v1.12.5 movement quality: progress anchor and staged recovery (jump/side, lateral bypass, abandon), temporary
+    // bypass point, allied separation/yield, and target reachability timers.
+    FVector StuckAnchor;
+    float StuckAnchorSince = -1.0f;
+    float StuckStageSince = 0.0f;
+    uint8_t StuckStage = 0;
+    float StuckSideSign = 1.0f;
+    FVector SideStepDirection;
+    float SideStepUntil = 0.0f;
+    FVector BypassGoal;
+    float BypassUntil = 0.0f;
+    bool bHasBypass = false;
+    float NextAllyScanTime = 0.0f;
+    float NextOpeningProbe = 0.0f;
+    FVector SeparationDir;
+    float SeparationWeight = 0.0f;
+    TWeakObjectPtr<AFortPawn> BlockingAlly;
+    int32_t BlockingAllyIndex = 0;
+    float BlockingAllyDistance = 0.0f;
+    float YieldUntil = 0.0f;
+    float YieldSideSign = 1.0f;
+    TWeakObjectPtr<AFortPawn> UnreachableTarget;
+    FVector UnreachableLocation;
+    float UnreachableTargetUntil = 0.0f;
+    float TargetNoLosSince = -1.0f;
+    float TargetNoProgressSince = 0.0f;
+    FVector TargetProgressAnchor;
     // TryToUnstuck's last give-up (a second one near it gives up the far goal too), and the move goal it measures
     // progress towards: how near it got and since when.
     float LastGiveUpTime = -100.0f;
