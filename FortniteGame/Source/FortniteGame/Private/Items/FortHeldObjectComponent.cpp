@@ -54,6 +54,11 @@ float UFortHeldObjectComponent::GetGravityScale() const
 void UFortHeldObjectComponent::OnRep_OwningPawn()
 {
     Reflection::FParams Params(StaticFunction_OnRep_OwningPawn());
+    // 14.30 (CL-14456520) adds LastOwningPawn: the previous owner, as replication supplies it.
+    if (Params.Has(L"LastOwningPawn"))
+    {
+        Params.Set(L"LastOwningPawn", PreviousOwningPawn.Get());
+    }
     Params.Call(this);
 }
 

@@ -273,7 +273,7 @@ class UFortRegisteredPlayerInfo : public UObject
     DefineUnrealClass(UFortRegisteredPlayerInfo, FortniteGame)
 
 public:
-    DefineUStructProperty(FUniqueNetIdRepl, PlayerID)
+    DefineRenamedUStructProperty(FUniqueNetIdRepl, PlayerID, PlayerId)
     DefineUProperty(UFortMcpProfileCampaign*, AccountProfile)
     DefineUProperty(UFortMcpProfileWorld*, WorldProfile)
     DefineUProperty(UFortQuestManager*, QuestManager)

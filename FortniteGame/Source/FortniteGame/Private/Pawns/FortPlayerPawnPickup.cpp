@@ -168,6 +168,33 @@ void AFortPlayerPawn::ServerHandlePickupWithRequestedSwap_Implementation(AFortPi
 #endif
 }
 
+void AFortPlayerPawn::ServerHandlePickupInfo_Implementation(AFortPickup* Pickup, const FFortPickupRequestInfo& Request)
+{
+#if WITH_SERVER_CODE
+    // 13.40's request carries the swap target item and the old RequestedSwap flag in one struct; behave as the two
+    // removed RPCs did (ServerHandlePickupWithSwap and ServerHandlePickupWithRequestedSwap).
+    if (!Pickup || Pickup->IsPendingKill())
+    {
+        ServerHandlePickup_Implementation(Pickup, Request.FlyTime, Request.Direction, Request.bPlayPickupSound != 0);
+        return;
+    }
+    if (FFortPickupLocationData::HasPickupGuid() && static_cast<AFortPickup*>(Pickup) && !static_cast<AFortPawn*>(Pickup->PickupLocationData.PickupTarget))
+    {
+        if (Request.bUseRequestedSwap)
+        {
+            RequestedSwapPickups.Add(TWeakObjectPtr<AFortPickup>(Pickup));
+        }
+        if (Request.SwapWithItem.IsValid())
+        {
+            Pickup->PickupLocationData.PickupGuid = Request.SwapWithItem;
+            UE_LOG(LogFortPickup, Log, TEXT("Pickup: %s takes %s in place of item %s"), *GetName(), *Pickup->GetName(),
+                *FString::Printf(L"%08X%08X%08X%08X", Request.SwapWithItem.A, Request.SwapWithItem.B, Request.SwapWithItem.C, Request.SwapWithItem.D));
+        }
+    }
+    ServerHandlePickup_Implementation(Pickup, Request.FlyTime, Request.Direction, Request.bPlayPickupSound != 0);
+#endif
+}
+
 bool AFortPlayerPawn::ConsumeRequestedSwap(const AFortPickup* Pickup)
 {
     bool bRequested = false;
@@ -243,6 +270,20 @@ void AFortPlayerPawn::HookPickupVTables()
             Hooks::SwapVTable(L"AFortPlayerPawn::ServerHandlePickupWithRequestedSwap_Implementation", VTable, RequestedSwapIndex, reinterpret_cast<void*>(&ServerHandlePickupWithRequestedSwap_ImplementationHK));
         }
     }
+
+    // ServerHandlePickupInfo: 13.40's single pickup RPC (CL-14113327), stripped where the older pickup RPCs are.
+    UFunction* Info = FindStaticFunction_ServerHandlePickupInfo();
+    const int32_t InfoIndex = Info ? Finder::ImplementationIndex(Info) : -1;
+    for (TObjectIterator<UClass> It; InfoIndex >= 0 && It; ++It)
+    {
+        UClass* Class = *It;
+        UObject* ClassDefault = Class->IsChildOf(StaticClass()) ? Class->GetDefaultObject(false) : nullptr;
+        void** VTable = ClassDefault ? *reinterpret_cast<void***>(ClassDefault) : nullptr;
+        if (VTable && Finder::IsStubFunction(reinterpret_cast<uintptr_t>(VTable[InfoIndex])))
+        {
+            Hooks::SwapVTable(L"AFortPlayerPawn::ServerHandlePickupInfo_Implementation", VTable, InfoIndex, reinterpret_cast<void*>(&ServerHandlePickupInfo_ImplementationHK));
+        }
+    }
 }
 
 void AFortPlayerPawn::ServerHandlePickup_ImplementationHK(AFortPlayerPawn* This, AFortPickup* Pickup, float InFlyTime, const FVector& InStartDirection, bool bPlayPickupSound)
@@ -258,6 +299,11 @@ void AFortPlayerPawn::ServerHandlePickupWithSwap_ImplementationHK(AFortPlayerPaw
 void AFortPlayerPawn::ServerHandlePickupWithRequestedSwap_ImplementationHK(AFortPlayerPawn* This, AFortPickup* Pickup, const FGuid& Swap, float InFlyTime, const FVector& InStartDirection, bool bPlayPickupSound)
 {
     This->ServerHandlePickupWithRequestedSwap_Implementation(Pickup, Swap, InFlyTime, InStartDirection, bPlayPickupSound);
+}
+
+void AFortPlayerPawn::ServerHandlePickupInfo_ImplementationHK(AFortPlayerPawn* This, AFortPickup* Pickup, const FFortPickupRequestInfo& Request)
+{
+    This->ServerHandlePickupInfo_Implementation(Pickup, Request);
 }
 
 namespace

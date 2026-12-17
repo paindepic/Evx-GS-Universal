@@ -24,7 +24,8 @@ namespace CustomBots
         Quadcrasher,
         Hoverboard,
         MobileBubble,
-        Motorboat
+        Motorboat,
+        Car
     };
 
     enum class EUtilityKind : uint8_t
@@ -90,7 +91,7 @@ namespace CustomBots
     bool ShouldBuildEndgameTarp(int32_t StormPhase, float Health, bool bBeingShot, bool bNeedsRotation, bool bConfigEnabled, int32_t MinPhase);
 
     // Vehicle for a long rotation (> VehicleMinDistance, 200 m by default).
-    EVehicleKind ChooseVehicleKind(float DistanceToSafeZone, bool bOnWater, bool bHasQuadcrasher, bool bHasHoverboard, bool bHasMobileBubble, bool bHasMotorboat, float MinDistance);
+    EVehicleKind ChooseVehicleKind(float DistanceToSafeZone, bool bOnWater, bool bHasQuadcrasher, bool bHasHoverboard, bool bHasMobileBubble, bool bHasMotorboat, bool bHasCar, float MinDistance);
 
     // Tactical utility item by situation, highest value first. Executed by CustomBotsUtilityTick (doc 04, section 5).
     EUtilityKind ChooseUtility(bool bNeedsRotation, bool bNeedsEscape, bool bEnemyNearby, bool bEnemyIsPlayer, bool bTeamFight,

@@ -78,7 +78,7 @@ struct FFortPlayerEarnedItemCaches
     DefineUnrealStruct(FFortPlayerEarnedItemCaches, FortniteGame)
 
 public:
-    DefineUStructProperty(FUniqueNetIdRepl, PlayerID)
+    DefineRenamedUStructProperty(FUniqueNetIdRepl, PlayerID, PlayerId)
     DefineUProperty(TArray<UFortItemCacheItemDefinition*>, EarnedItemCaches)
 };
 

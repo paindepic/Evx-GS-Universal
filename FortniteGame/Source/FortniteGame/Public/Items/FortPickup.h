@@ -84,6 +84,21 @@ struct FFortPickupTossOverrideData
 };
 static_assert(sizeof(FFortPickupTossOverrideData) == 0x10);
 
+// 13.40 (CL-14113327): ServerHandlePickupInfo's request, replacing ServerHandlePickupWithSwap and
+// ServerHandlePickupWithRequestedSwap (0x24 bytes, native only: the RPC hook reads it directly).
+struct FFortPickupRequestInfo
+{
+    FGuid SwapWithItem;
+    float FlyTime = 0.0f;
+    FVector Direction;
+    uint8_t bPlayPickupSound : 1;
+    uint8_t bIsAutoPickup : 1;
+    uint8_t bUseRequestedSwap : 1;
+    uint8_t bTrySwapWithWeapon : 1;
+    uint8_t Padding[3]{};
+};
+static_assert(sizeof(FFortPickupRequestInfo) == 0x24);
+
 // 4.1 (CL-4053532) on: what AFortPickup::CreateFromData (21.40's STAT_CreatePickupFromData; 4.1 0xD73420) takes in
 // place of CreatePickup's arguments. Native only, so the layout is 4.1's, read from CreateFromData and its callers
 // (SpawnMissionItemPickup 0xDB6190, SetPickupTarget 0xD8D3A0, SpawnDropPickup 0xF97E50); the PDB has no type for it,

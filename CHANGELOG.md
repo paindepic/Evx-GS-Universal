@@ -2,6 +2,47 @@
 
 > **Projet en alpha — en construction et en test. Rien n'est garanti.**
 
+## [v1.13.0] — 17 décembre 2026
+
+### Chapitre 2 Saison 3 (13.xx) et Saison 4 (14.xx)
+
+- **Méthode** : diffs SDK 12.41 → 13.40 (CL-14113327) → 14.30
+  (CL-14456520) relus build par build ; 14.60 (CL-14786821) reste une cible
+  proxy sans SDK public. Détails et checklist dans
+  [`docs/C2S3_C2S4_SUPPORT.md`](docs/C2S3_C2S4_SUPPORT.md).
+- **Réflexion et structures** : `TargetSpeeds` → `ReplicatedTargetSpeeds`
+  (GroundSpline) ; `ReplicateAttachToOwningPawn` en compteur optionnel et
+  `OnRep_OwningPawn(LastOwningPawn)` (14.30) ; `PlayerID` → `PlayerId`
+  (FortWorldManager, FortMissionManager, FortQuestManager) ;
+  `ActorToSelectionAtDragStart` → `UnscaledActorToSelectionAtDragStart`
+  (CreativeMoveTool) ; `FEventTournamentIds` et `ClientNotifyMatchEntered`
+  gérant 2 chaînes, 3 chaînes (13.40) et la structure (14.30) ;
+  `AFortAthenaMutator_Cobalt` protège `StormShieldRadius` absent en 13.40.
+- **RPC** : `ServerSelectMutatorItem(..., int32 PayloadData)` optionnel +
+  transmission au 3e entier de `OnMutatorItemSelected` (14.30) ;
+  `ServerGiveCreativeItem(..., const FGuid& ItemToRemoveGuid)` (13.40, ignoré) ;
+  `AddActorsToIndicatedList` lit `bAllowOwningPlayer` (13.40+) et filtre le
+  pawn du contrôleur.
+- **Ramassage 13.40** : `FFortPickupRequestInfo` (0x24) et
+  `ServerHandlePickupInfo_Implementation` + hook vtable, remplaçant
+  `ServerHandlePickupWithSwap`/`WithRequestedSwap` supprimés en 13.40, avec
+  le même comportement (échange, fly time, direction, son).
+- **Bots natifs et supply drops** : `AIServiceManager`/`AIServices`/
+  `UAthenaAIServiceLoot` (`SupplyDropStatusUpdateRate`, `CachedSupplyDrops`,
+  `UpdateSupplyDropStatus`) ; le gestionnaire de bots bascule sur le service
+  loot 13.40+ avec timer lié et route `Add/RemoveCachedSupplyDrop`.
+- **CustomBots véhicules** : nouveau type `Car` (Antelope, Goat, SimpleCar,
+  WaterJackal), priorité Quadcrasher > voiture > Hoverboard > Bulle Mobile,
+  Motorboat sur l'eau ; contrôleur et test portable mis à jour.
+- **Saisons** : carte Apollo, bus, tempête/phases, butin, armes, poissons,
+  Flopper, mythiques, voitures/carburant, eau/marées, zone Stark, pouvoirs
+  Marvel, drones et règles de match restent fournis par les assets et
+  Blueprints du build ; aucun code de saison codé en dur n'est ajouté.
+- **Vérification** : test portable unique `bash tools/tests/custombots/run_tests.sh`
+  vert ; compilation MSVC par la CI. Aucun boot ni test de jeu headless
+  (règle d'Orlan) ; les points non vérifiés et la checklist de test sont
+  dans `docs/C2S3_C2S4_SUPPORT.md`.
+
 ## [v1.12.5] — 17 décembre 2026
 
 ### CustomBots — Anti-blocage et qualité de déplacement (Phoebe natifs et custom bots)

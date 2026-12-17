@@ -52,7 +52,8 @@ struct FCreativeSelectedActorInfo
 
 public:
     DefineUProperty(AActor*, Actor)
-    DefineUProperty(FTransform, ActorToSelectionAtDragStart)
+    // 14.30 (CL-14456520) renames it UnscaledActorToSelectionAtDragStart.
+    DefineRenamedUProperty(FTransform, ActorToSelectionAtDragStart, UnscaledActorToSelectionAtDragStart)
     DefineUProperty(FVector, DragStartGridSnapPoint)
     DefineUProperty(float, OriginalRelevancyDistance)
     DefineUProperty(bool, bWasCollisionEnabled)

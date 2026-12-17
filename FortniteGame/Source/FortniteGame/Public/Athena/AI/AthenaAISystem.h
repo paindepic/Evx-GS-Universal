@@ -57,6 +57,10 @@ public:
 
     // 11.00+: the match's server bot manager (Phoebe), which StartPlay links. See SetPlayerBotManager.
     DefineUProperty(UFortServerBotManagerAthena*, PlayerBotManager)
+    // 13.40 (CL-14113327) adds the Athena AI service manager (UAthenaAIServiceManager*, +0x1D8 on 14.30).
+    DefineUProperty(UObject*, AIServiceManager)
+    // The UAthenaAIServiceLoot in AIServiceManager's AIServices, or null where the build has none.
+    UObject* GetLootAIService() const;
 
     // 11.00 (CL-9603448 0x104E8B0) StartPlay's call to the getter of the server bot manager is stripped to `xor eax, eax;
     // ret`: it goes to UFortServerBotManagerAthena::GetServerBotManager (the world's game mode's), as the loot evaluator's

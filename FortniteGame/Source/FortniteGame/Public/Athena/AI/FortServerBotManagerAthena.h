@@ -90,6 +90,32 @@ public:
     DefineUProperty(FVector, LastLocation)
 };
 
+// 13.40 (CL-14113327) moves the supply drop status from UFortServerBotManagerAthena to the AI loot service:
+// SupplyDropStatusUpdateRate, CachedSupplyDrops and UpdateSupplyDropStatus are on UAthenaAIServiceLoot there.
+class UAthenaAIServiceLoot : public UObject
+{
+    DefineUnrealClass(UAthenaAIServiceLoot, FortniteGame)
+
+public:
+    DefineUStructProperty(FScalableFloat, SupplyDropStatusUpdateRate)
+    DefineUStructArrayProperty(FCachedSupplyDrop, CachedSupplyDrops)
+    DefineUFunction(UpdateSupplyDropStatus)
+    static bool HasSupplyDropStatus()
+    {
+        return UAthenaAIServiceLoot::StaticClass() && FCachedSupplyDrop::StaticStruct() && Member_SupplyDropStatusUpdateRate.IsAvailable() && Member_CachedSupplyDrops.IsAvailable()
+            && FindStaticFunction_UpdateSupplyDropStatus();
+    }
+};
+
+// UAthenaAISystem::AIServiceManager's service list (0x50 on 13.40/14.30).
+class UAthenaAIServiceManager : public UObject
+{
+    DefineUnrealClass(UAthenaAIServiceManager, FortniteGame)
+
+public:
+    DefineUProperty(TArray<UObject*>, AIServices)
+};
+
 // An entry of the manager's PlayerBots and PlayerBotsRestartLeft: 0x10 in 11.00 and 11.01 (the controller, then 21.40's
 // SelectedPoiVolume, unreflected there), 0x18 from 11.10 (CL-9901083), most likely 21.40's DeathTimeStamp.
 struct FFortServerBotInfo

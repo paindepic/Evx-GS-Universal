@@ -350,7 +350,7 @@ public:
     // The player's pick among a mutator's offered items (12.21 Spy Games' perk panel, UInfiltrationPerkSelectionPanel::
     // OnSelectionMade). 12.21 (CL-12353830): exec 0xFFFF800960015BB0, _Implementation slot 0x493 the shared empty function.
     DefineUFunction(ServerSelectMutatorItem)
-    void ServerSelectMutatorItem_Implementation(AFortAthenaMutator* Mutator, int32_t ItemIndex);
+    void ServerSelectMutatorItem_Implementation(AFortAthenaMutator* Mutator, int32_t ItemIndex, int32_t PayloadData = 0);
 
     // Creative (from 7.00; FortPlayerControllerAthenaCreative.cpp). The player's islands, replicated from their creative
     // profile, the last one they used, their rift of the hub and the island space it is linked to.
@@ -402,7 +402,7 @@ public:
     // The player's island space: the one they stand in when it is theirs to edit, else their rift's.
     AFortVolume* GetCreativeVolume();
     // Restored _Implementations (7.00's are the shared empty function: slots 0x419, 0x437, 0x439, 0x43D, 0x43F, 0x441).
-    void ServerGiveCreativeItem_Implementation(const FFortItemEntry& CreativeItem);
+    void ServerGiveCreativeItem_Implementation(const FFortItemEntry& CreativeItem, const FGuid& ItemToRemoveGuid);
     void ServerReloadCreativePlot_Implementation();
     void ServerStopSavingCreativePlot_Implementation();
     void ResetMyCurrentCreativePlot_Implementation();
@@ -714,9 +714,9 @@ private:
     static void ServerEnableAnonymousMode_ImplementationHK(AFortPlayerControllerAthena* This);
     static void ServerEnableStreamerMode_ImplementationHK(AFortPlayerControllerAthena* This);
     static void ServerRespondToAbandonMatch_ImplementationHK(AFortPlayerControllerAthena* This, bool bAbandon);
-    static void ServerSelectMutatorItem_ImplementationHK(AFortPlayerControllerAthena* This, AFortAthenaMutator* Mutator, int32_t ItemIndex);
+    static void ServerSelectMutatorItem_ImplementationHK(AFortPlayerControllerAthena* This, AFortAthenaMutator* Mutator, int32_t ItemIndex, int32_t PayloadData);
 
-    static void ServerGiveCreativeItem_ImplementationHK(AFortPlayerControllerAthena* This, const FFortItemEntry& CreativeItem);
+    static void ServerGiveCreativeItem_ImplementationHK(AFortPlayerControllerAthena* This, const FFortItemEntry& CreativeItem, const FGuid& ItemToRemoveGuid);
     static void ServerReloadCreativePlot_ImplementationHK(AFortPlayerControllerAthena* This);
     static void ServerStopSavingCreativePlot_ImplementationHK(AFortPlayerControllerAthena* This);
     static void ResetMyCurrentCreativePlot_ImplementationHK(AFortPlayerControllerAthena* This);

@@ -1816,9 +1816,10 @@ void AFortPlayerControllerAthena::ClientCycleQuickBarToCreativeItem(const FGuid&
     }
 }
 
-void AFortPlayerControllerAthena::ServerGiveCreativeItem_Implementation(const FFortItemEntry& CreativeItem)
+void AFortPlayerControllerAthena::ServerGiveCreativeItem_Implementation(const FFortItemEntry& CreativeItem, const FGuid& ItemToRemoveGuid)
 {
 #if WITH_SERVER_CODE
+    (void)ItemToRemoveGuid;
     // The Creative inventory's pick (UFortCreativeItemListMenu): the item goes into the player's inventory and their
     // quick bar moves to it (ClientCycleQuickBarToCreativeItem). Only in a Creative match.
     UFortWorldItemDefinition* Definition = Cast<UFortWorldItemDefinition>(static_cast<UFortItemDefinition*>(CreativeItem.ItemDefinition));
@@ -2131,9 +2132,9 @@ void AFortPlayerControllerAthena::ServerToggleAutoRestartMinigame_Implementation
     This->ServerToggleAutoRestartMinigame_Implementation();
 }
 
-void AFortPlayerControllerAthena::ServerGiveCreativeItem_ImplementationHK(AFortPlayerControllerAthena* This, const FFortItemEntry& CreativeItem)
+void AFortPlayerControllerAthena::ServerGiveCreativeItem_ImplementationHK(AFortPlayerControllerAthena* This, const FFortItemEntry& CreativeItem, const FGuid& ItemToRemoveGuid)
 {
-    This->ServerGiveCreativeItem_Implementation(CreativeItem);
+    This->ServerGiveCreativeItem_Implementation(CreativeItem, ItemToRemoveGuid);
 }
 
 void AFortPlayerControllerAthena::ServerReloadCreativePlot_ImplementationHK(AFortPlayerControllerAthena* This)

@@ -334,6 +334,11 @@ void AFortAthenaMutator_Cobalt::SetupStormShieldsForNextRound_Bracket()
         return;
     }
 
+    if (!Member_StormShieldRadius.IsAvailable())
+    {
+        UE_LOG(LogFortCobalt, Warning, TEXT("Knockout: AFortAthenaMutator_Cobalt has no StormShieldRadius in this build, so the round doesn't start"));
+        return;
+    }
     const float Radius = static_cast<const FScalableFloat&>(StormShieldRadius).GetValueAtLevel(0.0f);
     const float RespawnRatio = static_cast<const FScalableFloat&>(RadiusRatioForRespawn).GetValueAtLevel(0.0f);
     const float MinOffset = static_cast<const FScalableFloat&>(StormShieldShrinkLocationMinOffset).GetValueAtLevel(0.0f);

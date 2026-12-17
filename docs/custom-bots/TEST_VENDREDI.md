@@ -268,6 +268,13 @@ visible, ce qui était attendu et la ligne de journal correspondante.
       vérifier que strafes 0,45–1,05 s, réactions brutes, sauts et décisions
       restent identiques à v1.12.4 ; avec `enabled: false`, comportement
       strictement inchangé.
+    - **v1.13.0 — Chapitre 2 S3 (13.40) et S4 (14.30/14.60)** : voir la
+      checklist complète dans
+      [`docs/C2S3_C2S4_SUPPORT.md`](../C2S3_C2S4_SUPPORT.md) §7 : boot, carte
+      Apollo, bus, tempête/phases, butin/coffres/armes/poissons/Flopper/
+      mythiques, eau/marées, voitures + carburant, zone Stark/pouvoirs Marvel/
+      drones, règles de match, bots natifs et CustomBots (dont véhicules
+      `Car`), puis non-régression 10.40 et 12.x.
     - À noter si ça rate : toute ligne `takes over`/`hands ... back` répétée ou
       absente, bot figé ou muet, double mouvement, téléportation, nombre de
       bots différent, équipe incorrecte, crash, boucle d'avertissements, log

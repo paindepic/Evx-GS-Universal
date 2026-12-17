@@ -9,6 +9,7 @@
 
 class AController;
 class AFortPickup;
+struct FFortPickupRequestInfo;
 class AFortPlayerPetRepState;
 class UFortHero;
 class UFortItem;
@@ -68,6 +69,8 @@ class AFortPlayerPawn : public AFortPawn
     DefineUFunction(ServerHandlePickupWithSwap)
     // 8.50 (CL-6058028).
     DefineUFunction(ServerHandlePickupWithRequestedSwap)
+    // 13.40 (CL-14113327) replaces both swap RPCs with this one.
+    DefineUFunction(ServerHandlePickupInfo)
     DefineUFunction(IsUsingPersonalVehicle)
     // 9.10 on.
     DefineUFunction(GetVehicleActor)
@@ -178,6 +181,8 @@ public:
     // in place of ServerHandlePickup while the controller's bTryPickupSwap is set (interact held), Swap being the held
     // weapon's ItemEntryGuid: the held item goes even when the backpack has room.
     void ServerHandlePickupWithRequestedSwap_Implementation(AFortPickup* Pickup, const FGuid& Swap, float InFlyTime, const FVector& InStartDirection, bool bPlayPickupSound);
+    // 13.40's single pickup request: SwapWithItem replaces the old Swap, its flags replace the two RPCs.
+    void ServerHandlePickupInfo_Implementation(AFortPickup* Pickup, const FFortPickupRequestInfo& Request);
     // Whether Pickup was taken with ServerHandlePickupWithRequestedSwap; asked once, when it arrives
     // (AFortPickup::GivePickupToPlayer).
     static bool ConsumeRequestedSwap(const AFortPickup* Pickup);
@@ -281,4 +286,5 @@ private:
     static void ServerHandlePickup_ImplementationHK(AFortPlayerPawn* This, AFortPickup* Pickup, float InFlyTime, const FVector& InStartDirection, bool bPlayPickupSound);
     static void ServerHandlePickupWithSwap_ImplementationHK(AFortPlayerPawn* This, AFortPickup* Pickup, const FGuid& Swap, float InFlyTime, const FVector& InStartDirection, bool bPlayPickupSound);
     static void ServerHandlePickupWithRequestedSwap_ImplementationHK(AFortPlayerPawn* This, AFortPickup* Pickup, const FGuid& Swap, float InFlyTime, const FVector& InStartDirection, bool bPlayPickupSound);
+    static void ServerHandlePickupInfo_ImplementationHK(AFortPlayerPawn* This, AFortPickup* Pickup, const FFortPickupRequestInfo& Request);
 };

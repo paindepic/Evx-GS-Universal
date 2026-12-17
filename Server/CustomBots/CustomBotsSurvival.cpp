@@ -113,7 +113,7 @@ namespace CustomBots
         return bConfigEnabled && StormPhase >= MinPhase && !bNeedsRotation && (Health < 60.0f || bBeingShot);
     }
 
-    EVehicleKind ChooseVehicleKind(float DistanceToSafeZone, bool bOnWater, bool bHasQuadcrasher, bool bHasHoverboard, bool bHasMobileBubble, bool bHasMotorboat, float MinDistance)
+    EVehicleKind ChooseVehicleKind(float DistanceToSafeZone, bool bOnWater, bool bHasQuadcrasher, bool bHasHoverboard, bool bHasMobileBubble, bool bHasMotorboat, bool bHasCar, float MinDistance)
     {
         if (DistanceToSafeZone <= MinDistance)
         {
@@ -126,6 +126,11 @@ namespace CustomBots
         if (bHasQuadcrasher)
         {
             return EVehicleKind::Quadcrasher;
+        }
+        // Chapter 2 Season 3/4 cars: Antelope, Goat, SimpleCar and WaterJackal.
+        if (bHasCar)
+        {
+            return EVehicleKind::Car;
         }
         if (bHasHoverboard)
         {

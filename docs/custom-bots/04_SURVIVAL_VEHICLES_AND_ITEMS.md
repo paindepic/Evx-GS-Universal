@@ -104,22 +104,24 @@ tempête avancées correspondent au rétrécissement final.
 ## 4. Véhicules pour les longues rotations (> 200 m)
 
 `ChooseVehicleKind(DistanceToSafeZone, bOnWater, bHasQuadcrasher, bHasHoverboard,
-bHasMobileBubble, bHasMotorboat, MinDistance)` :
+bHasMobileBubble, bHasMotorboat, bHasCar, MinDistance)` :
 
 | Ordre | Condition | Véhicule |
 | --- | --- | --- |
 | 0 | `DistanceToSafeZone <= MinDistance` | `None` |
 | 1 | sur l'eau | `Motorboat` (si disponible) |
 | 2 | au sol, Quadcrasher disponible | `Quadcrasher` |
-| 3 | Hoverboard disponible | `Hoverboard` |
-| 4 | Bulle Mobile disponible | `MobileBubble` |
+| 3 | au sol, voiture Chapitre 2 disponible | `Car` |
+| 4 | Hoverboard disponible | `Hoverboard` |
+| 5 | Bulle Mobile disponible | `MobileBubble` |
 | — | aucun | `None` |
 
 - `MinDistance = vehicleMinDistance` (défaut 20000 uu = 200 m). En dessous, le
   bot y va à pied (plus rapide que monter et descendre).
 - Chapitre 1 : Quadcrasher, Hoverboard (planche de glisse), Bulle Mobile
   (Baller, `OctopusVehicle_C` / `AFortOctopusVehicle`). Chapitre 2 : ajout du
-  Bateau (`Motorboat`) sur l'eau.
+  Bateau (`Motorboat`) sur l'eau et voitures de Saison 3/4 (`Car` : Antelope,
+  Goat, SimpleCar, WaterJackal).
 - La détection des véhicules à proximité se fait par recherche d'acteurs
   (`AFortAthenaVehicle` et sous-classes) dans un rayon de 3000 uu autour du
   bot ; l'entrée/sortie de siège utilise les fonctions de véhicule restaurées
@@ -133,8 +135,10 @@ bHasMobileBubble, bHasMotorboat, MinDistance)` :
   `vehicleMinDistance`) cherche toutes les 2 s les `AFortAthenaVehicle` à
   moins de 3000 uu et retient les Quadcrasher (nom de classe contenant
   `Quad`), les Driftboard / Hoverboard (`Jackal`, `Driftboard`), les Baller
-  (`MobileBubble` : `Octopus`, `Baller`) et les Motorboat (`Motorboat`,
-  `Boat`). Il les passe à `ChooseVehicleKind` ; un Motorboat à moins de 3000 uu
+  (`MobileBubble` : `Octopus`, `Baller`), les voitures Chapitre 2 (`Car` :
+  `Antelope`, `Goat`, `SimpleCar`, `WaterJackal`, testées avant `Jackal`) et
+  les Motorboat (`Motorboat`, `Boat`). Il les passe à `ChooseVehicleKind` ;
+  un Motorboat à moins de 3000 uu
   tient lieu de signal « sur l'eau » (le bot n'a pas d'état d'eau réfléchi).
   Le Bateau est un véhicule Chapitre 2 : aucun n'existe en 10.40, la branche
   reste donc inactive sur le build cible. Tous utilisent le même chemin
@@ -277,8 +281,8 @@ Tests de logique :
   100 PV + 50 bouclier → faux ; sans soin utile → faux ; mort → faux.
 - `ShouldFightInStorm` : contact visible à 5 m → vrai ; ennemi à 7 m → faux ;
   pas de vue ou pas de rotation → faux.
-- `ChooseVehicleKind` : 250 m + Quadcrasher → `Quadcrasher` ; 150 m → `None` ;
-  250 m sur l'eau + Bateau → `Motorboat`.
+- `ChooseVehicleKind` : 250 m + Quadcrasher → `Quadcrasher` ; 250 m + voiture
+  seule → `Car` ; 150 m → `None` ; 250 m sur l'eau + Bateau → `Motorboat`.
 - `ChooseUtility` : rotation + Faille → `RiftToGo` ; ennemi bot + Boogie →
   pas de `BoogieBomb` ; combat d'équipe + Bulle → `ShieldBubble`.
 - `ShouldPlaceTrap` : 500 uu avec piège et config active → vrai ; 1200 uu →

@@ -71,7 +71,8 @@ public:
     DefineUProperty(FMulticastScriptDelegate, OnHeldObjectDropped)
     DefineUProperty(FMulticastScriptDelegate, OnHeldObjectThrown)
     DefineUProperty(FMulticastScriptDelegate, OnHeldObjectDestroy)
-    DefineUProperty(uint32_t, ReplicateAttachToOwningPawn)
+    // 13.40 (CL-14113327) drops this replicated counter; optional so the attach still runs.
+    DefineOptionalUProperty(uint32_t, ReplicateAttachToOwningPawn)
     DefineBitfieldUProperty(bDroppedFromWeaponSwap)
     DefineUProperty(EHeldObjectState, HeldObjectState)
     DefineUProperty(TWeakObjectPtr<AFortPlayerPawn>, OwningPawn)

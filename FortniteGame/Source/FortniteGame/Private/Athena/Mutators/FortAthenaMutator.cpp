@@ -76,13 +76,13 @@ int32_t AFortAthenaMutator::OnMutatorItemSelectedIndex()
 #endif
 }
 
-void AFortAthenaMutator::OnMutatorItemSelected(AFortPlayerControllerAthena* Controller, int32_t ItemIndex)
+void AFortAthenaMutator::OnMutatorItemSelected(AFortPlayerControllerAthena* Controller, int32_t ItemIndex, int32_t PayloadData)
 {
 #if WITH_SERVER_CODE
-    // 21.40's third int isn't in 12.21's (PerkSystemMutator's override reads the controller and the index only).
+    // 21.40's third int: 13.40's ServerSelectMutatorItem carries it; 12.21's PerkSystemMutator override ignores it.
     if (const int32_t Index = OnMutatorItemSelectedIndex(); Index >= 0)
     {
-        CallVirtual<void>(this, Index, Controller, ItemIndex, 0);
+        CallVirtual<void>(this, Index, Controller, ItemIndex, PayloadData);
     }
 #endif
 }

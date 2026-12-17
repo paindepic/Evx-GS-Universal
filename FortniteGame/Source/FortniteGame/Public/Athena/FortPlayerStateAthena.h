@@ -23,6 +23,16 @@ struct FPlayerBannerInfo
     DefineUProperty(int32_t, Level)
 };
 
+// 14.30 (CL-14456520): ClientNotifyMatchEntered's single tournament ids struct (0x40).
+struct FEventTournamentIds
+{
+    DefineUnrealStruct(FEventTournamentIds, FortniteGame)
+    DefineUProperty(FString, EventId)
+    DefineUProperty(FString, WindowId)
+    DefineUProperty(FString, GroupId)
+    DefineUProperty(FString, SubGroupId)
+};
+
 // What killed a Battle Royale player (FDeathInfo's DeathCause, from 1.7.2).
 class EDeathCause
 {

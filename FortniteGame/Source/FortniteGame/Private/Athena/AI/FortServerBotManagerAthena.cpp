@@ -5,6 +5,7 @@
 #include "Athena/AI/FortAthenaAIBotController.h"
 #include "Athena/AI/FortAthenaAIBotNameData.h"
 #include "Athena/AI/AthenaNavSystem.h"
+#include "Athena/AI/AthenaAISystem.h"
 #include "Athena/AI/CoreAthenaBotManager.h"
 #include "Athena/FortAthenaSupplyDrop.h"
 #include "Athena/FortGameModeAthena.h"
@@ -1540,16 +1541,108 @@ static FTimerHandle SupplyDropStatusTimer;
 static TWeakObjectPtr<UFortServerBotManagerAthena> SupplyDropStatusManager;
 #endif
 
+// 13.40+ keeps the supply drop status on UAthenaAIServiceLoot (found through UAthenaAISystem::AIServiceManager); earlier
+// builds keep it on the server bot manager. Returns whichever object owns the status in this build.
+static UObject* SupplyDropStatusTarget(UFortServerBotManagerAthena* Manager)
+{
+#if WITH_SERVER_CODE
+    if (!Manager)
+    {
+        return nullptr;
+    }
+    if (UFortServerBotManagerAthena::HasSupplyDropStatus())
+    {
+        return reinterpret_cast<UObject*>(Manager);
+    }
+    AFortGameModeAthena* const GameMode = Manager->CachedGameMode;
+    UWorld* const World = GameMode ? GameMode->GetWorld() : nullptr;
+    UAthenaAISystem* const AISystem = World ? UAthenaAISystem::Get(World) : nullptr;
+    UObject* const Service = AISystem ? AISystem->GetLootAIService() : nullptr;
+    return Service && UAthenaAIServiceLoot::HasSupplyDropStatus() ? Service : nullptr;
+#else
+    return nullptr;
+#endif
+}
+
+static TStructArray<FCachedSupplyDrop>* CachedSupplyDropsOf(UObject* Target)
+{
+    if (!Target)
+    {
+        return nullptr;
+    }
+    if (UAthenaAIServiceLoot::HasSupplyDropStatus() && Target->IsA(UAthenaAIServiceLoot::StaticClass()))
+    {
+        return &reinterpret_cast<UAthenaAIServiceLoot*>(Target)->GetMember_CachedSupplyDrops();
+    }
+    if (UFortServerBotManagerAthena::HasSupplyDropStatus() && Target->IsA(UFortServerBotManagerAthena::StaticClass()))
+    {
+        return &reinterpret_cast<UFortServerBotManagerAthena*>(Target)->GetMember_CachedSupplyDrops();
+    }
+    return nullptr;
+}
+
+static float SupplyDropUpdateRateOf(UObject* Target)
+{
+    if (!Target)
+    {
+        return 0.0f;
+    }
+    if (UAthenaAIServiceLoot::HasSupplyDropStatus() && Target->IsA(UAthenaAIServiceLoot::StaticClass()))
+    {
+        return reinterpret_cast<UAthenaAIServiceLoot*>(Target)->GetMember_SupplyDropStatusUpdateRate().GetValueAtLevel(0.0f);
+    }
+    if (UFortServerBotManagerAthena::HasSupplyDropStatus() && Target->IsA(UFortServerBotManagerAthena::StaticClass()))
+    {
+        return reinterpret_cast<UFortServerBotManagerAthena*>(Target)->GetMember_SupplyDropStatusUpdateRate().GetValueAtLevel(0.0f);
+    }
+    return 0.0f;
+}
+
+static void UpdateLootServiceSupplyDropStatus(UFortServerBotManagerAthena* Manager)
+{
+#if WITH_SERVER_CODE
+    UObject* const Target = SupplyDropStatusTarget(Manager);
+    if (!Target || Target == reinterpret_cast<UObject*>(Manager) || !UAthenaAIServiceLoot::HasSupplyDropStatus() || !Target->IsA(UAthenaAIServiceLoot::StaticClass()))
+    {
+        return;
+    }
+    UFunction* const Function = UAthenaAIServiceLoot::FindStaticFunction_UpdateSupplyDropStatus();
+    if (!Function)
+    {
+        return;
+    }
+    Target->ProcessEvent(Function, nullptr);
+    static bool bLogged = false;
+    if (bLogged)
+    {
+        return;
+    }
+    const TStructArray<FCachedSupplyDrop>* const Drops = CachedSupplyDropsOf(Target);
+    int32_t InOctree = 0;
+    for (int32_t Index = 0; Drops && Index < Drops->Num(); ++Index)
+    {
+        InOctree += (*Drops)[Index].GetMember_bInOctree() ? 1 : 0;
+    }
+    if (InOctree > 0)
+    {
+        bLogged = true;
+        UE_LOG(LogAthenaBots, Log, TEXT("Battle Royale bots: %d of %d supply drops are in %s's loot octree"), InOctree, Drops->Num(), *Target->GetName());
+    }
+#endif
+}
+
 // Core's best guess at Epic's site for UpdateSupplyDropStatus's timer (SetBotMutator, where 12.41 sets up the bots'
 // map data): the world's supply drops join CachedSupplyDrops, later ones as they spawn (OnLootActorSpawned), and a
-// looping FTimerManager timer at SupplyDropStatusUpdateRate runs UpdateSupplyDropStatus.
+// looping FTimerManager timer at SupplyDropStatusUpdateRate runs UpdateSupplyDropStatus. 13.40 moves the status to the
+// AI loot service; the same timer drives its own UpdateSupplyDropStatus.
 static void StartSupplyDropStatusUpdates(UFortServerBotManagerAthena* Manager)
 {
 #if WITH_SERVER_CODE
     AFortGameModeAthena* const GameMode = Manager->CachedGameMode;
     UWorld* const World = GameMode ? GameMode->GetWorld() : nullptr;
     UClass* const SupplyDropClass = AFortAthenaSupplyDrop::StaticClass();
-    if (!World || !SupplyDropClass || !UFortServerBotManagerAthena::HasSupplyDropStatus())
+    UObject* const Target = SupplyDropStatusTarget(Manager);
+    if (!World || !SupplyDropClass || !Target)
     {
         return;
     }
@@ -1562,15 +1655,31 @@ static void StartSupplyDropStatusUpdates(UFortServerBotManagerAthena* Manager)
     {
         return;
     }
-    const float Rate = Manager->GetMember_SupplyDropStatusUpdateRate().GetValueAtLevel(0.0f);
+    const float Rate = SupplyDropUpdateRateOf(Target);
     if (Rate <= 0.0f)
     {
-        UE_LOG(LogAthenaBots, Warning, TEXT("Battle Royale bots: %s's SupplyDropStatusUpdateRate is %g, so supply drops never join its loot octree"), *Manager->GetName(), Rate);
+        UE_LOG(LogAthenaBots, Warning, TEXT("Battle Royale bots: %s's SupplyDropStatusUpdateRate is %g, so supply drops never join its loot octree"), *Target->GetName(), Rate);
         return;
     }
     SupplyDropStatusManager = TWeakObjectPtr<UFortServerBotManagerAthena>(Manager);
-    World->GetTimerManager().SetTimer(SupplyDropStatusTimer, FTimerDelegate::CreateUObject(Manager, &UFortServerBotManagerAthena::UpdateSupplyDropStatus), Rate, true);
-    UE_LOG(LogAthenaBots, Log, TEXT("Battle Royale bots: %s runs UpdateSupplyDropStatus every %g s (%d supply drops in the world)"), *Manager->GetName(), Rate, Manager->GetMember_CachedSupplyDrops().Num());
+    if (Target == reinterpret_cast<UObject*>(Manager))
+    {
+        World->GetTimerManager().SetTimer(SupplyDropStatusTimer, FTimerDelegate::CreateUObject(Manager, &UFortServerBotManagerAthena::UpdateSupplyDropStatus), Rate, true);
+    }
+    else
+    {
+        TWeakObjectPtr<UFortServerBotManagerAthena> const WeakManager(Manager);
+        World->GetTimerManager().SetTimer(SupplyDropStatusTimer, FTimerDelegate::CreateLambda([WeakManager]()
+        {
+            if (UFortServerBotManagerAthena* const Current = WeakManager.Get())
+            {
+                UpdateLootServiceSupplyDropStatus(Current);
+            }
+        }), Rate, true);
+    }
+    const TStructArray<FCachedSupplyDrop>* const Drops = CachedSupplyDropsOf(Target);
+    UE_LOG(LogAthenaBots, Log, TEXT("Battle Royale bots: %s (%s) runs UpdateSupplyDropStatus every %g s (%d supply drops in the world)"), *Target->GetName(),
+        Target == reinterpret_cast<UObject*>(Manager) ? L"UFortServerBotManagerAthena" : L"UAthenaAIServiceLoot", Rate, Drops ? Drops->Num() : 0);
 #endif
 }
 
@@ -1608,19 +1717,19 @@ void UFortServerBotManagerAthena::UpdateSupplyDropStatus()
 static void AddCachedSupplyDrop(UFortServerBotManagerAthena* Manager, AActor* SupplyDrop)
 {
 #if WITH_SERVER_CODE
-    if (!SupplyDrop || reinterpret_cast<UObject*>(SupplyDrop)->IsPendingKill() || !UFortServerBotManagerAthena::HasSupplyDropStatus())
+    TStructArray<FCachedSupplyDrop>* const Drops = CachedSupplyDropsOf(SupplyDropStatusTarget(Manager));
+    if (!SupplyDrop || reinterpret_cast<UObject*>(SupplyDrop)->IsPendingKill() || !Drops)
     {
         return;
     }
-    TStructArray<FCachedSupplyDrop>& Drops = Manager->GetMember_CachedSupplyDrops();
-    for (int32_t Index = 0; Index < Drops.Num(); ++Index)
+    for (int32_t Index = 0; Index < Drops->Num(); ++Index)
     {
-        if (reinterpret_cast<AActor*>(Drops[Index].GetMember_SupplyDrop()) == SupplyDrop)
+        if (reinterpret_cast<AActor*>((*Drops)[Index].GetMember_SupplyDrop()) == SupplyDrop)
         {
             return;
         }
     }
-    FCachedSupplyDrop& Added = Drops.AddDefaulted();
+    FCachedSupplyDrop& Added = Drops->AddDefaulted();
     Added.SetMember_SupplyDrop(reinterpret_cast<AFortAthenaSupplyDrop*>(SupplyDrop));
     Added.SetMember_bInOctree(false);
     Added.SetMember_LastLocation(SupplyDrop->GetTransform().GetLocation());
@@ -1631,16 +1740,16 @@ static void AddCachedSupplyDrop(UFortServerBotManagerAthena* Manager, AActor* Su
 static void RemoveCachedSupplyDrop(UFortServerBotManagerAthena* Manager, AActor* SupplyDrop)
 {
 #if WITH_SERVER_CODE
-    if (!SupplyDrop || !UFortServerBotManagerAthena::HasSupplyDropStatus())
+    TStructArray<FCachedSupplyDrop>* const Drops = CachedSupplyDropsOf(SupplyDropStatusTarget(Manager));
+    if (!SupplyDrop || !Drops)
     {
         return;
     }
-    TStructArray<FCachedSupplyDrop>& Drops = Manager->GetMember_CachedSupplyDrops();
-    for (int32_t Index = Drops.Num() - 1; Index >= 0; --Index)
+    for (int32_t Index = Drops->Num() - 1; Index >= 0; --Index)
     {
-        if (reinterpret_cast<AActor*>(Drops[Index].GetMember_SupplyDrop()) == SupplyDrop)
+        if (reinterpret_cast<AActor*>((*Drops)[Index].GetMember_SupplyDrop()) == SupplyDrop)
         {
-            Drops.RemoveAt(Index);
+            Drops->RemoveAt(Index);
         }
     }
 #endif

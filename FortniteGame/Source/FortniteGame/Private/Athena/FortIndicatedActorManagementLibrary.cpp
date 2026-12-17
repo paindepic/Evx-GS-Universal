@@ -68,14 +68,25 @@ void UFortIndicatedActorManagementLibrary::AddActorsInRadiusToIndicatedList(AFor
 #endif
 }
 
-void UFortIndicatedActorManagementLibrary::AddActorsToIndicatedList(AFortPlayerControllerAthena* InstigatingController, const TArray<AActor*>& IndicatedActors, const FIndicatedActorData& IndicatedActorData)
+void UFortIndicatedActorManagementLibrary::AddActorsToIndicatedList(AFortPlayerControllerAthena* InstigatingController, const TArray<AActor*>& IndicatedActors, const FIndicatedActorData& IndicatedActorData, bool bAllowOwningPlayer)
 {
 #if WITH_SERVER_CODE
     UFortControllerComponent_IndicatedActorManagement* Component = InstigatingController ? InstigatingController->IndicatedActorManagementComponent : nullptr;
     if (Component)
     {
-        TArray<AActor*> Actors = IndicatedActors;
-        Component->AddActorsToIndicatedList(Actors, IndicatedActorData);
+        APawn* const OwningPawn = InstigatingController->GetPawn();
+        TArray<AActor*> Actors;
+        for (AActor* Actor : IndicatedActors)
+        {
+            if (Actor && (bAllowOwningPlayer || Actor != reinterpret_cast<AActor*>(OwningPawn)))
+            {
+                Actors.Add(Actor);
+            }
+        }
+        if (Actors.Num() > 0)
+        {
+            Component->AddActorsToIndicatedList(Actors, IndicatedActorData);
+        }
     }
 #endif
 }
@@ -188,15 +199,21 @@ DEFINE_FUNCTION(UFortIndicatedActorManagementLibrary::execAddActorsToIndicatedLi
     P_STACK.StepCompiledIn<UArrayProperty>(&Z_Param_IndicatedActors);
     FStructOnScope Z_Param_IndicatedActorData(FIndicatedActorData::StaticStruct());
     P_STACK.StepCompiledIn<UStructProperty>(Z_Param_IndicatedActorData.GetStructMemory());
-    // 12.10 (CL-11883027) adds bool bAddAsUnique, as for the component's.
+    // 12.10 (CL-11883027) adds bool bAddAsUnique, as for the component's; 13.40 (CL-14113327) adds bAllowOwningPlayer.
     static const bool bTakesAddAsUnique = FindStaticFunction_AddActorsToIndicatedList()->FindPropertyByName(FName(L"bAddAsUnique", FNAME_Find)) != nullptr;
     if (bTakesAddAsUnique)
     {
         P_GET_UBOOL(Z_Param_bAddAsUnique);
     }
+    static const bool bTakesAllowOwningPlayer = FindStaticFunction_AddActorsToIndicatedList()->FindPropertyByName(FName(L"bAllowOwningPlayer", FNAME_Find)) != nullptr;
+    bool Z_Param_bAllowOwningPlayer = true;
+    if (bTakesAllowOwningPlayer)
+    {
+        P_GET_UBOOL(Z_Param_bAllowOwningPlayer);
+    }
     P_FINISH;
     P_NATIVE_BEGIN;
-    AddActorsToIndicatedList(Z_Param_InstigatingController, Z_Param_IndicatedActors, *reinterpret_cast<const FIndicatedActorData*>(Z_Param_IndicatedActorData.GetStructMemory()));
+    AddActorsToIndicatedList(Z_Param_InstigatingController, Z_Param_IndicatedActors, *reinterpret_cast<const FIndicatedActorData*>(Z_Param_IndicatedActorData.GetStructMemory()), Z_Param_bAllowOwningPlayer);
     P_NATIVE_END;
 }
 

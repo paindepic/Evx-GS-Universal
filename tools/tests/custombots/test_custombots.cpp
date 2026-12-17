@@ -571,13 +571,14 @@ namespace
         Check(!ShouldBuildEndgameTarp(2, 50.0f, false, true, true, 2), "tarp during rotation", __LINE__);
         Check(!ShouldBuildEndgameTarp(2, 50.0f, false, false, false, 2), "tarp config off", __LINE__);
 
-        Check(ChooseVehicleKind(1000.0f, false, true, true, true, true, 20000.0f) == EVehicleKind::None, "vehicle too close", __LINE__);
-        Check(ChooseVehicleKind(30000.0f, false, true, true, true, true, 20000.0f) == EVehicleKind::Quadcrasher, "vehicle prefers quad", __LINE__);
-        Check(ChooseVehicleKind(30000.0f, false, false, true, true, true, 20000.0f) == EVehicleKind::Hoverboard, "vehicle hoverboard", __LINE__);
-        Check(ChooseVehicleKind(30000.0f, false, false, false, true, true, 20000.0f) == EVehicleKind::MobileBubble, "vehicle baller", __LINE__);
-        Check(ChooseVehicleKind(30000.0f, false, false, false, false, true, 20000.0f) == EVehicleKind::None, "vehicle none on land", __LINE__);
-        Check(ChooseVehicleKind(30000.0f, true, true, true, true, true, 20000.0f) == EVehicleKind::Motorboat, "vehicle boat on water", __LINE__);
-        Check(ChooseVehicleKind(30000.0f, true, true, true, true, false, 20000.0f) == EVehicleKind::None, "vehicle no boat on water", __LINE__);
+        Check(ChooseVehicleKind(1000.0f, false, true, true, true, true, true, 20000.0f) == EVehicleKind::None, "vehicle too close", __LINE__);
+        Check(ChooseVehicleKind(30000.0f, false, true, true, true, true, true, 20000.0f) == EVehicleKind::Quadcrasher, "vehicle prefers quad", __LINE__);
+        Check(ChooseVehicleKind(30000.0f, false, false, true, true, true, true, 20000.0f) == EVehicleKind::Car, "vehicle prefers car", __LINE__);
+        Check(ChooseVehicleKind(30000.0f, false, false, true, true, true, false, 20000.0f) == EVehicleKind::Hoverboard, "vehicle hoverboard", __LINE__);
+        Check(ChooseVehicleKind(30000.0f, false, false, false, true, true, false, 20000.0f) == EVehicleKind::MobileBubble, "vehicle baller", __LINE__);
+        Check(ChooseVehicleKind(30000.0f, false, false, false, false, true, false, 20000.0f) == EVehicleKind::None, "vehicle none on land", __LINE__);
+        Check(ChooseVehicleKind(30000.0f, true, true, true, true, true, true, 20000.0f) == EVehicleKind::Motorboat, "vehicle boat on water", __LINE__);
+        Check(ChooseVehicleKind(30000.0f, true, true, true, true, false, true, 20000.0f) == EVehicleKind::None, "vehicle no boat on water", __LINE__);
 
         Check(ChooseUtility(true, false, false, false, false, true, true, true, true, true) == EUtilityKind::RiftToGo, "utility rift rotation", __LINE__);
         Check(ChooseUtility(false, false, false, false, true, true, true, true, true, true) == EUtilityKind::ShieldBubble, "utility bubble team fight", __LINE__);

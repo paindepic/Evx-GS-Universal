@@ -30,7 +30,8 @@ class UFortMovementComp_GroundSpline : public UMovementComponent
 
 public:
     // Replicated (OnRep_TargetSpeeds); the component's tick moves towards it.
-    DefineUStructProperty(FGroundSplineSpeedData, TargetSpeeds)
+    // 13.40 (CL-14113327) renames it ReplicatedTargetSpeeds; the reflected member keeps the old wrapper name.
+    DefineRenamedUStructProperty(FGroundSplineSpeedData, TargetSpeeds, ReplicatedTargetSpeeds)
     // (int32 SplinePointIndex, bool bWasMovingForward): the component's tick crossed one of its spline's points.
     DefineUProperty(FMulticastScriptDelegate, OnCrossedSplinePoint)
 

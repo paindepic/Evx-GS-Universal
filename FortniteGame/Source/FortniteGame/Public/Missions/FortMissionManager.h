@@ -68,7 +68,7 @@ class EFortRewardType
 struct FEarnedBadgePlayerData
 {
     DefineUnrealStruct(FEarnedBadgePlayerData, FortniteGame)
-    DefineUStructProperty(FUniqueNetIdRepl, PlayerID)
+    DefineRenamedUStructProperty(FUniqueNetIdRepl, PlayerID, PlayerId)
     DefineUProperty(int32_t, Count)
 };
 

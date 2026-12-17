@@ -32,6 +32,28 @@ UAthenaAISystem* UAthenaAISystem::Get(const UWorld* World)
     return AISystem && StaticClass() ? Cast<UAthenaAISystem>(AISystem) : nullptr;
 }
 
+UObject* UAthenaAISystem::GetLootAIService() const
+{
+    if (!Member_AIServiceManager.IsAvailable() || !UAthenaAIServiceManager::StaticClass() || !UAthenaAIServiceLoot::StaticClass())
+    {
+        return nullptr;
+    }
+    UObject* const ServiceManagerObject = GetMember_AIServiceManager();
+    if (!ServiceManagerObject || !ServiceManagerObject->IsA(UAthenaAIServiceManager::StaticClass()))
+    {
+        return nullptr;
+    }
+    UAthenaAIServiceManager* const ServiceManager = reinterpret_cast<UAthenaAIServiceManager*>(ServiceManagerObject);
+    for (UObject* Service : ServiceManager->GetMember_AIServices())
+    {
+        if (Service && Service->IsA(UAthenaAIServiceLoot::StaticClass()))
+        {
+            return Service;
+        }
+    }
+    return nullptr;
+}
+
 bool UAthenaAISystem::IsManagedController(const AAthenaAIController* Controller) const
 {
     for (const AAthenaAIController* Managed : GetManagedControllers())

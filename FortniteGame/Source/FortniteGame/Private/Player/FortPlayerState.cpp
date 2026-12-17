@@ -21,6 +21,7 @@
 #include "ReflectionParams.h"
 #include "StatManager.h"
 #include "Templates/Casts.h"
+#include "UObject/StructOnScope.h"
 
 DEFINE_LOG_CATEGORY_STATIC(LogFortPlayerController, Log, All);
 CORE_LOG_WITHOUT_EVENT_TAG(LogFortPlayerController)
@@ -574,15 +575,40 @@ void AFortPlayerStateAthena::ClientNotifyTournamentStatsFinal()
 bool AFortPlayerStateAthena::TakesMatchEnteredWindow()
 {
     UFunction* Function = FindStaticFunction_ClientNotifyMatchEntered();
-    return Function && Function->FindPropertyByName(FName(L"EventWindowId", FNAME_Find));
+    return Function && (Function->FindPropertyByName(FName(L"EventWindowId", FNAME_Find)) || Function->FindPropertyByName(FName(L"EventIds", FNAME_Find)));
 }
 
 void AFortPlayerStateAthena::ClientNotifyMatchEntered(const FString& EventId, const FString& EventWindowId)
 {
-    Reflection::FParams Params(FindStaticFunction_ClientNotifyMatchEntered(), true);
-    if (Params.Set(L"EventId", EventId) && Params.Set(L"EventWindowId", EventWindowId))
+    UFunction* Function = FindStaticFunction_ClientNotifyMatchEntered();
+    if (!Function)
     {
-        Params.Call(this);
+        return;
+    }
+    Reflection::FParams Params(Function, true);
+    // 9.20 to 12.41: EventId, EventWindowId. 13.40 adds EventGroupId. 14.30 takes the FEventTournamentIds struct.
+    if (Params.Has(L"EventId"))
+    {
+        bool bSet = Params.Set(L"EventId", EventId) && Params.Set(L"EventWindowId", EventWindowId);
+        if (Params.Has(L"EventGroupId"))
+        {
+            bSet = Params.Set(L"EventGroupId", FString()) && bSet;
+        }
+        if (bSet)
+        {
+            Params.Call(this);
+        }
+    }
+    else if (Params.Has(L"EventIds") && FEventTournamentIds::StaticStruct())
+    {
+        FStructOnScope EventIdsScope(FEventTournamentIds::StaticStruct());
+        FEventTournamentIds& EventIds = *reinterpret_cast<FEventTournamentIds*>(EventIdsScope.GetStructMemory());
+        EventIds.EventId = EventId;
+        EventIds.WindowId = EventWindowId;
+        if (Params.CopyStruct(L"EventIds", &EventIds))
+        {
+            Params.Call(this);
+        }
     }
 }
 
