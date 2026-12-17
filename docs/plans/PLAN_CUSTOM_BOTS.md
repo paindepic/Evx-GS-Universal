@@ -8,6 +8,17 @@ Référence technique : `docs/custom-bots/01_BRAIN_AND_STATES.md` à
 
 ## 0. Statut d'intégration (mis à jour)
 
+- **Bêta v2.0.0-beta.1 — un seul cerveau, variété, bilan** : helpers
+  `ShouldUseBaseDefensiveBuild`, `ShouldUseBaseOpportunisticLoot`,
+  `ShouldLogBotStatus`, `IsEpicNativeBrainAllowed`, `BridgeKeepsNativeFlight`
+  (`CompatRules.h`) ; sous CustomBots, plus de `DefensiveBuilding`/`Bunker` de
+  base (dégâts et `Heal`), plus de loot opportuniste du marqueur, plus de log
+  de statut par bot hors `debug` ; un pawn Phoebe pris en main remis en
+  chute/parachute reste piloté par le vol CustomBots ; graine de manche
+  (`GetMatchSeed`) pour varier patterns et engagements ; `FMatchSummary` +
+  `FormatMatchCounters` avec vivants, kills, constructions et morts par
+  tempête. Test portable étendu vert ; compilation MSVC (CI) et jeu non
+  vérifiés ici.
 - **Remplacement 1:1 des décisions de base (v1.14.0)** : quand CustomBots est
   actif et que l'état du cerveau n'est pas `None`, `ChooseGoal` suit l'ordre
   du cerveau (`BuildGoalActionOrder` : état courant puis états de priorité

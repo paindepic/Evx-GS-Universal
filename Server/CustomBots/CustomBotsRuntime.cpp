@@ -57,6 +57,7 @@ namespace
         bool bBudgetWarned = false;
         CustomBots::FMatchSummary Summary;
         float NextSummaryAt = 0.0f;
+        uint32_t MatchSeed = 0;
         // Persistent per-bot contexts, synced in place every frame (no per-frame copy or allocation).
         TArray<FBotRuntime> Bots;
         // Reused scratch arrays: capacity is kept across frames and bots.
@@ -573,6 +574,7 @@ namespace
         GRuntime.bBudgetWarned = false;
         GRuntime.Summary = CustomBots::FMatchSummary();
         GRuntime.NextSummaryAt = 0.0f;
+        GRuntime.MatchSeed = 0;
         GRuntime.Bots.Reset();
         GRuntime.FrameBots.Reset();
         GRuntime.ScratchTeammates.Reset();
@@ -952,6 +954,9 @@ namespace CustomBots
         const FConfig& Config = GetConfig();
         ResetRuntime();
         GRuntime.bMatchActive = true;
+        // Per-match seed: buildSeed is the base and a fresh time/random part makes each match's patterns different.
+        const uint32_t TimeBits = static_cast<uint32_t>(static_cast<uint64_t>(FPlatformTime::Seconds() * 1000000.0));
+        GRuntime.MatchSeed = (Config.BuildSeed ^ TimeBits ^ (static_cast<uint32_t>(FMath::Rand()) << 8)) & 0xFFFFFF00u;
         if (Config.bEnabled)
         {
             InitDelegateNatives();
@@ -1188,6 +1193,23 @@ namespace CustomBots
         const FConfig& Config = GetConfig();
         if (GRuntime.bMatchActive && (Config.bEnabled || GRuntime.Summary.BrainUpdates > 0))
         {
+            if (FCoreAthenaBotManager* const Manager = FCoreAthenaBotManager::Get())
+            {
+                Manager->GetAllBots(GRuntime.FrameBots);
+                int32_t Kills = 0;
+                int32_t Builds = 0;
+                for (FCoreAthenaBotController* Bot : GRuntime.FrameBots)
+                {
+                    if (Bot)
+                    {
+                        Kills += Bot->GetKills();
+                        Builds += Bot->GetPiecesBuilt();
+                    }
+                }
+                GRuntime.Summary.AliveBots = Manager->GetAliveBotCount();
+                GRuntime.Summary.Kills = Kills;
+                GRuntime.Summary.Builds = Builds;
+            }
             const CustomBots::FMatchSummary& Summary = GRuntime.Summary;
             const FString States = CustomBots::FormatMatchStates(Summary);
             const FString Counters = CustomBots::FormatMatchCounters(Summary);
@@ -1252,6 +1274,18 @@ namespace CustomBots
 #if WITH_SERVER_CODE
         ++GRuntime.Summary.StormDamageTicks;
 #endif
+    }
+
+    void NoteStormDeath()
+    {
+#if WITH_SERVER_CODE
+        ++GRuntime.Summary.StormDeaths;
+#endif
+    }
+
+    uint32_t GetMatchSeed()
+    {
+        return GRuntime.MatchSeed;
     }
 
     bool IsEnabled()

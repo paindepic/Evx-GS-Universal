@@ -1,7 +1,7 @@
 # Checklist — test CustomBots du vendredi (Orlan)
 
 > [!WARNING]
-> **Projet en alpha — en construction et en test. Rien n'est garanti.**
+> **Projet en bêta — en construction et en test. Rien n'est garanti.**
 
 Manche de référence avec `bots_config.json` par défaut (ou
 `bots_config.example.json`), `debug` à `false`. Garder le journal serveur
@@ -297,3 +297,63 @@ visible, ce qui était attendu et la ligne de journal correspondante.
       absente, bot figé ou muet, double mouvement, téléportation, nombre de
       bots différent, équipe incorrecte, crash, boucle d'avertissements, log
       par tick, dépassement de budget durable ou point de tempête figé.
+
+---
+
+## Bêta v2.0.0-beta.1 — protocole de test en jeu d'Orlan (dans l'ordre)
+
+Builds exacts à tester : **10.40**, **12.41**, **13.40**, **14.60**, puis
+**14.30** s'il est disponible. `bots_config.json` par défaut (`debug: false`),
+journal serveur ouvert ; dérouler les points dans cet ordre.
+
+1. **Boot** (chaque build) — résultat attendu : le serveur démarre sans crash
+   ni spam ; une seule ligne par capacité absente ; aucune erreur
+   `CustomBots:`.
+2. **Entrée en match** — résultat attendu : bus, carte, saut et atterrissage.
+   Sur 10.40, chaque bot est piloté par son CustomBot de bout en bout ; sur
+   12.x / 13.40 / 14.x (bots Phoebe), le BT Epic garde l'échauffement, le bus
+   et le vol initial, puis une seule ligne `takes over` au sol par bot ; aucun
+   bot muet, aucun doublon de pawn.
+3. **Vraie sensation de joueurs** — résultat attendu : réaction ≤ 0,5 s,
+   strafes et sauts (≤ 30 m), mur au premier tir, édition de mur, build fight
+   et prise de hauteur, changements d'arme, rechargements, soins à couvert,
+   retraite sous 40 PV ou sans bouclier, aucun tir sans ligne de vue ni sur un
+   allié, cibles mobiles ratées, combats entre bots même sans joueur, aucun
+   bot planté plus de quelques secondes.
+4. **Un seul cerveau / aucun doublon** — résultat attendu : un bot touché ne
+   pose pas deux murs (base + CustomBots) ; un bot qui se soigne ne pose pas
+   de boîte de base en plus ; à l'arrivée sur un marqueur d'escouade, pas de
+   loot opportuniste de base hors état `Loot`/`Search` ; sur les builds Phoebe,
+   une faille ou un tremplin en cours de manche garde le bot sous CustomBots
+   (aucune ligne de rendu, aucun BT Epic relancé, aucun double mouvement).
+5. **Bilan de match** — résultat attendu : une ligne
+   `CustomBots: match summary: ...` avec `alive X, kills Y, builds Z, storm
+   deaths W, storm ...` ; nombres cohérents avec le tableau des scores et les
+   constructions visibles ; charge du tick de l'ordre de quelques
+   microsecondes par bot (budget 15 ms, 0 dépassement).
+6. **Variété d'une manche à l'autre** — résultat attendu : après relance
+   d'une manche, mêmes prénoms mais patterns de construction et choix
+   d'engagement différents (pas les mêmes murs/rampes ni les mêmes
+   trajectoires).
+7. **10.40** — résultat attendu : toutes les mécaniques déjà livrées (butin,
+   armes 10.40, pièges, véhicules, quêtes, tempête, spectateur, autohost,
+   rehost) + CustomBots sans doublon ; aucune nouvelle ligne d'avertissement.
+8. **12.41 (12.x)** — résultat attendu : pont Phoebe (bus/vol, inventaire
+   natif, équipes, respawn, rechargement, véhicule, tempête mobile, endgame,
+   mutateurs, objectifs de quête) ; `enabled: false` rend la main au BT Epic ;
+   nombre de pawns pilotés = nombre de bots vivants affichés.
+9. **13.40** — résultat attendu : carte Apollo, bus, tempête, eau et marées,
+   POI, coffres, armes, poissons/Flopper/mythiques, voitures et carburant
+   (montée et sortie d'un `Car`), zone Stark, pouvoirs Marvel, drones, règles
+   de match, ramassage via `ServerHandlePickupInfo`, supply drops et indicated
+   actors, RPC mutateur avec payload, toasts `HandleQuestUpdated`, retrait
+   créatif par `ItemToRemoveGuid`.
+10. **14.60 (proxy 14.30)** — résultat attendu : mêmes points que 13.40, en
+    notant tout écart (noms/signatures non vérifiés faute de SDK public).
+11. **14.30 (si disponible)** — résultat attendu : même passe rapide,
+    notamment `ClientNotifyMatchEntered` (structure), mutateur avec payload et
+    bot en voiture.
+12. **Non-régression et stabilité** — résultat attendu : retour au menu puis
+    relance d'une manche sans crash ni spam ; `enabled: false` strictement
+    inchangé ; aucun bot fantôme ou muet ; nombre de bots pilotés = bots
+    vivants affichés ; 100 bots + `testbot` dans la limite.

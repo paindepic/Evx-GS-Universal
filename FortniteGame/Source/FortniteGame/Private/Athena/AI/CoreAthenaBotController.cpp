@@ -1,6 +1,7 @@
 #include "pch.h"
 #if WITH_SERVER_CODE
 #include "Athena/FortAthenaVehicle.h"
+#include "CompatRules.h"
 #include "CustomBots/CustomBotsBuildFight.h"
 #include "CustomBots/CustomBotsBrain.h"
 #include "CustomBots/CustomBotsCombat.h"
@@ -2825,6 +2826,17 @@ void FCoreAthenaBotController::RefreshNative(float Now, bool bAllowTakeOver)
     const bool bInAircraft = Native->IsInAircraft();
     if (bInAircraft || Pawn->bIsSkydiving || Pawn->bIsParachuteOpen)
     {
+        if (FortCompat::BridgeKeepsNativeFlight(bNativeTakenOver, Pawn->bIsSkydiving || Pawn->bIsParachuteOpen, bInAircraft))
+        {
+            // A taken-over pawn pushed back into a skydive (rift, launch pad) stays with CustomBots' flight steering:
+            // Epic's tree never takes it back mid-match.
+            if (State != ECoreAthenaBotState::Skydiving)
+            {
+                BeginFreeFalling(Now);
+            }
+            State = ECoreAthenaBotState::Skydiving;
+            return;
+        }
         if (bNativeTakenOver)
         {
             ReleaseNative(L"flight");
@@ -2847,7 +2859,7 @@ void FCoreAthenaBotController::RefreshNative(float Now, bool bAllowTakeOver)
     {
         return;
     }
-    if (!CustomBots::IsEnabled() || bNativeSurplus)
+    if (FortCompat::IsEpicNativeBrainAllowed(CustomBots::IsEnabled(), bNativeSurplus, bNativeTakenOver))
     {
         // Epic owns this pawn (surplus, or CustomBots off): make sure its behavior tree runs, including after a
         // respawn where the game's own tree start could have been refused. Slow retry, single warning per bot.
@@ -3605,7 +3617,7 @@ void FCoreAthenaBotController::InitializeSkills(int32_t Level)
     int32_t EffectiveLevel = Level;
 #if WITH_SERVER_CODE
     EffectiveLevel = CustomBots::ResolveSkillLevel(BotIndex, Level);
-    CustomBotsSeed = CustomBots::BuildSeedForBot(BotIndex, CustomBots::GetConfig().BuildSeed);
+    CustomBotsSeed = CustomBots::BuildSeedForBot(BotIndex, CustomBots::GetMatchSeed());
 #endif
     CustomBotsSkillLevel = EffectiveLevel;
     AIBotSkills = FCoreAthenaBotManager::SkillsForLevel(EffectiveLevel);
@@ -5104,7 +5116,10 @@ void FCoreAthenaBotController::Tick(float Now, float DeltaSeconds)
                 {
                     bCustomWallQueued = CustomBotsTurboBuild(Now, AttackerPawn);
                 }
-                if (!bCustomDriving && !bOutside && !Pawn->bIsDBNO && !bCustomWallQueued && !DefensiveBuilding(Now, AttackerPawn) && AttackerPawn && AttackerPawn != CurrentTarget.Get() && AttackerPawn != LastSeenTarget.Get())
+                // CustomBots: the base defensive build and bunker no longer double the brain's first-hit wall; the
+                // CustomBots path above is the only builder (CustomBots off keeps the base reaction unchanged).
+                if (FortCompat::ShouldUseBaseDefensiveBuild(CustomBots::IsEnabled()) && !bCustomDriving && !bOutside && !Pawn->bIsDBNO && !bCustomWallQueued
+                    && !DefensiveBuilding(Now, AttackerPawn) && AttackerPawn && AttackerPawn != CurrentTarget.Get() && AttackerPawn != LastSeenTarget.Get())
                 {
                     Bunker(Now, AttackerPawn, true);
                 }
@@ -5429,7 +5444,7 @@ void FCoreAthenaBotController::Tick(float Now, float DeltaSeconds)
             Intent = L"objective";
         }
         // A squad's player marked the map: the bot goes there (an unarmed one arms itself first).
-        else if (bHasMapMarker && !bArmed && Loot(Now, 4000.0f))
+        else if (bHasMapMarker && !bArmed && FortCompat::ShouldUseBaseOpportunisticLoot(CustomBots::IsEnabled()) && Loot(Now, 4000.0f))
         {
             Intent = L"loot";
         }
@@ -5495,20 +5510,26 @@ void FCoreAthenaBotController::Tick(float Now, float DeltaSeconds)
     if (!bLoggedMovement && LandedTime > 0.0f && Now - LandedTime > 6.0f)
     {
         bLoggedMovement = true;
-        LogMovementDiagnostics();
+        if (FortCompat::ShouldLogBotStatus(CustomBots::IsEnabled(), CustomBots::GetConfig().bDebugLog))
+        {
+            LogMovementDiagnostics();
+        }
     }
 
     if (Now >= NextLogTime)
     {
         NextLogTime = Now + 20.0f;
-        AFortPawn* Target = CurrentTarget.Get();
-        UCharacterMovementComponent* Movement = MovementOf(Pawn, true);
-        const FVector Velocity = Movement ? static_cast<FVector>(Movement->Velocity) : FVector();
-        UE_LOG(LogAthenaBots, Log, TEXT("Battle Royale bots: %s at (%.0f, %.0f, %.0f) %ss, speed %.0f (max %.0f), mode %d, style %d, %s: %.0f health, %.0f shield, %d weapons, holding %s (%d loaded), target %s%s, %d shots (%d the game's), %d searched, %d jumps, %d doors, %d reloads, %d weapon changes, %d heals (%d healing items), %d swings, %d/%d/%d materials, %d shots stopped by walls, %d goal changes, %d POIs reached, %d hunts, %d bots let be"), *BotName,
-            LastKnownPosition.X, LastKnownPosition.Y, LastKnownPosition.Z, Intent, Velocity.Size(), MaxSpeedOf(Movement), Movement ? static_cast<int32_t>(Movement->MovementMode) : -1, PawnMovementStyleOf(Pawn),
-            *(bPathFollowing ? FString::Printf(L"on a path (%d paths, %d failed)", PathRequests, PathFailures) : FString::Printf(L"steering (%d paths, %d failed, %s)", PathRequests, PathFailures, SteerReason)), Pawn->GetHealth(), Pawn->GetShield(),
-            WeaponList.Num(), EquippedWeapon.Get() ? *NameOf(WeaponDataOf(EquippedWeapon.Get())) : L"nothing",
-            EquippedWeapon.Get() ? WeaponAmmoOf(EquippedWeapon.Get(), 0) : 0, Target ? *NameOf(Target) : L"none", bHasVisualLineOfSightOnTarget ? L" (in sight)" : L"", ShotsFired, NativeShots, ContainersSearched, Jumps, DoorsOpened, Reloads, WeaponSwitches, Heals, Consumables.Num(), Swings, Materials[0], Materials[1], Materials[2], BlockedShots, GoalChanges, POIsVisited, Hunts, BotsIgnored);
+        if (FortCompat::ShouldLogBotStatus(CustomBots::IsEnabled(), CustomBots::GetConfig().bDebugLog))
+        {
+            AFortPawn* Target = CurrentTarget.Get();
+            UCharacterMovementComponent* Movement = MovementOf(Pawn, true);
+            const FVector Velocity = Movement ? static_cast<FVector>(Movement->Velocity) : FVector();
+            UE_LOG(LogAthenaBots, Log, TEXT("Battle Royale bots: %s at (%.0f, %.0f, %.0f) %ss, speed %.0f (max %.0f), mode %d, style %d, %s: %.0f health, %.0f shield, %d weapons, holding %s (%d loaded), target %s%s, %d shots (%d the game's), %d searched, %d jumps, %d doors, %d reloads, %d weapon changes, %d heals (%d healing items), %d swings, %d/%d/%d materials, %d shots stopped by walls, %d goal changes, %d POIs reached, %d hunts, %d bots let be"), *BotName,
+                LastKnownPosition.X, LastKnownPosition.Y, LastKnownPosition.Z, Intent, Velocity.Size(), MaxSpeedOf(Movement), Movement ? static_cast<int32_t>(Movement->MovementMode) : -1, PawnMovementStyleOf(Pawn),
+                *(bPathFollowing ? FString::Printf(L"on a path (%d paths, %d failed)", PathRequests, PathFailures) : FString::Printf(L"steering (%d paths, %d failed, %s)", PathRequests, PathFailures, SteerReason)), Pawn->GetHealth(), Pawn->GetShield(),
+                WeaponList.Num(), EquippedWeapon.Get() ? *NameOf(WeaponDataOf(EquippedWeapon.Get())) : L"nothing",
+                EquippedWeapon.Get() ? WeaponAmmoOf(EquippedWeapon.Get(), 0) : 0, Target ? *NameOf(Target) : L"none", bHasVisualLineOfSightOnTarget ? L" (in sight)" : L"", ShotsFired, NativeShots, ContainersSearched, Jumps, DoorsOpened, Reloads, WeaponSwitches, Heals, Consumables.Num(), Swings, Materials[0], Materials[1], Materials[2], BlockedShots, GoalChanges, POIsVisited, Hunts, BotsIgnored);
+        }
     }
 #endif
 }
@@ -15896,7 +15917,7 @@ bool FCoreAthenaBotController::FollowMapMarker(float Now)
     // held it there for the whole circle (CoreV2 #275: "freeze and stand in place without a goal until the next zone").
     if (Dist2D(Location, MapMarkerGround) < 800.0f)
     {
-        if (Loot(Now, 1500.0f) || SearchContainer(Now, 1500.0f))
+        if (FortCompat::ShouldUseBaseOpportunisticLoot(CustomBots::IsEnabled()) && (Loot(Now, 1500.0f) || SearchContainer(Now, 1500.0f)))
         {
             return true;
         }
@@ -16565,8 +16586,12 @@ bool FCoreAthenaBotController::Heal(float Now)
         }
     }
     UE_LOG(LogAthenaBots, Log, TEXT("Battle Royale bots: %s starts using %s (%.0f health, %.0f shield, %.1f s)"), *BotName, *NameOf(Best), Health, Shield, HealUntil - Now);
-    // Sometimes it boxes itself in to heal (21.40's UFortAthenaAIBotEvaluator_Bunker, its HealingStatusKey).
-    Bunker(Now, nullptr, false);
+    // Sometimes it boxes itself in to heal (21.40's UFortAthenaAIBotEvaluator_Bunker, its HealingStatusKey). CustomBots
+    // owns the boxes (critical retreat, first-hit wall, build fight, tarp): the base bunker stays off.
+    if (FortCompat::ShouldUseBaseDefensiveBuild(CustomBots::IsEnabled()))
+    {
+        Bunker(Now, nullptr, false);
+    }
     return true;
 #else
     return false;
@@ -16874,6 +16899,10 @@ void FCoreAthenaBotController::OnPossesedPawnDied(AFortPlayerStateAthena* Killer
             DeathInfo.bInitialized = true;
         }
         PlayerState->ForceNetUpdate();
+    }
+    if (bStormDeath)
+    {
+        CustomBots::NoteStormDeath();
     }
     DropInventory();
     State = ECoreAthenaBotState::Dead;

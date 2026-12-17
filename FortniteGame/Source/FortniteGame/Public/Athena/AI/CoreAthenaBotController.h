@@ -436,6 +436,8 @@ public:
     // bot holds goes, nothing dropped. False when it held none.
     bool RemoveGrantedItem(UFortItemDefinition* Definition);
     int32_t GetKills() const { return Kills; }
+    // Building pieces this bot placed (BuildPiece), for the CustomBots end-of-match summary.
+    int32_t GetPiecesBuilt() const { return PiecesBuilt; }
     // The enemy the bot is fighting, the opponent it is heading for (Investigate), and the POI it is travelling to (an
     // index into the manager's spots, or -1).
     AFortPawn* GetCurrentTarget() const { return CurrentTarget.Get(); }

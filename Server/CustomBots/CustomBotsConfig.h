@@ -95,7 +95,8 @@ namespace CustomBots
         float BuildFightTurtleHealth = 25.0f;
         // Chance (0 to 1) that the low-health box family is picked when health is at or under the threshold.
         float BuildFightBoxChance = 0.12f;
-        // Match seed mixed into each bot's seed (0 = fixed default; the bot slot stays in the low byte).
+        // Base seed mixed into each bot's seed; a fresh random part is added at match init so each match differs
+        // (0 = random per match; the bot slot stays in the low byte).
         uint32_t BuildSeed = 0;
         // Build phases by living players (players + bots): none above LightAlive, light at or under LightAlive,
         // full at or under FullAlive. No timer is used.

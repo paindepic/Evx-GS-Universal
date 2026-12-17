@@ -218,10 +218,15 @@ Il compile le module CustomBots (g++) et vérifie les règles pures (dont
 `ChooseVehicleKind` avec `Car`) ainsi que `Core/Public/CompatRules.h` :
 choix du fallback de toast de quête (`SelfCompletedUpdatedQuest` /
 `HandleQuestUpdated`), portée et retrait du GUID créatif, payload de
-`ServerSelectMutatorItem` ; il valide
-aussi le JSON d'exemple. Résultat attendu : `CustomBots tests OK` et
-`bots_config.example.json OK`. Il ne compile pas les fichiers FortniteGame
-(MSVC/Windows), couverts par la CI GitHub Actions.
+`ServerSelectMutatorItem` ; il valide aussi les helpers de la bêta
+`v2.0.0-beta.1` (`ShouldUseBaseDefensiveBuild`,
+`ShouldUseBaseOpportunisticLoot`, `ShouldLogBotStatus`,
+`IsEpicNativeBrainAllowed`, `BridgeKeepsNativeFlight`), les compteurs
+`alive/kills/builds/storm deaths` de `FormatMatchCounters` et
+`BuildSeedForBot` (slot dans l'octet bas, graine de manche différente →
+patterns différents) ; il valide aussi le JSON d'exemple. Résultat attendu :
+`CustomBots tests OK` et `bots_config.example.json OK`. Il ne compile pas
+les fichiers FortniteGame (MSVC/Windows), couverts par la CI GitHub Actions.
 
 ## 7. Checklist de test en jeu pour Orlan
 
@@ -290,3 +295,42 @@ disponible ; garder les logs de boot et de match.
 - Build exact (CL), version DLL, crash éventuel avec la pile, lignes
   `missing`/`warning`/`error` du log, et pour chaque point ce qui diverge du
   vrai Fortnite de l'époque (carte, butin, tempête, voiture, pouvoir, bot).
+
+## 8. Bêta v2.0.0-beta.1 — un seul cerveau par pawn, tous builds
+
+- **Sélection du cerveau** : `CompatRules.h` porte les règles pures utilisées
+  par le contrôleur et lues par le test portable. Sous `CustomBots`, la
+  défense de base (`DefensiveBuilding`/`Bunker` sur dégâts et dans `Heal`) et
+  le loot opportuniste du marqueur (`Loot(4000)`, `Loot(1500)` /
+  `SearchContainer(1500)`) sont coupés : seuls les exécuteurs CustomBots (mur
+  au premier tir, retraite critique, boîte, tarp, états `Loot`/`Search`)
+  décident. `enabled: false` garde strictement le comportement d'origine.
+- **Un seul cerveau sur Phoebe (12.x et plus)** : `IsEpicNativeBrainAllowed`
+  n'autorise le BT Epic que si le pont ne possède pas le pawn (CustomBots
+  coupé ou bot en surplus) ; un pawn pris en main ne rend jamais la main au BT
+  avant la mort, la fin de match ou la désactivation.
+  `BridgeKeepsNativeFlight` garde un pawn pris en main remis en
+  chute/parachute (faille, tremplin) sous le vol CustomBots
+  (`BeginFreeFalling`) au lieu de le rendre à Epic. L'échauffement, le bus et
+  le saut initial restent Epic (ressources moteur) ; au sol, le CustomBot
+  décide jusqu'à la fin de manche.
+- **Par build** : 10.40 (pawns Core, aucun pont natif) ; 12.x (pont Phoebe) ;
+  13.40/14.60 (mêmes hooks de ramassage/mutateurs/indicateurs, `Car` en
+  véhicule, mêmes capacités CustomBots par présence/réflexion). Les variantes
+  sans SDK public (15.50, intermédiaires) n'installent un hook que si la
+  UFunction existe et que l'implémentation est un stub : une capacité absente
+  ne produit aucun paquet, seulement une ligne d'avertissement unique.
+- **Variété** : `GetMatchSeed()` mélange `combat.buildSeed` à une part
+  aléatoire tirée à `OnMatchInit` ; `InitializeSkills` transmet cette graine à
+  `BuildSeedForBot` (slot du bot dans l'octet bas). Chaque manche change les
+  patterns et les décisions d'engagement.
+- **Bilan** : `OnMatchEnded` remplit `AliveBots` (`GetAliveBotCount`), `Kills`
+  et `Builds` (somme sur `GetAllBots` de `GetKills()`/`GetPiecesBuilt()`) et
+  `StormDeaths` (`NoteStormDeath` depuis `OnPossesedPawnDied` quand
+  `DeathCause == OutsideSafeZone`) ; `FormatMatchCounters` les écrit en tête du
+  bilan.
+- **Non vérifié en jeu** : ces règles sont couvertes par le test portable et la
+  compilation CI uniquement ; le comportement réel (absence de double mur, vol
+  après faille, variété perçue d'une manche à l'autre, cohérence des compteurs)
+  reste à confirmer par Orlan (voir `docs/custom-bots/TEST_VENDREDI.md`, section
+  bêta).

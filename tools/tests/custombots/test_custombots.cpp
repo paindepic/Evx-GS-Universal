@@ -1058,6 +1058,30 @@ namespace
 
         Check(SelectMutatorPayload(false, 42) == 0, "12.41 ServerSelectMutatorItem ignores the payload register", __LINE__);
         Check(SelectMutatorPayload(true, 42) == 42, "13.40 ServerSelectMutatorItem forwards PayloadData", __LINE__);
+
+        // CustomBots enabled: the base defensive build, opportunistic loot and per-bot status log are off; with
+        // CustomBots off the base behavior and logs stay unchanged.
+        Check(ShouldUseBaseDefensiveBuild(false), "base defensive build runs without CustomBots", __LINE__);
+        Check(!ShouldUseBaseDefensiveBuild(true), "base defensive build off under CustomBots", __LINE__);
+        Check(ShouldUseBaseOpportunisticLoot(false), "base opportunistic loot runs without CustomBots", __LINE__);
+        Check(!ShouldUseBaseOpportunisticLoot(true), "base opportunistic loot off under CustomBots", __LINE__);
+        Check(ShouldLogBotStatus(false, false), "base status log runs without CustomBots", __LINE__);
+        Check(!ShouldLogBotStatus(true, false), "per-bot status log off in a normal CustomBots match", __LINE__);
+        Check(ShouldLogBotStatus(true, true), "debug turns the per-bot status log back on", __LINE__);
+
+        // Native Phoebe bridge: one brain per pawn. Epic's tree runs only when the bridge does not own the pawn;
+        // a taken-over pawn never runs it, even a surplus change cannot hand it back mid-match; a rift skydive stays
+        // with CustomBots' flight steering, an aircraft stays with Epic's bus.
+        Check(IsEpicNativeBrainAllowed(false, false, false), "CustomBots off: Epic owns the native pawn", __LINE__);
+        Check(!IsEpicNativeBrainAllowed(true, false, false), "CustomBots on: Epic tree stays off", __LINE__);
+        Check(IsEpicNativeBrainAllowed(true, true, false), "surplus native bot stays on Epic's tree", __LINE__);
+        Check(!IsEpicNativeBrainAllowed(true, false, true), "taken-over pawn never runs Epic's tree", __LINE__);
+        Check(!IsEpicNativeBrainAllowed(true, true, true), "taken-over pawn never runs Epic's tree as surplus", __LINE__);
+        Check(!IsEpicNativeBrainAllowed(false, false, true), "taken-over pawn with CustomBots off waits for the hand-back", __LINE__);
+        Check(BridgeKeepsNativeFlight(true, true, false), "taken-over skydive stays with CustomBots", __LINE__);
+        Check(!BridgeKeepsNativeFlight(false, true, false), "skydive before take-over stays with Epic", __LINE__);
+        Check(!BridgeKeepsNativeFlight(true, false, false), "grounded pawn is not a flight keep", __LINE__);
+        Check(!BridgeKeepsNativeFlight(true, true, true), "aircraft keeps Epic's bus", __LINE__);
     }
 
     void TestReactionsAndSummary()
@@ -1192,8 +1216,12 @@ namespace
 
         // Capped-event counters: all fields are formatted, including zeros, for the end-of-match summary.
         FMatchSummary Counters;
-        Check(FormatMatchCounters(Counters).ToStdString() == std::wstring(L"storm 0/0, damage 0, noise 0/0 clamped, accessors 0/0 warns, surplus 0, bt 0/0, budget 0"),
+        Check(FormatMatchCounters(Counters).ToStdString() == std::wstring(L"alive 0, kills 0, builds 0, storm deaths 0, storm 0/0, damage 0, noise 0/0 clamped, accessors 0/0 warns, surplus 0, bt 0/0, budget 0"),
             "counters format empty", __LINE__);
+        Counters.AliveBots = 12;
+        Counters.Kills = 13;
+        Counters.Builds = 14;
+        Counters.StormDeaths = 15;
         Counters.StormRotations = 1;
         Counters.StormDamageTicks = 2;
         Counters.DamageEvents = 3;
@@ -1205,8 +1233,12 @@ namespace
         Counters.BTStartFailures = 9;
         Counters.BTStopFailures = 10;
         Counters.BudgetOverruns = 11;
-        Check(FormatMatchCounters(Counters).ToStdString() == std::wstring(L"storm 1/2, damage 3, noise 4/5 clamped, accessors 6/7 warns, surplus 8, bt 9/10, budget 11"),
+        Check(FormatMatchCounters(Counters).ToStdString() == std::wstring(L"alive 12, kills 13, builds 14, storm deaths 15, storm 1/2, damage 3, noise 4/5 clamped, accessors 6/7 warns, surplus 8, bt 9/10, budget 11"),
             "counters format all fields", __LINE__);
+
+        // Build seed variety: the bot slot stays in the low byte, and a new match seed changes every bot's patterns.
+        Check(BuildSeedForBot(3, 0x11223300u) == 0x11223303u, "build seed keeps the bot lane", __LINE__);
+        Check(BuildSeedForBot(3, 0x11223300u) != BuildSeedForBot(3, 0x44556600u), "build seed varies with the match seed", __LINE__);
 
         // Moving-circle storm target: recomputed from the live circles (not a fixed cached point).
         const FVector CurrentCenter(0.0f, 0.0f, 0.0f);

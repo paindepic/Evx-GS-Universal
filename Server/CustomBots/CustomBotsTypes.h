@@ -61,6 +61,12 @@ namespace CustomBots
         int32_t BTStartFailures = 0;
         int32_t BTStopFailures = 0;
         int32_t BudgetOverruns = 0;
+        // Match outcome, filled from the live bots when the match ends: bots still in the match, eliminations made by
+        // the bots, building pieces placed and eliminations caused by the storm.
+        int32_t AliveBots = 0;
+        int32_t Kills = 0;
+        int32_t Builds = 0;
+        int32_t StormDeaths = 0;
     };
 
     // Counts one entry into State (None and out-of-range states are ignored).

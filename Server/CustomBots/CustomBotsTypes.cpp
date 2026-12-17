@@ -62,7 +62,15 @@ namespace CustomBots
     FString FormatMatchCounters(const FMatchSummary& Summary)
     {
         FString Text;
-        Text += L"storm ";
+        Text += L"alive ";
+        Text += std::to_wstring(Summary.AliveBots).c_str();
+        Text += L", kills ";
+        Text += std::to_wstring(Summary.Kills).c_str();
+        Text += L", builds ";
+        Text += std::to_wstring(Summary.Builds).c_str();
+        Text += L", storm deaths ";
+        Text += std::to_wstring(Summary.StormDeaths).c_str();
+        Text += L", storm ";
         Text += std::to_wstring(Summary.StormRotations).c_str();
         Text += L"/";
         Text += std::to_wstring(Summary.StormDamageTicks).c_str();

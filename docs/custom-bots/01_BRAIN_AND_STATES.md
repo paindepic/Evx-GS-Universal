@@ -487,9 +487,31 @@ cerveau, jusqu'à `Wander` (toujours possible) :
 - Les fonctions de base sans état dans le cerveau restent des exécuteurs ou
   des priorités de base : objectif de mode (`GoForObjectivePickup`), marqueur
   d'escouade (`FollowMapMarker`), chasse aux boss MANG, poursuite du dernier
-  ennemi vu, bunker (`HideEndTime`), soin (`Heal`), réanimation
-  (`ReviveTeammate`), déblocage (`Harvest`/`TryToUnstuck`), perception
-  (`UpdateCurrentTarget`), combat (`RangeAttack`/`ManageWeapon`).
+  ennemi vu, soin (`Heal`), réanimation (`ReviveTeammate`), déblocage
+  (`Harvest`/`TryToUnstuck`), perception (`UpdateCurrentTarget`), combat
+  (`RangeAttack`/`ManageWeapon`).
+- **v2.0.0-beta.1 — aucun doublon de base sous CustomBots** : `CompatRules.h`
+  porte `ShouldUseBaseDefensiveBuild`, `ShouldUseBaseOpportunisticLoot` et
+  `ShouldLogBotStatus`. Quand CustomBots est actif, la réaction aux dégâts
+  n'appelle plus `DefensiveBuilding` ni `Bunker`, `Heal` ne pose plus la boîte
+  de base, le marqueur d'escouade ne déclenche plus `Loot(4000)` /
+  `Loot(1500)` / `SearchContainer(1500)`, et le statut par bot toutes les 20 s
+  ainsi que `LogMovementDiagnostics` ne s'écrivent plus hors `debug: true`.
+  `CustomBots` désactivé garde tout inchangé.
+- **Pont Phoebe (v2.0.0-beta.1)** : `IsEpicNativeBrainAllowed` n'autorise le
+  BT Epic que si le pont ne possède pas le pawn (CustomBots coupé ou bot en
+  surplus) ; `BridgeKeepsNativeFlight` garde un pawn pris en main remis en
+  chute/parachute (faille, tremplin) sous le vol CustomBots (`BeginFreeFalling`)
+  au lieu de le rendre à Epic. L'échauffement, le bus et le vol initial
+  restent Epic ; au sol, le CustomBot décide jusqu'à la fin de la manche.
+- **Variété et bilan (v2.0.0-beta.1)** : `CustomBots::GetMatchSeed()` mélange
+  `combat.buildSeed` à une part aléatoire tirée à `OnMatchInit` ;
+  `InitializeSkills` transmet cette graine à `BuildSeedForBot` (slot dans
+  l'octet bas), donc chaque manche change les patterns et engagements. À
+  `OnMatchEnded`, `FMatchSummary` porte `AliveBots`, `Kills`, `Builds` et
+  `StormDeaths` (`NoteStormDeath` sur mort `OutsideSafeZone`), affichés en
+  tête par `FormatMatchCounters` (`alive X, kills Y, builds Z, storm deaths
+  W, ...`).
 - `CustomBots` désactivé : `ShouldHeadForSafeZone`, l'ordre de base de
   `ChooseGoal` et les branches opportunistes restent strictement inchangés
   (10.40, 12.41 et builds 1.1+).
@@ -820,6 +842,10 @@ Intégration des exécuteurs (mise à jour) :
   tempête pilotée par l'état `Storm` seul, `Storm` suit le focus
   `StormMoveTarget`, `StayWithTeam` suit le focus `Regroup`, branches
   opportunistes `Loot(1500)`/`SearchContainer(1500/5000)` coupées ;
+- **bêta v2.0.0-beta.1** : doublons de base coupés sous CustomBots (défense,
+  boîte de soin, loot opportuniste du marqueur, logs de statut par bot hors
+  debug) via `CompatRules.h`, vol pris en main conservé sur Phoebe, graine par
+  manche (`GetMatchSeed`) et bilan vivants/kills/constructions/morts tempête ;
 - `CustomBotsRuntime` pousse à chaque tick cérébral une directive au
   contrôleur (`SetCustomBotsDirective`) : état, point de focus, soin,
   turbo-build, endgame tarp, matériaux ;

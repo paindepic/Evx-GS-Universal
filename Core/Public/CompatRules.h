@@ -42,4 +42,35 @@ namespace FortCompat
     {
         return bSignatureHasPayload ? PayloadData : 0;
     }
+
+    // CustomBots enabled: the brain owns the decisions, so the base controller's defensive build, opportunistic loot
+    // and per-bot status logs stay off (the CustomBots equivalents and the debug switch drive them).
+    inline bool ShouldUseBaseDefensiveBuild(bool bCustomBotsEnabled)
+    {
+        return !bCustomBotsEnabled;
+    }
+
+    inline bool ShouldUseBaseOpportunisticLoot(bool bCustomBotsEnabled)
+    {
+        return !bCustomBotsEnabled;
+    }
+
+    inline bool ShouldLogBotStatus(bool bCustomBotsEnabled, bool bDebugLog)
+    {
+        return !bCustomBotsEnabled || bDebugLog;
+    }
+
+    // Native Phoebe bridge: Epic's behavior tree may run only while the bridge does not own the pawn (CustomBots off,
+    // or a surplus bot over the limit). A taken-over pawn never runs Epic's tree beside the CustomBots brain.
+    inline bool IsEpicNativeBrainAllowed(bool bCustomBotsEnabled, bool bNativeSurplus, bool bNativeTakenOver)
+    {
+        return !bNativeTakenOver && (!bCustomBotsEnabled || bNativeSurplus);
+    }
+
+    // Native Phoebe bridge: once the bridge owns the pawn, a skydive or glide (rift, launch pad) stays with the
+    // CustomBots flight steering instead of handing the pawn back to Epic's tree. An aircraft keeps Epic's bus.
+    inline bool BridgeKeepsNativeFlight(bool bNativeTakenOver, bool bSkydivingOrParachute, bool bInAircraft)
+    {
+        return bNativeTakenOver && bSkydivingOrParachute && !bInAircraft;
+    }
 }

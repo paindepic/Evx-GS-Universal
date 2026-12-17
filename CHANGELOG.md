@@ -1,6 +1,51 @@
 # Changelog — Evx (EvolutionX)
 
-> **Projet en alpha — en construction et en test. Rien n'est garanti.**
+> **Projet en bêta — en construction et en test. Rien n'est garanti.**
+
+## [v2.0.0-beta.1] — 17 décembre 2026
+
+### CustomBots — première bêta : un seul cerveau, variations par manche, bilan complet
+
+- **Doublons de base supprimés sous CustomBots** : la réaction aux dégâts
+  n'appelle plus `DefensiveBuilding` ni `Bunker` (le mur au premier tir, la
+  boîte et la retraite restent décidés par `CustomBotsTurboBuild`,
+  `CustomBotsCriticalRetreat` et `CustomBotsEndgameTarp`), `Heal` ne pose plus
+  la boîte de base, et les branches de loot opportuniste du marqueur
+  d'escouade (`Loot(4000)`, `Loot(1500)`/`SearchContainer(1500)` à l'arrivée)
+  sont coupées. Helpers purs dans `Core/Public/CompatRules.h` :
+  `ShouldUseBaseDefensiveBuild`, `ShouldUseBaseOpportunisticLoot` ;
+  `CustomBots` désactivé garde le comportement de base strictement inchangé.
+- **Logs par bot** : le statut toutes les 20 s et `LogMovementDiagnostics` ne
+  s'écrivent plus en match CustomBots normal (`ShouldLogBotStatus`), sauf avec
+  `debug: true` (ou CustomBots désactivé). Une seule ligne d'avertissement par
+  capacité absente reste la règle.
+- **Pont Phoebe — jamais de retour à Epic en vol** : un pawn pris en main puis
+  remis en chute/parachute (faille, tremplin) reste piloté par le vol
+  CustomBots (`BridgeKeepsNativeFlight`, `BeginFreeFalling`), sans rendre la
+  main au BT Epic avant l'atterrissage ; `IsEpicNativeBrainAllowed` formalise
+  la règle « BT Epic seulement si le pont ne possède pas le pawn ». Le bus et
+  l'échauffement restent Epic (moteur), le sol est CustomBots jusqu'à la fin
+  de manche.
+- **Variété d'une manche à l'autre** : graine de manche (`GetMatchSeed`) =
+  `buildSeed` configuré mélangé à une part aléatoire (temps + `FMath::Rand`)
+  tirée à `OnMatchInit` ; `InitializeSkills` prend la graine de la manche, le
+  slot du bot restant dans l'octet bas. Chaque manche change donc les patterns
+  de construction et les décisions d'engagement de chaque bot.
+- **Bilan de manche** : `FMatchSummary` porte `AliveBots`, `Kills`, `Builds`
+  et `StormDeaths` (bots encore en match, éliminations des bots, pièces
+  construites via `GetPiecesBuilt`, morts hors zone sûre via `NoteStormDeath`
+  dans `OnPossesedPawnDied`), remplis à `OnMatchEnded` depuis
+  `GetAliveBotCount()`, `GetKills()` et `GetPiecesBuilt()` ;
+  `FormatMatchCounters` les affiche en tête (`alive X, kills Y, builds Z,
+  storm deaths W, ...`).
+- **Tests portables** : `TestCompatRules` couvre les 5 nouveaux helpers (dont
+  l'absence de double cerveau : CustomBots on/off, surplus, pawn pris en
+  main), `TestReactionsAndSummary` couvre les nouveaux compteurs et
+  `BuildSeedForBot` (slot dans l'octet bas, graines de manches différentes →
+  patterns différents). Vérification : `bash tools/tests/custombots/run_tests.sh`
+  vert (charge 99 bots : 1 800 ticks, 178 200 mises à jour cerveau, tick
+  moyen 0,0030 ms, max 0,0558 ms, budget 15 ms, 0 report) et `git diff
+  --check` propre ; compilation MSVC (CI) et test en jeu non effectués ici.
 
 ## [v1.14.0] — 17 décembre 2026
 

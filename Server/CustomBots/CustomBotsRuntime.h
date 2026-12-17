@@ -35,6 +35,12 @@ namespace CustomBots
     void NoteSurplusBots(int32_t Count);
     void NoteStormRotation();
     void NoteStormDamage();
+    // A bot eliminated by the storm (its death cause is OutsideSafeZone), counted for the match summary.
+    void NoteStormDeath();
+
+    // The match's build seed: bots_config.json buildSeed mixed with a random part chosen at match init, so each match
+    // gives every bot new building patterns and engagement choices.
+    uint32_t GetMatchSeed();
 
     bool IsEnabled();
 
