@@ -11,6 +11,25 @@ namespace CustomBots
     constexpr int32_t BuildPatternBookSize = 12;
     constexpr int32_t BuildPatternMaxSteps = 4;
     constexpr int32_t BuildPatternMaxPieces = 8;
+    struct FBuildStep;
+    // One building level is 384 uu (the player building grid). A rush ramp never passes the build's height limit
+    // (maxRampFloors, 1 to 3 levels by default, capped at MaxBuildHeightLevels).
+    constexpr float BuildLevelHeight = 384.0f;
+    constexpr int32_t MaxBuildHeightLevels = 3;
+
+    // The highest ramp level the build allows, clamped to 1..MaxBuildHeightLevels.
+    int32_t MaxRushRampLevelsForBuild(int32_t MaxFloors);
+    // Whether the rush ramp can go up one more level from CurrentLevel.
+    bool CanRaiseRushRamp(int32_t CurrentLevel, int32_t MaxLevel);
+    // The climb stops once the target height is reached or the build's max height is reached; the bot then engages.
+    bool ShouldStopRushRamp(bool bTargetHeightReached, int32_t CurrentLevel, int32_t MaxLevel);
+    // Height in world units of a ramp stack of Levels levels.
+    float RushRampHeightUnits(int32_t Levels);
+    // Levels needed to reach HeightDelta, never more than the build's max height (0 when no ramp is needed).
+    int32_t RushRampLevelsToTarget(float HeightDelta, int32_t MaxFloors);
+    // One chained rush step (ramp + wall + floor) at Level, or no piece when the height limit is reached.
+    FBuildStep BuildRushRampStep(int32_t Level, int32_t MaxLevel, bool bEnemyAbove, int32_t Variant);
+    // (defined after FBuildStep below)
 
     // Build pacing is based on the number of living players (players + bots), never on a timer.
     enum class EBuildPhase : uint8_t
@@ -115,6 +134,8 @@ namespace CustomBots
         bool bHasWeapon = false;
         bool bHasSniper = false;
         int32_t Materials = 0;
+        bool bShotgunRush = false;
+        float HeightDelta = 0.0f;
     };
 
     struct FBuildFightDecision

@@ -187,6 +187,64 @@ namespace CustomBots
         return BuildPhaseForAlive(AlivePlayers, LightAlive, FullAlive) != EBuildPhase::None;
     }
 
+    FAttackPlan ChooseAttackPlan(float Distance, float HeightDelta, bool bEnemyVisible, bool bHasCover, bool bShotgunRush, uint32_t Seed, int32_t Counter)
+    {
+        FAttackPlan Plan;
+        uint32_t Hash = Seed * 2654435761u ^ (static_cast<uint32_t>(Counter + 1) * 40503u) ^ 0x9E3779B9u;
+        Hash ^= Hash >> 16;
+        Hash *= 0x7FEB352Du;
+        Hash ^= Hash >> 15;
+        const int32_t Roll = static_cast<int32_t>(Hash % 100u);
+        Plan.Side = (Hash & 0x100u) ? 1 : -1;
+        Plan.LateralOffset = 220.0f + static_cast<float>(Hash % 280u);
+        const float SafeDistance = FMath::Max(Distance, 0.0f);
+        if (!bEnemyVisible || bHasCover || HeightDelta > 120.0f)
+        {
+            // Covered or elevated enemy: come from the side or over the top, never straight through the cover.
+            Plan.Approach = (Roll % 100 < 55) ? EAttackApproach::Overhead : EAttackApproach::Flank;
+        }
+        else if (bShotgunRush && SafeDistance <= 900.0f)
+        {
+            // Point-blank shotgun: mostly frontal, sometimes offset to keep the enemy's aim off balance.
+            Plan.Approach = Roll < 65 ? EAttackApproach::Frontal : EAttackApproach::Flank;
+        }
+        else if (Roll < 35)
+        {
+            Plan.Approach = EAttackApproach::Frontal;
+        }
+        else if (Roll < 75)
+        {
+            Plan.Approach = EAttackApproach::Flank;
+        }
+        else
+        {
+            Plan.Approach = EAttackApproach::Overhead;
+        }
+        Plan.bUseRamp = Plan.Approach == EAttackApproach::Overhead;
+        return Plan;
+    }
+
+    float ShotgunRushRange(float ShotgunRange, bool bEnemyVisible)
+    {
+        const float SafeRange = FMath::Clamp(ShotgunRange, 500.0f, 4000.0f);
+        return bEnemyVisible ? FMath::Max(3000.0f, SafeRange * 2.5f) : 2000.0f;
+    }
+
+    bool ShouldShotgunRush(bool bEnemyPresent, bool bHasShotgun, float Distance, float ShotgunRange, bool bEnemyVisible, bool bEnabled)
+    {
+        return bEnabled && bEnemyPresent && bHasShotgun && Distance >= 0.0f && Distance <= ShotgunRushRange(ShotgunRange, bEnemyVisible);
+    }
+
+    bool ShouldCloseQuarterEdit(float Distance, bool bEnemyVisible, bool bLineOfSight, float Now, float NextEditAt, bool bConfigEnabled)
+    {
+        return bConfigEnabled && bEnemyVisible && Distance >= 0.0f && Distance <= 1200.0f && Now >= NextEditAt && (bLineOfSight || Distance <= 900.0f);
+    }
+
+    bool CanFireAtTarget(bool bLineOfSight, bool bAllyInLine, bool bBoxTake, bool bCustomBotsEnabled)
+    {
+        return !bAllyInLine && (!bCustomBotsEnabled || bLineOfSight || bBoxTake);
+    }
+
     bool ShouldSwapToSmg(const FCombatMemory& Memory, float Distance, float ShotgunRange, bool bHasShotgun, bool bHasSmg, float Now)
     {
         if (Distance > ShotgunRange || !bHasSmg)

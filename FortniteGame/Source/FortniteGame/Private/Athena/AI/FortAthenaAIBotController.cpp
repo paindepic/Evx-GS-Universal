@@ -4,6 +4,8 @@
 #include "Athena/AI/AthenaAISystem.h"
 #include "Athena/AI/AthenaNavSystem.h"
 #include "Athena/AI/CoreAthenaBotManager.h"
+#include "CustomBots/CustomBotsConfig.h"
+#include "CustomBots/CustomBotsRuntime.h"
 #include "Athena/AI/FortAthenaAIBotCustomizationData.h"
 #include "Athena/AI/FortAthenaAIBotEvaluator_Loot.h"
 #include "Athena/AI/FortAthenaBTService_PickUpLoot.h"
@@ -434,6 +436,12 @@ static FString DescribePath(AActor* Controller, const FVector& Start, const FVec
 
 bool AFortAthenaAIBotController::RunBehaviorTree(UObject* BTAsset)
 {
+    // CustomBots owns this bot: Epic's behavior tree never starts on it (warmup, bus, respawn, revive, rift).
+    const FCoreAthenaBotManager* const CoreBots = FCoreAthenaBotManager::Get();
+    if (CoreBots && CoreBots->IsNativeBotTakenOver(this) && CustomBots::IsEnabled())
+    {
+        return false;
+    }
     if (!Natives::AFortAthenaAIBotController_StartBehaviorTree)
     {
         return false;
@@ -548,7 +556,8 @@ bool AFortAthenaAIBotController::ExitAircraft()
     Reflection::FParams SkydiveParams(BeginSkydivingFunction, true);
     const bool bSkydive = BotPawn && BeginSkydivingFunction && SkydiveParams.Set(L"bFromBus", true) && SkydiveParams.Call(reinterpret_cast<UObject*>(BotPawn));
     const bool bWasRunning = IsBrainRunning(Self);
-    if (!bWasRunning)
+    const FCoreAthenaBotManager* const CoreBots = FCoreAthenaBotManager::Get();
+    if (!bWasRunning && !(CoreBots && CoreBots->IsNativeBotTakenOver(this) && CustomBots::IsEnabled()))
     {
         RunBehaviorTree(nullptr);
     }

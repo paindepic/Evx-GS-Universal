@@ -46,9 +46,11 @@ vivants. Au-dessus de `buildPhaseLightAlive` : **rien** (aucun build, aucun
 build fight). Sous `buildPhaseLightAlive` : patterns **légers** (mur simple,
 rampe courte, remplacement de mur). Sous `buildPhaseFullAlive` : patterns
 **complets** (toutes les familles). Aucun chrono ni phase de tempête n'est
-utilisé. Les constructions défensives (`DefensiveBuilding`, `Bunker`,
-`CustomBotsTurboBuild`, remplacement du mur, boîte de retraite) suivent les
-mêmes seuils.
+utilisé. Exception (v2.1.0) : un rush au fusil à pompe peut construire ses
+rampes de rush même hors phase, dans la limite de hauteur du build (voir
+« Rush pompe et hauteur de rampe »). Les constructions défensives
+(`DefensiveBuilding`, `Bunker`, `CustomBotsTurboBuild`, remplacement du mur,
+boîte de retraite) suivent les mêmes seuils.
 
 Une cible non visible et qui ne tire pas n'est chassée que jusqu'à 18 m
 (`Reach` plafonné) : le bot garde ses matériaux pour un combat qu'il voit.
@@ -77,6 +79,23 @@ Ordre des tests :
 Le pattern est ensuite choisi parmi les 12 patterns du bot pour la famille et
 l'index `PatternCounter + (Seed & 1)` : les bots varient leurs enchaînements
 au lieu de répéter le même.
+
+### Rush pompe et hauteur de rampe (v2.1.0)
+
+Pendant un rush au fusil à pompe (`bShotgunRush`), `ChooseBuildFight` accepte
+l'engagement même hors phase de vivants et tire une famille à rampe
+(`jump-fight` 55 %, `ramp-height-fire` 30 %, `ramp-wall-high-ground` 15 %).
+Les helpers purs fixent la limite de hauteur du build : `BuildLevelHeight =
+384 uu`, `MaxBuildHeightLevels = 3`, `MaxRushRampLevelsForBuild(maxRampFloors)`
+borne à 1-3 niveaux, `RushRampHeightUnits(levels)` donne la hauteur en unités
+(3 niveaux = 1152 uu), `RushRampLevelsToTarget(HeightDelta, maxFloors)` donne
+les niveaux nécessaires sans jamais dépasser le plafond, `CanRaiseRushRamp` et
+`ShouldStopRushRamp` arrêtent la montée. `BuildRushRampStep(niveau, max,
+ennemiAuDessus, variante)` produit une marche chaînée **rampe + mur +
+plancher** (déplacement `Push` ou `PushJump`). Dans l'exécuteur, les rampes
+d'un rush ne sont posées que si le plan d'attaque est `Overhead` et que le
+niveau reste sous le plafond du build et sous la hauteur nécessaire ; à la
+limite (ou en plan frontal/flanc), la rampe est omise et le bot engage.
 
 ## 4. Génération et familles
 

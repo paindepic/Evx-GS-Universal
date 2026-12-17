@@ -2,6 +2,54 @@
 
 > **Projet en bêta — en construction et en test. Rien n'est garanti.**
 
+## [v2.1.0] — 17 décembre 2026
+
+### CustomBots — combat de vrais joueurs et prise en main complète Phoebe
+
+- **Rush agressif au fusil à pompe** : dès qu'un ennemi (joueé ou bot) est
+  connu à portée de pompe (ou rapidement atteignable), le bot équipe sa pompe
+  et fonce sur lui sans hésiter ni rester à distance (`ShouldShotgunRush`,
+  `ShotgunRushRange`), tire dès qu'il est à portée, saute et strafe ; aucun
+  bot ne reste passif avec une cible. Les bots s'attaquent entre eux avec la
+  même logique.
+- **Rampes de rush continues** : en rush, le bot enchaîne rampe + mur +
+  plancher (`BuildRushRampStep`) vers la cible, dans la limite de hauteur du
+  build (`maxRampFloors`, plafond 3 niveaux de 384 uu = 1152 uu ;
+  `MaxRushRampLevelsForBuild`, `RushRampLevelsToTarget`, `CanRaiseRushRamp`,
+  `ShouldStopRushRamp`, `RushRampHeightUnits`) ; à la hauteur max ou une fois
+  la hauteur de la cible atteinte, la montée s'arrête et le bot engage.
+- **Attaque frontale ou décalée** : `ChooseAttackPlan` choisit de face, de
+  flanc (côté décalé) ou par-dessus (rampe) selon le couvert, la hauteur et
+  l'orientation, avec la graine de manche et un compteur par combat ; le rush
+  pompe à bout portant reste majoritairement frontal. Même logique sur tous
+  les builds (10.40, 12.41, 13.40, 14.60).
+- **Combat rapproché** : saut et strafe en fight, pompe prioritaire au rush,
+  édition d'un mur allié ou adverse à courte portée même hors focus Hunt
+  (`ShouldCloseQuarterEdit`), et règle de tir unique `CanFireAtTarget` :
+  jamais sans ligne de vue (sauf boîte adverse prise) ni sur un allié, y
+  compris pendant le rush.
+- **Prise en main complète Phoebe (12.x, 13.40, 14.x)** : le pont prend le
+  pawn dès le départ de la manche (échauffement, bus, vol de départ, chute,
+  parachute) et ne le rend plus à Epic avant la mort, la fin de manche ou
+  `enabled: false`. Le vol du bus jusqu'à l'atterrissage est piloté par le
+  CustomBot : plan de vol et POI (`UpdateFlightPath` inclut les bots natifs),
+  heure de saut optimale, sortie du bus (`TickNativeAircraft`), descente et
+  parachute vers le POI (`FreeFalling`). Le BT Epic ne peut plus reprendre la
+  main : `RunBehaviorTree` est bloqué pour un bot possédé, `ExitAircraft` ne
+  relance plus le BT, `RestartBrainOf` de l'embarquement est sauté,
+  `RefreshNative` arrête tout BT relancé et conserve la propriété après une
+  mort/respawn, faille, tremplin ou réanimation ; `enabled: false` rend la
+  main au BT de base (`ReleaseNative`, `StartNativeBrain`).
+- **Tests portables** : `TestCompatRules` couvre la prise en main dès le
+  départ et la conservation de propriété ; `TestPlayerCombatAndTakeover`
+  couvre le choix de mode d'attaque (déterminisme, variété, couvert/hauteur),
+  le rush pompe, l'édition rapprochée, la règle de tir, la hauteur de rampe
+  et l'enchaînement rampe + mur + plancher. Vérification : `bash
+  tools/tests/custombots/run_tests.sh` vert (99 bots, 1 800 ticks, 178 200
+  mises à jour cerveau, tick moyen 0,0046 ms, max 2,07 ms, budget 15 ms, 0
+  report) et `git diff --check` propre ; compilation MSVC (CI) et test en jeu
+  non effectués ici.
+
 ## [v2.0.0-beta.1] — 17 décembre 2026
 
 ### CustomBots — première bêta : un seul cerveau, variations par manche, bilan complet

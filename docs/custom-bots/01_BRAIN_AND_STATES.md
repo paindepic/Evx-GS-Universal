@@ -89,24 +89,28 @@ fichiers partagés est entourée de `#if WITH_SERVER_CODE`.
   `BP_Phoebe_Mutator_C` via `AFortAthenaAIBotController` sont enregistrés dans
   `FCoreAthenaBotManager::NativeBots` (à la configuration du bot et par scan
   périodique). Chaque wrapper `FCoreAthenaBotController` (`bNativeBridge`)
-  laisse le BT Epic gérer l'échauffement, le bus, le skydive et l'atterrissage.
-  La prise en main est différée au tick du manager suivant la configuration
-  native (`OnNativeConfigured` ne prend pas le relais pendant
-  `SetStartupInventory`) et n'a lieu qu'au sol, hors avion, hors skydive et
-  hors parachute, quand le pawn marche (`MoveWalking`). `StopNativeBrain()`
-  n'arrête plus le mouvement du contrôleur avant confirmation : il appelle
-  `StopLogic` avec `Reason` (Safe stop) et vérifie `IsRunning`/`IsPaused`.
-  Tant que l'arrêt n'est pas confirmé, Epic garde le pilotage (le bot bouge et
-  combat, jamais figé), le pont vérifie l'arrêt à chaque tick, retente
-  `StopLogic` toutes les 2 s et n'avertit qu'une fois après deux échecs ;
-  `StopMovement` n'est appelé qu'une fois l'arrêt confirmé. Au sol,
-  `RefreshNative` garantit aussi qu'un pawn surplus ou quand CustomBots est
-  désactivé a bien son BT Epic lancé (`StartNativeBrain`), y compris après un
-  respawn ou un refus de démarrage natif ; les avertissements restent uniques
-  sur toute la manche. Une fois pris en relais, un saut, une chute
-  ou un véhicule ne relâche pas le pawn (pas de double cerveau) ; le pont
-  relâche la main sur échauffement, skydive/parachute, avion, CustomBots
-  désactivé, surplus, mort du pawn, disparition du contrôleur ou fin de match.
+  **prend le pawn en main dès le début de la manche** (v2.1.0) :
+  échauffement, bus, vol de départ, chute, parachute et sol sont pilotés par
+  le CustomBot. La prise en main a lieu au tick du manager suivant
+  `OnNativeConfigured` (la configuration native termine `SetStartupInventory`
+  et démarre le BT, que `StopNativeBrain` arrête aussitôt) ; aucun état de
+  pawn (vol, avion, échauffement) ne la diffère plus. `StopNativeBrain()`
+  appelle `StopLogic` avec `Reason` (Safe stop) et vérifie
+  `IsRunning`/`IsPaused` ; la propriété reste tenue même si l'arrêt est encore
+  en cours, `RunBehaviorTree` refuse alors tout démarrage du BT Epic et
+  `RefreshNative` retente l'arrêt à chaque tick. Le BT Epic ne reprend jamais
+  la main avant la mort, la fin de manche ou `enabled: false` :
+  `ExitAircraft` ne relance plus le BT, `PlaceBotsInAircraft` ne redémarre pas
+  celui des pawns possédés, `RefreshNative` arrête toute relance (faille,
+  tremplin, respawn, réanimation, `RestartLogic`) et conserve la propriété
+  après une mort (`OnNativePawnLost`) pour reprendre le pawn suivant. Le bus
+  est piloté par le CustomBot : `UpdateFlightPath` assigne aussi un POI et
+  l'heure de saut optimale aux bots natifs, `TickNativeAircraft` saute et
+  `FreeFalling` descend vers le POI. `RefreshNative` garantit aussi qu'un pawn
+  surplus ou quand CustomBots est désactivé a bien son BT Epic lancé
+  (`StartNativeBrain`, `ReleaseNative` sur `enabled: false` ou fin de match) ;
+  les avertissements restent uniques sur toute la manche. Un saut, une chute
+  ou un véhicule ne relâche pas le pawn (pas de double cerveau).
   L'inventaire natif est importé dans l'état virtuel du cerveau avec ses GUIDs
   d'origine (pioche conservée, armes, soins, utilitaires, pièges, munitions,
   matériaux) : aucun item natif n'est supprimé ni recréé. Le tick du
@@ -502,8 +506,10 @@ cerveau, jusqu'à `Wander` (toujours possible) :
   BT Epic que si le pont ne possède pas le pawn (CustomBots coupé ou bot en
   surplus) ; `BridgeKeepsNativeFlight` garde un pawn pris en main remis en
   chute/parachute (faille, tremplin) sous le vol CustomBots (`BeginFreeFalling`)
-  au lieu de le rendre à Epic. L'échauffement, le bus et le vol initial
-  restent Epic ; au sol, le CustomBot décide jusqu'à la fin de la manche.
+  au lieu de le rendre à Epic. **v2.1.0** : la prise en main a lieu dès le
+  début de la manche (échauffement, bus, vol, chute, parachute) et le BT Epic
+  ne reprend jamais la main avant la mort, la fin de manche ou `enabled: false` ;
+  le bus et la descente vers le POI sont pilotés par le CustomBot.
 - **Variété et bilan (v2.0.0-beta.1)** : `CustomBots::GetMatchSeed()` mélange
   `combat.buildSeed` à une part aléatoire tirée à `OnMatchInit` ;
   `InitializeSkills` transmet cette graine à `BuildSeedForBot` (slot dans

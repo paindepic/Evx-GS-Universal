@@ -661,6 +661,8 @@ private:
 
     // 21.40's UFortAthenaAIBotEvaluator_JumpOffBus / _FreeFalling.
     void JumpOffBus(float Now);
+    // Native bridge: the bus flight and jump are driven by CustomBots (direction kept on the POI, jump time, drop).
+    void TickNativeAircraft(float Now);
     void FreeFalling(float Now);
     // The game put the bot's pawn in a skydive from the ground (a rift's): FreeFalling takes it down.
     void BeginFreeFalling(float Now);
@@ -1117,6 +1119,8 @@ private:
     bool bNativeBridge = false;
     bool bNativeSkillsInitialized = false;
     bool bNativeTakenOver = false;
+    bool bNativePawnLostLogged = false;
+    bool bNativeImportPending = false;
     bool bNativeSurplus = false;
     bool bNativeGone = false;
     bool bWarnedNativeStopFailed = false;
@@ -1180,6 +1184,13 @@ private:
     // CustomBots build fight: seed fixed at creation, active pattern, step, target, rush timers and
     // the bot's resolved skill level.
     TWeakObjectPtr<AFortPawn> CustomBuildFightTarget;
+    // CustomBots player-like attack plan: approach (frontal, flank, overhead), side, offset, seed counter.
+    TWeakObjectPtr<AFortPawn> CustomAttackTarget;
+    int32_t CustomAttackApproach = 0;
+    int32_t CustomAttackSide = 1;
+    float CustomAttackLateralOffset = 0.0f;
+    int32_t CustomAttackPlanCounter = 0;
+    float NextCustomAttackPlanAt = 0.0f;
     uint32_t CustomBotsSeed = 0;
     uint32_t CustomBuildFightSeed = 0;
     int32_t CustomBotsSkillLevel = 1;

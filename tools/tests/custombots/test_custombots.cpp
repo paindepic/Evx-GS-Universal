@@ -1069,9 +1069,9 @@ namespace
         Check(!ShouldLogBotStatus(true, false), "per-bot status log off in a normal CustomBots match", __LINE__);
         Check(ShouldLogBotStatus(true, true), "debug turns the per-bot status log back on", __LINE__);
 
-        // Native Phoebe bridge: one brain per pawn. Epic's tree runs only when the bridge does not own the pawn;
-        // a taken-over pawn never runs it, even a surplus change cannot hand it back mid-match; a rift skydive stays
-        // with CustomBots' flight steering, an aircraft stays with Epic's bus.
+        // Native Phoebe bridge: one brain per pawn, owned from the start of the round (warmup, bus, flight).
+        // Epic's tree runs only when the bridge does not own the pawn; a taken-over pawn never runs it, and a
+        // warmup, aircraft, skydive, rift or respawn stays with CustomBots.
         Check(IsEpicNativeBrainAllowed(false, false, false), "CustomBots off: Epic owns the native pawn", __LINE__);
         Check(!IsEpicNativeBrainAllowed(true, false, false), "CustomBots on: Epic tree stays off", __LINE__);
         Check(IsEpicNativeBrainAllowed(true, true, false), "surplus native bot stays on Epic's tree", __LINE__);
@@ -1080,8 +1080,100 @@ namespace
         Check(!IsEpicNativeBrainAllowed(false, false, true), "taken-over pawn with CustomBots off waits for the hand-back", __LINE__);
         Check(BridgeKeepsNativeFlight(true, true, false), "taken-over skydive stays with CustomBots", __LINE__);
         Check(!BridgeKeepsNativeFlight(false, true, false), "skydive before take-over stays with Epic", __LINE__);
-        Check(!BridgeKeepsNativeFlight(true, false, false), "grounded pawn is not a flight keep", __LINE__);
-        Check(!BridgeKeepsNativeFlight(true, true, true), "aircraft keeps Epic's bus", __LINE__);
+        Check(BridgeKeepsNativeFlight(true, false, false), "taken-over grounded pawn stays with CustomBots", __LINE__);
+        Check(BridgeKeepsNativeFlight(true, true, true), "taken-over aircraft stays with CustomBots", __LINE__);
+        Check(BridgeKeepsNativeFlight(true, false, true), "taken-over warmup/bus pawn never goes back to Epic", __LINE__);
+        Check(ShouldTakeOverNative(true, false), "CustomBots on: take over from the start", __LINE__);
+        Check(!ShouldTakeOverNative(false, false), "CustomBots off: no takeover", __LINE__);
+        Check(!ShouldTakeOverNative(true, true), "surplus native bot stays with Epic", __LINE__);
+        Check(NativeKeepsOwnershipAfterPawnLoss(true), "ownership held across death/respawn while enabled", __LINE__);
+        Check(!NativeKeepsOwnershipAfterPawnLoss(false), "ownership released when disabled", __LINE__);
+    }
+
+    void TestPlayerCombatAndTakeover()
+    {
+        using namespace CustomBots;
+        // Attack plan: deterministic from seed and counter, varied between counts and seeds; cover and height
+        // push to flank/overhead, point-blank shotgun stays mostly frontal.
+        const FAttackPlan PlanA = ChooseAttackPlan(1800.0f, 0.0f, true, false, true, 12345u, 1);
+        const FAttackPlan PlanAgain = ChooseAttackPlan(1800.0f, 0.0f, true, false, true, 12345u, 1);
+        Check(PlanA.Approach == PlanAgain.Approach && PlanA.Side == PlanAgain.Side && Near(PlanA.LateralOffset, PlanAgain.LateralOffset),
+            "attack plan is deterministic", __LINE__);
+        Check(PlanA.Side == 1 || PlanA.Side == -1, "attack plan side is left or right", __LINE__);
+        bool bSawFrontal = false;
+        bool bSawFlank = false;
+        bool bSawOverhead = false;
+        for (int32_t Counter = 0; Counter < 64; ++Counter)
+        {
+            const FAttackPlan Plan = ChooseAttackPlan(1800.0f, 0.0f, true, false, false, 777u, Counter);
+            bSawFrontal = bSawFrontal || Plan.Approach == EAttackApproach::Frontal;
+            bSawFlank = bSawFlank || Plan.Approach == EAttackApproach::Flank;
+            bSawOverhead = bSawOverhead || Plan.Approach == EAttackApproach::Overhead;
+            Check(Plan.LateralOffset >= 220.0f && Plan.LateralOffset <= 500.0f, "attack plan lateral offset in range", __LINE__);
+        }
+        Check(bSawFrontal && bSawFlank && bSawOverhead, "attack plan varies frontal, flank and overhead", __LINE__);
+        for (int32_t Counter = 0; Counter < 16; ++Counter)
+        {
+            const FAttackPlan Covered = ChooseAttackPlan(900.0f, 0.0f, true, true, false, 900u, Counter);
+            Check(Covered.Approach == EAttackApproach::Flank || Covered.Approach == EAttackApproach::Overhead, "covered enemy is attacked from flank or overhead", __LINE__);
+            const FAttackPlan High = ChooseAttackPlan(900.0f, 200.0f, true, false, false, 901u, Counter);
+            Check(High.Approach == EAttackApproach::Flank || High.Approach == EAttackApproach::Overhead, "elevated enemy is attacked from flank or overhead", __LINE__);
+        }
+        // Shotgun rush.
+        Check(Near(ShotgunRushRange(1500.0f, true), 3750.0f), "shotgun rush reach visible", __LINE__);
+        Check(Near(ShotgunRushRange(1500.0f, false), 2000.0f), "shotgun rush reach hidden", __LINE__);
+        Check(ShouldShotgunRush(true, true, 2500.0f, 1500.0f, true, true), "shotgun rush in reach", __LINE__);
+        Check(!ShouldShotgunRush(true, false, 600.0f, 1500.0f, true, true), "no shotgun, no shotgun rush", __LINE__);
+        Check(!ShouldShotgunRush(false, true, 600.0f, 1500.0f, true, true), "no enemy, no shotgun rush", __LINE__);
+        Check(!ShouldShotgunRush(true, true, 600.0f, 1500.0f, true, false), "rush disabled without CustomBots", __LINE__);
+        Check(!ShouldShotgunRush(true, true, 9000.0f, 1500.0f, true, true), "shotgun rush out of reach", __LINE__);
+        // Close quarters and firing rules.
+        Check(ShouldCloseQuarterEdit(700.0f, true, true, 5.0f, 4.0f, true), "close-quarter edit in range", __LINE__);
+        Check(!ShouldCloseQuarterEdit(700.0f, true, true, 3.0f, 4.0f, true), "close-quarter edit respects cooldown", __LINE__);
+        Check(!ShouldCloseQuarterEdit(1500.0f, true, true, 5.0f, 4.0f, true), "close-quarter edit out of range", __LINE__);
+        Check(!ShouldCloseQuarterEdit(700.0f, true, true, 5.0f, 4.0f, false), "close-quarter edit disabled", __LINE__);
+        Check(CanFireAtTarget(true, false, false, true), "fire with line of sight", __LINE__);
+        Check(!CanFireAtTarget(false, false, false, true), "no fire without line of sight under CustomBots", __LINE__);
+        Check(!CanFireAtTarget(true, true, false, true), "no fire through an ally", __LINE__);
+        Check(CanFireAtTarget(false, false, true, true), "box take allows firing through the enemy wall", __LINE__);
+        Check(CanFireAtTarget(false, false, false, false), "base behavior without CustomBots unchanged", __LINE__);
+        // Rush ramps capped by the build's max height, chained ramp + wall + floor.
+        Check(MaxRushRampLevelsForBuild(0) == 1 && MaxRushRampLevelsForBuild(3) == 3 && MaxRushRampLevelsForBuild(10) == 3, "rush ramp levels capped by build height", __LINE__);
+        Check(CanRaiseRushRamp(0, 3) && CanRaiseRushRamp(2, 3), "rush ramp can climb below the cap", __LINE__);
+        Check(!CanRaiseRushRamp(3, 3), "rush ramp stops at max height", __LINE__);
+        Check(ShouldStopRushRamp(true, 1, 3), "rush ramp stops at target height", __LINE__);
+        Check(ShouldStopRushRamp(false, 3, 3), "rush ramp stops at build cap", __LINE__);
+        Check(!ShouldStopRushRamp(false, 1, 3), "rush ramp continues below cap", __LINE__);
+        Check(Near(RushRampHeightUnits(3), 1152.0f), "three levels = 1152 uu", __LINE__);
+        Check(RushRampLevelsToTarget(0.0f, 3) == 0, "no ramp needed at equal height", __LINE__);
+        Check(RushRampLevelsToTarget(100.0f, 3) == 1, "one level for a low target", __LINE__);
+        Check(RushRampLevelsToTarget(800.0f, 3) == 3, "ramp demand capped at three levels", __LINE__);
+        Check(RushRampLevelsToTarget(5000.0f, 2) == 2, "ramp demand never passes maxRampFloors", __LINE__);
+        const FBuildStep Chain = BuildRushRampStep(0, 3, false, 0);
+        bool bHasRamp = false;
+        bool bHasWall = false;
+        bool bHasFloor = false;
+        for (int32_t Index = 0; Index < Chain.NumPieces; ++Index)
+        {
+            bHasRamp = bHasRamp || Chain.Pieces[Index].Kind == EBuildPieceKind::Ramp;
+            bHasWall = bHasWall || Chain.Pieces[Index].Kind == EBuildPieceKind::Wall;
+            bHasFloor = bHasFloor || Chain.Pieces[Index].Kind == EBuildPieceKind::Floor;
+        }
+        Check(Chain.NumPieces == 3 && bHasRamp && bHasWall && bHasFloor, "rush chain is ramp + wall + floor", __LINE__);
+        Check(BuildRushRampStep(3, 3, false, 0).NumPieces == 0, "no rush piece above the max height", __LINE__);
+        FBuildFightSituation RushSituation;
+        RushSituation.EnemyDistance = 900.0f;
+        RushSituation.bEnemyVisible = true;
+        RushSituation.bHasWeapon = true;
+        RushSituation.Materials = 60;
+        RushSituation.bShotgunRush = true;
+        const FBuildFightDecision RushDecision = ChooseBuildFight(RushSituation, 4242u, 0, EBuildPhase::None, 8, 4500.0f, 30, 25.0f, 0.12f, 0.2f);
+        Check(RushDecision.bEngage, "shotgun rush builds even outside the living-player build phase", __LINE__);
+        Check(RushDecision.Family == EBuildFamily::JumpFight || RushDecision.Family == EBuildFamily::RampHeightFire
+            || RushDecision.Family == EBuildFamily::RampWallHighGround, "shotgun rush picks a ramp family", __LINE__);
+        RushSituation.bShotgunRush = false;
+        Check(!ChooseBuildFight(RushSituation, 4242u, 0, EBuildPhase::None, 8, 4500.0f, 30, 25.0f, 0.12f, 0.2f).bEngage,
+            "no build fight outside the living-player phase without a shotgun rush", __LINE__);
     }
 
     void TestReactionsAndSummary()
@@ -1273,6 +1365,7 @@ int main()
     TestMissingActorsAndInvalidInputs();
     TestReactionsAndSummary();
     TestCompatRules();
+    TestPlayerCombatAndTakeover();
     if (Failures == 0)
     {
         std::printf("CustomBots tests OK\n");

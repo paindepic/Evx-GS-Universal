@@ -21,6 +21,7 @@
 #include "Abilities/GameplayAbility.h"
 #include "Athena/AI/AthenaNavSystem.h"
 #include "Athena/AI/CoreAthenaBotManager.h"
+#include "Athena/FortAthenaAircraft.h"
 #include "Athena/AI/FortAthenaAIBotController.h"
 #include "AbilitySystemBlueprintLibrary.h"
 #include "Building/BuildingContainer.h"
@@ -2686,6 +2687,8 @@ void FCoreAthenaBotController::ResetNativeForNewPawn()
 {
     bNativeGone = false;
     bNativeTakenOver = false;
+    bNativePawnLostLogged = false;
+    bNativeImportPending = false;
     bNativeSkillsInitialized = false;
     NativeStopAttempts = 0;
     NextNativeTakeOverAt = 0.0f;
@@ -2731,9 +2734,19 @@ void FCoreAthenaBotController::OnNativeConfigured()
     }
     if (bNativeTakenOver)
     {
-        ReleaseNative(L"reconfigured");
+        // Reconfigured while owned: stop any restarted Epic tree and keep the ownership, never hand the pawn back.
+        if (AFortAthenaAIBotController* Native = NativeController.Get())
+        {
+            Native->StopNativeBrain();
+        }
+        ResetNativeForNewPawn();
+        bNativeTakenOver = true;
+        bNativeImportPending = true;
     }
-    ResetNativeForNewPawn();
+    else
+    {
+        ResetNativeForNewPawn();
+    }
     // The configure step is still running here (it starts the native tree after SetStartupInventory): the next
     // manager tick takes the pawn over once Epic's configure is done.
     RefreshNative(LastTickTime, false);
@@ -2757,13 +2770,35 @@ void FCoreAthenaBotController::RefreshNative(float Now, bool bAllowTakeOver)
     AFortPlayerPawnAthena* const Pawn = AFortAthenaAIBotController::HasPlayerBotPawn() ? Native->PlayerBotPawn : nullptr;
     if (Pawn != OldPawn)
     {
-        // A different pawn (respawn, possession swap, or the old pawn destroyed): never drive a wrapper whose pawn
-        // changed. Hand the old pawn back if taken over, then start this pawn from a clean wrapper state.
-        if (bNativeTakenOver)
-        {
-            ReleaseNative(L"pawn changed");
-        }
+        // A different pawn (respawn, revive, possession swap, or the old pawn destroyed): keep the ownership (Epic's
+        // tree stays blocked by the wrapper's taken-over flag), reset the wrapper's pawn state, then take this pawn
+        // over again immediately below. Epic is never handed the new pawn.
+        const bool bKeepOwnership = bNativeTakenOver && CustomBots::IsEnabled();
+        StopFiring();
+        StopMoving();
         ResetNativeForNewPawn();
+        PlayerBotPawn = Pawn;
+        if (bKeepOwnership)
+        {
+            NativeStopAttempts = 0;
+            NextNativeTakeOverAt = 0.0f;
+            if (CustomBots::IsEnabled() && !bNativeSurplus && bAllowTakeOver)
+            {
+                if (!TakeOverNative(Now))
+                {
+                    // The safe stop of the previous pawn's tree is still settling: ownership stays held, the brain
+                    // is stopped again every tick above, and the inventory import retries once it is down.
+                    bNativeTakenOver = true;
+                    bNativeImportPending = true;
+                }
+            }
+            else
+            {
+                // Configure still running: ownership held, inventory imported on the next manager tick.
+                bNativeTakenOver = true;
+                bNativeImportPending = true;
+            }
+        }
     }
     PlayerBotPawn = Pawn;
     if (AFortPlayerStateAthena* PS = GetPlayerState())
@@ -2789,7 +2824,10 @@ void FCoreAthenaBotController::RefreshNative(float Now, bool bAllowTakeOver)
         LastStormHealth = -1.0f;
         if (bNativeTakenOver)
         {
-            OnNativePawnLost(Pawn);
+            if (!bNativePawnLostLogged)
+            {
+                OnNativePawnLost(Pawn);
+            }
         }
         else
         {
@@ -2806,15 +2844,6 @@ void FCoreAthenaBotController::RefreshNative(float Now, bool bAllowTakeOver)
         ReleaseNative(L"CustomBots disabled");
     }
     const uint8_t Phase = GameState ? GameState->GamePhase : 0;
-    if (Phase <= EAthenaGamePhase::GetWarmup())
-    {
-        if (bNativeTakenOver)
-        {
-            ReleaseNative(L"warmup");
-        }
-        State = ECoreAthenaBotState::Warmup;
-        return;
-    }
     if (Phase == EAthenaGamePhase::GetEndGame())
     {
         if (bNativeTakenOver)
@@ -2823,39 +2852,62 @@ void FCoreAthenaBotController::RefreshNative(float Now, bool bAllowTakeOver)
         }
         return;
     }
-    const bool bInAircraft = Native->IsInAircraft();
-    if (bInAircraft || Pawn->bIsSkydiving || Pawn->bIsParachuteOpen)
+    // The whole round belongs to CustomBots: warmup, bus, flight, parachute, landing, respawn after death.
+    if (Phase <= EAthenaGamePhase::GetWarmup())
     {
-        if (FortCompat::BridgeKeepsNativeFlight(bNativeTakenOver, Pawn->bIsSkydiving || Pawn->bIsParachuteOpen, bInAircraft))
+        State = ECoreAthenaBotState::Warmup;
+    }
+    else if (Native->IsInAircraft())
+    {
+        State = ECoreAthenaBotState::InAircraft;
+        if (!BoardedAircraft.Get() && GameState)
         {
-            // A taken-over pawn pushed back into a skydive (rift, launch pad) stays with CustomBots' flight steering:
-            // Epic's tree never takes it back mid-match.
-            if (State != ECoreAthenaBotState::Skydiving)
+            if (AFortPlayerStateAthena* StatePtr = GetPlayerState())
             {
-                BeginFreeFalling(Now);
+                if (AFortAthenaAircraft* Aircraft = GameState->GetAircraft(GameState->GetAircraftIndex(StatePtr)))
+                {
+                    BoardedAircraft = FWeakObjectPtr(reinterpret_cast<UObject*>(Aircraft));
+                }
             }
-            State = ECoreAthenaBotState::Skydiving;
-            return;
         }
-        if (bNativeTakenOver)
-        {
-            ReleaseNative(L"flight");
-        }
-        State = (Pawn->bIsSkydiving || Pawn->bIsParachuteOpen) ? ECoreAthenaBotState::Skydiving : ECoreAthenaBotState::InAircraft;
-        return;
     }
-    UCharacterMovementComponent* Movement = static_cast<ACharacter*>(reinterpret_cast<APawn*>(Pawn))->CharacterMovement;
-    if (Movement && Movement->MovementMode != MoveWalking)
+    else if (Pawn->bIsSkydiving || Pawn->bIsParachuteOpen)
     {
-        // A jump, a fall or a vehicle: the bridge keeps the pawn if it has it, and does not take it over mid-air.
-        if (!bNativeTakenOver)
+        if (bNativeTakenOver && State != ECoreAthenaBotState::Skydiving)
         {
-            State = ECoreAthenaBotState::InAircraft;
+            StopFiring();
+            StopMoving();
+            CancelHeal();
+            if (State == ECoreAthenaBotState::InAircraft && bHasLandingSpot)
+            {
+                DropTarget = LandingSpot;
+            }
+            else if (!Manager->FindGroundNear(LocationOf(Pawn), 3000.0f, DropTarget))
+            {
+                DropTarget = FVector(LocationOf(Pawn).X, LocationOf(Pawn).Y, LastKnownPosition.Z);
+            }
+            LastKnownPosition = LocationOf(Pawn);
+            LandedTime = 0.0f;
+            FallLowestZTime = 0.0f;
+            bLeavingVortex = false;
+            bDiving = false;
+            HeldInAirCount = 0;
+            GlideNoiseTime = 0.0f;
+            GlideDestinationNoise = FVector();
+            NextLogTime = Now + 3.0f;
         }
-        return;
+        State = ECoreAthenaBotState::Skydiving;
     }
-    State = ECoreAthenaBotState::Landed;
-    if (!bAllowTakeOver || bNativeTakenOver)
+    else
+    {
+        UCharacterMovementComponent* Movement = static_cast<ACharacter*>(reinterpret_cast<APawn*>(Pawn))->CharacterMovement;
+        State = Movement && Movement->MovementMode != MoveWalking && bNativeTakenOver ? State : ECoreAthenaBotState::Landed;
+        if (State == ECoreAthenaBotState::InAircraft || State == ECoreAthenaBotState::Warmup)
+        {
+            State = ECoreAthenaBotState::Landed;
+        }
+    }
+    if (!bAllowTakeOver)
     {
         return;
     }
@@ -2882,14 +2934,38 @@ void FCoreAthenaBotController::RefreshNative(float Now, bool bAllowTakeOver)
         }
         return;
     }
-    if (NativeStopAttempts > 0 && !Native->IsNativeBrainRunning())
+    if (!bNativeTakenOver)
     {
-        // The Safe stop requested earlier finished while Epic kept driving the pawn: take it over now.
-        NextNativeTakeOverAt = 0.0f;
+        if (NativeStopAttempts > 0 && !Native->IsNativeBrainRunning())
+        {
+            // The Safe stop requested earlier finished: take it over now.
+            NextNativeTakeOverAt = 0.0f;
+        }
+        if (Now >= NextNativeTakeOverAt)
+        {
+            TakeOverNative(Now);
+        }
+        return;
     }
-    if (Now >= NextNativeTakeOverAt)
+    // Owned: Epic's tree must stay stopped, even if the game restarted it (bus boarding, respawn, rift, revive).
+    if (Native->IsNativeBrainRunning())
     {
-        TakeOverNative(Now);
+        Native->StopNativeBrain();
+    }
+    else if (bNativeImportPending)
+    {
+        bNativeImportPending = false;
+        ClearInventory();
+        if (!ImportNativeInventory())
+        {
+            ImportNativeHeldWeaponFallback();
+        }
+        SyncSpectatorInventory();
+        if (!bNativeSkillsInitialized)
+        {
+            bNativeSkillsInitialized = true;
+            InitializeSkills(Manager ? Manager->GetSettings().Level : 1);
+        }
     }
 #endif
 }
@@ -2940,6 +3016,8 @@ bool FCoreAthenaBotController::TakeOverNative(float Now)
     }
     ClearInventory();
     bNativeTakenOver = true;
+    bNativePawnLostLogged = false;
+    bNativeImportPending = false;
     if (!bNativeSkillsInitialized)
     {
         bNativeSkillsInitialized = true;
@@ -2953,7 +3031,39 @@ bool FCoreAthenaBotController::TakeOverNative(float Now)
             BotName = PS->GetPlayerName();
         }
     }
-    State = ECoreAthenaBotState::Landed;
+    {
+        AFortGameModeAthena* GameMode = Manager ? Manager->GetGameMode() : nullptr;
+        UWorld* World = GameMode ? GameMode->GetWorld() : nullptr;
+        AFortGameStateAthena* GameState = World ? Cast<AFortGameStateAthena>(reinterpret_cast<UObject*>(World->GetGameState())) : nullptr;
+        const uint8_t Phase = GameState ? GameState->GamePhase : 0;
+        AFortPlayerPawnAthena* TakenPawn = GetPawn();
+        if (Phase <= EAthenaGamePhase::GetWarmup())
+        {
+            State = ECoreAthenaBotState::Warmup;
+        }
+        else if (Native->IsInAircraft())
+        {
+            State = ECoreAthenaBotState::InAircraft;
+            if (GameState)
+            {
+                if (AFortPlayerStateAthena* StatePtr = GetPlayerState())
+                {
+                    if (AFortAthenaAircraft* Aircraft = GameState->GetAircraft(GameState->GetAircraftIndex(StatePtr)))
+                    {
+                        BoardedAircraft = FWeakObjectPtr(reinterpret_cast<UObject*>(Aircraft));
+                    }
+                }
+            }
+        }
+        else if (TakenPawn && (TakenPawn->bIsSkydiving || TakenPawn->bIsParachuteOpen))
+        {
+            State = ECoreAthenaBotState::Skydiving;
+        }
+        else
+        {
+            State = ECoreAthenaBotState::Landed;
+        }
+    }
     LastTickTime = Now;
     LandedTime = Now;
     NextDeathCheck = 0.0f;
@@ -3093,9 +3203,6 @@ void FCoreAthenaBotController::OnNativePawnLost(AFortPlayerPawnAthena* DeadPawn)
     bHeadingForSafeZone = false;
     if (bNativeTakenOver)
     {
-        AFortAthenaAIBotController* Native = NativeController.Get();
-        bNativeTakenOver = false;
-        bNativeSkillsInitialized = false;
         StopFiring();
         StopMoving();
         bHasSteerTarget = false;
@@ -3108,10 +3215,26 @@ void FCoreAthenaBotController::OnNativePawnLost(AFortPlayerPawnAthena* DeadPawn)
         ReloadIndex = -1;
         ReloadUntil = 0.0f;
         ClearInventory();
-        UE_LOG(LogAthenaBots, Log, TEXT("CustomBots: %s hands the native bot %s back to Epic's behavior tree (pawn lost)"),
-            *BotName, Native ? *Native->GetName() : L"none");
-        // The native controller's own death handler stops its behavior tree and restarts it for the next pawn
-        // (OnBotConfigured): don't run the Epic BT on the dead pawn.
+        if (CustomBots::IsEnabled())
+        {
+            // Ownership stays held: Epic's tree is never restarted on the pawn or its respawn; RefreshNative takes
+            // the next pawn over again.
+            if (!bNativePawnLostLogged)
+            {
+                bNativePawnLostLogged = true;
+                UE_LOG(LogAthenaBots, Log, TEXT("CustomBots: %s lost its native pawn (%s), ownership kept for the next pawn"),
+                    *BotName, DeadPawn ? *DeadPawn->GetName() : L"none");
+            }
+        }
+        else
+        {
+            bNativeTakenOver = false;
+            bNativeSkillsInitialized = false;
+            if (AFortAthenaAIBotController* Native = NativeController.Get())
+            {
+                Native->StartNativeBrain();
+            }
+        }
     }
     State = ECoreAthenaBotState::Dead;
     (void)DeadPawn;
@@ -4567,6 +4690,12 @@ void FCoreAthenaBotController::TickWarmup(float Now, float DeltaSeconds)
     AFortPlayerPawnAthena* Pawn = GetPawn();
     if (!Pawn || Pawn->IsPendingKill() || Pawn->bIsDying || WarmupRespawnTime >= 0.0f || (Pawn->IsDead() && !Pawn->bIsDBNO))
     {
+        if (bNativeBridge)
+        {
+            // The native controller owns respawns on the warmup island; the next pawn is taken over in RefreshNative.
+            State = ECoreAthenaBotState::Dead;
+            return;
+        }
         RespawnInWarmup(Now);
         return;
     }
@@ -5010,7 +5139,10 @@ void FCoreAthenaBotController::Tick(float Now, float DeltaSeconds)
     case ECoreAthenaBotState::Dead:
         if (bNativeBridge)
         {
-            OnNativePawnLost(Pawn);
+            if (!bNativePawnLostLogged)
+            {
+                OnNativePawnLost(Pawn);
+            }
             return;
         }
         if (IsRespawnPending())
@@ -5023,17 +5155,12 @@ void FCoreAthenaBotController::Tick(float Now, float DeltaSeconds)
     case ECoreAthenaBotState::InAircraft:
         if (bNativeBridge)
         {
-            OnNativePawnLost(Pawn);
+            TickNativeAircraft(Now);
             return;
         }
         JumpOffBus(Now);
         return;
     case ECoreAthenaBotState::Warmup:
-        if (bNativeBridge)
-        {
-            OnNativePawnLost(Pawn);
-            return;
-        }
         TickWarmup(Now, DeltaSeconds);
         return;
     default:
@@ -5646,6 +5773,72 @@ void FCoreAthenaBotController::JumpOffBus(float Now)
     FallLowestZTime = 0.0f;
     bLeavingVortex = false;
     HeldInAirCount = 0;
+#endif
+}
+
+void FCoreAthenaBotController::TickNativeAircraft(float Now)
+{
+#if WITH_SERVER_CODE
+    // CustomBots drives the bus flight: the landing spot and jump time come from the manager's flight plan (POI
+    // chosen from the bus path, optimal jump), then the native ExitAircraft drops the pawn and our flight steering
+    // takes it down to that POI.
+    AFortAthenaAIBotController* Native = NativeController.Get();
+    AFortPlayerPawnAthena* Pawn = GetPawn();
+    if (!Native || !Pawn || Pawn->IsPendingKill())
+    {
+        return;
+    }
+    if (ThankBusDriverTime == -2.0f)
+    {
+        const float Before = FMath::Min(JumpTime, LatestJumpTime) - 0.5f;
+        ThankBusDriverTime = FMath::FRand() < 0.35f && Before > Now + 1.0f ? Now + 1.0f + (Before - Now - 1.0f) * FMath::FRand() : -1.0f;
+    }
+    if (ThankBusDriverTime >= 0.0f && Now >= ThankBusDriverTime)
+    {
+        ThankBusDriverTime = -1.0f;
+        ThankBusDriver();
+    }
+    const float JumpAt = JumpTime > 0.0f ? JumpTime : LatestJumpTime;
+    if (bHasLandingSpot && JumpAt > 0.0f && Now < JumpAt && Now < LatestJumpTime)
+    {
+        return;
+    }
+    AActor* const Aircraft = GetAircraft();
+    const FVector BusLocation = Aircraft ? LocationOf(Aircraft) : LocationOf(Pawn);
+    if (bHasLandingSpot)
+    {
+        DropTarget = LandingSpot;
+    }
+    else if (!Manager->FindGroundNear(BusLocation, 15000.0f, DropTarget))
+    {
+        DropTarget = FVector(BusLocation.X, BusLocation.Y, 0.0f);
+    }
+    if (!Native->ExitAircraft())
+    {
+        JumpTime = Now + 1.0f;
+        LatestJumpTime = FMath::Max(LatestJumpTime, Now + 1.0f);
+        return;
+    }
+    State = ECoreAthenaBotState::Skydiving;
+    if (AFortPlayerPawnAthena* Dropped = AFortAthenaAIBotController::HasPlayerBotPawn() ? Native->PlayerBotPawn : nullptr)
+    {
+        PlayerBotPawn = Dropped;
+    }
+    StopFiring();
+    StopMoving();
+    CancelHeal();
+    LastKnownPosition = LocationOf(GetPawn());
+    LandedTime = 0.0f;
+    FallLowestZTime = 0.0f;
+    bLeavingVortex = false;
+    bDiving = false;
+    HeldInAirCount = 0;
+    GlideNoiseTime = 0.0f;
+    GlideDestinationNoise = FVector();
+    NextLogTime = Now + 3.0f;
+    SyncNativeBotInventory();
+    UE_LOG(LogAthenaBots, Log, TEXT("CustomBots: %s jumps from the bus at (%.0f, %.0f, %.0f) towards (%.0f, %.0f) %.0f m away (POI %s)"), *BotName,
+        BusLocation.X, BusLocation.Y, BusLocation.Z, DropTarget.X, DropTarget.Y, Dist2D(BusLocation, DropTarget) / 100.0f, bHasLandingSpot ? L"chosen" : L"ground below");
 #endif
 }
 
@@ -6804,6 +6997,19 @@ void FCoreAthenaBotController::ManageWeapon(float Now)
             else if (Candidate.Type == ECoreAthenaBotWeaponType::SMG && SmgIndex < 0)
             {
                 SmgIndex = Index;
+            }
+        }
+        if (ShotgunIndex >= 0 && EquippedIndex != ShotgunIndex && EquippedIndex != SmgIndex)
+        {
+            // Shotgun rush: a carried shotgun is in hand while the enemy is inside its rush reach.
+            const float Distance = (LocationOf(Target) - LastKnownPosition).Size();
+            if (CustomBots::ShouldShotgunRush(true, true, Distance, Range, bHasVisualLineOfSightOnTarget, true) && Now >= NextWeaponSwitch)
+            {
+                NextWeaponSwitch = Now + 0.5f;
+                EquipWeapon(ShotgunIndex);
+                ++WeaponSwitches;
+                NextShotTime = FMath::Max(NextShotTime, Now + 0.2f);
+                return;
             }
         }
         if (ShotgunIndex >= 0 && SmgIndex >= 0)
@@ -8014,6 +8220,21 @@ bool FCoreAthenaBotController::RangeAttack(float Now)
     const FVector TargetLocation = LocationOf(Target);
     const float Distance = (TargetLocation - Location).Size();
     const bool bArmed = HasUsableWeapon();
+    // CustomBots shotgun rush: with a shotgun carried and an enemy known inside its rush reach, the bot closes in
+    // with the shotgun equipped and fires as soon as the target is in range, never holding back at distance.
+    bool bHasShotgunWeapon = false;
+    for (const FCoreAthenaBotWeapon& Candidate : WeaponList)
+    {
+        if (Candidate.Type == ECoreAthenaBotWeaponType::Shotgun && HasAmmoFor(Candidate))
+        {
+            bHasShotgunWeapon = true;
+            break;
+        }
+    }
+    const float ShotgunRange = CustomBots::IsEnabled() ? FMath::Clamp(CustomBots::GetConfig().ShotgunRange, 500.0f, 4000.0f) : 1400.0f;
+    const bool bEnemyKnown = bHasVisualLineOfSightOnTarget || Now - LastTargetInSightTime <= 2.0f;
+    const bool bShotgunRush = CustomBots::IsEnabled()
+        && CustomBots::ShouldShotgunRush(bEnemyKnown, bHasShotgunWeapon, Distance, ShotgunRange, bHasVisualLineOfSightOnTarget, true);
     // Two unarmed bots close enough fight with their pickaxes instead of standing still (combat.unarmedMeleeRange).
     FCoreAthenaBotController* const TargetBot = Manager->FindBot(reinterpret_cast<UObject*>(Target));
     const bool bUnarmedBotDuel = CustomBots::IsEnabled() && TargetBot
@@ -8064,8 +8285,8 @@ bool FCoreAthenaBotController::RangeAttack(float Now)
             if (bNativeCustom)
             {
                 // Never passive without line of sight: close on the last known spot, then sweep around it for a
-                // moment; past 1.25 s the caller's hunt/search fallback takes over.
-                if (Now - LastTargetInSightTime > 1.25f)
+                // moment; past 1.25 s the caller's hunt/search fallback takes over. A shotgun rush keeps closing in.
+                if (Now - LastTargetInSightTime > 1.25f && !bShotgunRush)
                 {
                     return false;
                 }
@@ -8284,11 +8505,23 @@ bool FCoreAthenaBotController::RangeAttack(float Now)
     const FCoreAthenaBotWeapon* const Equipped = !bPickaxeEquipped && EquippedIndex >= 0 && EquippedIndex < WeaponList.Num() ? &WeaponList[EquippedIndex] : nullptr;
     const bool bOutOfReach = bArmed && Equipped && Dist2D(Location, TargetLocation) > Equipped->MaxAttackRange;
     const float IdealAttackRange = Equipped ? (bTargeting ? Equipped->TargetingIdealAttackRange : Equipped->IdealAttackRange) : 2500.0f;
-    const float KeepAway = CustomBots::IsEnabled() && Equipped ? CustomBots::KeepAwayDistance(CustomWeaponClassOf(Equipped->Type), bHasVisualLineOfSightOnTarget) : 0.0f;
+    const float KeepAway = CustomBots::IsEnabled() && Equipped && !bShotgunRush ? CustomBots::KeepAwayDistance(CustomWeaponClassOf(Equipped->Type), bHasVisualLineOfSightOnTarget) : 0.0f;
     const bool bTooClose = KeepAway > 0.0f && Distance < KeepAway;
     const bool bBuildFightPush = CustomBotsBuildFightPushActive(Now, Target);
     // CustomBots sniper family: a posted sniper holds its spot and keeps shooting a visible target at range.
     const bool bSniperPosted = CustomBots::IsEnabled() && bCustomSniperPosted && bHasVisualLineOfSightOnTarget && Distance >= 1200.0f && !bOutOfReach;
+    // Player-like attack plan: frontal, flanked or overhead, varied by the round seed and the fight counter.
+    if (CustomBots::IsEnabled() && (CustomAttackTarget.Get() != Target || Now >= NextCustomAttackPlanAt))
+    {
+        CustomAttackTarget = TWeakObjectPtr<AFortPawn>(Target);
+        ++CustomAttackPlanCounter;
+        NextCustomAttackPlanAt = Now + 1.6f;
+        const CustomBots::FAttackPlan Plan = CustomBots::ChooseAttackPlan(Distance, TargetLocation.Z - Location.Z, bHasVisualLineOfSightOnTarget, bBoxedIn,
+            bShotgunRush, CustomBotsSeed, CustomAttackPlanCounter);
+        CustomAttackApproach = static_cast<int32_t>(Plan.Approach);
+        CustomAttackSide = Plan.Side;
+        CustomAttackLateralOffset = Plan.LateralOffset;
+    }
     if (bRunningIn)
     {
         if (!bArmed && !bPickaxeEquipped)
@@ -8319,6 +8552,20 @@ bool FCoreAthenaBotController::RangeAttack(float Now)
             }
         }
         MoveTowards(TargetLocation, Now, 80.0f);
+    }
+    else if (bShotgunRush && (!bHasVisualLineOfSightOnTarget || Distance > ShotgunRange * 0.55f))
+    {
+        // Shotgun rush: head straight at the target, or around to its flank / over its cover when the plan says so.
+        FVector Destination = TargetLocation;
+        const CustomBots::EAttackApproach Approach = static_cast<CustomBots::EAttackApproach>(CustomAttackApproach);
+        if (Approach == CustomBots::EAttackApproach::Flank && bHasVisualLineOfSightOnTarget)
+        {
+            const FVector Toward = Direction2D(Location, TargetLocation);
+            const FVector SideVec(-Toward.Y, Toward.X, 0.0f);
+            const FVector FlankPoint = TargetLocation + SideVec * (static_cast<float>(CustomAttackSide) * CustomAttackLateralOffset);
+            Destination = Dist2D(Location, FlankPoint) > 120.0f ? FlankPoint : TargetLocation;
+        }
+        MoveTowards(Destination, Now, 90.0f);
     }
     else if (bTooClose && !bBuildFightPush)
     {
@@ -8375,6 +8622,10 @@ bool FCoreAthenaBotController::RangeAttack(float Now)
             {
                 Pawn->AddMovementInput(SideStepDirection, 0.9f, false);
             }
+            if (bCanMoveInput && bShotgunRush && Distance > 420.0f)
+            {
+                Pawn->AddMovementInput(Toward, 0.8f, false);
+            }
         }
     }
 
@@ -8417,8 +8668,8 @@ bool FCoreAthenaBotController::RangeAttack(float Now)
     // FiringRestrictedToTargetingActive (11.31 0x7FF6B9F238A8): a sniper 16 m or more away fires only aiming down sights.
     const bool bNeedsTargeting = bReady && bLoaded && Ready && !bTargeting && FiringRestrictedToTargetingActive(Ready->WeaponInfoCategory, Distance);
     // No shot without a clear line to the target or the player's box being taken, and none through a teammate.
-    if (bReady && bLoaded && bCanFire && !bFiring && !bLauncherTooClose && !bOutOfReach && !bNeedsTargeting && !bAllyInLine
-        && (!CustomBots::IsEnabled() || bHasVisualLineOfSightOnTarget || bCustomBoxTake))
+    if (bReady && bLoaded && bCanFire && !bFiring && !bLauncherTooClose && !bOutOfReach && !bNeedsTargeting
+        && CustomBots::CanFireAtTarget(bHasVisualLineOfSightOnTarget, bAllyInLine, bCustomBoxTake, CustomBots::IsEnabled()))
     {
         FireShot(Target, Distance);
         bFiring = true;
@@ -12960,11 +13211,6 @@ bool FCoreAthenaBotController::CustomBotsBuildFightTick(float Now, bool bHeading
         return false;
     }
     const CustomBots::EBuildPhase Phase = CustomBotsBuildPhase(Manager);
-    if (Phase == CustomBots::EBuildPhase::None)
-    {
-        CustomBotsResetBuildFight();
-        return false;
-    }
     AFortPlayerPawnAthena* Pawn = GetPawn();
     if (Pawn && State == ECoreAthenaBotState::Landed && bNativeBridge && CustomBots::IsEnabled()
         && (Natives::ABuildingActor_InitializeBuildingActorIndex < 0 || Natives::ABuildingActor_PostInitializeSpawnedBuildingActorIndex < 0))
@@ -12980,6 +13226,26 @@ bool FCoreAthenaBotController::CustomBotsBuildFightTick(float Now, bool bHeading
         Target = nullptr;
     }
     if (!bUsable || !Target)
+    {
+        CustomBotsResetBuildFight();
+        return false;
+    }
+    bool bRushShotgun = false;
+    {
+        for (const FCoreAthenaBotWeapon& Candidate : WeaponList)
+        {
+            if (Candidate.Type == ECoreAthenaBotWeaponType::Shotgun && HasAmmoFor(Candidate))
+            {
+                bRushShotgun = true;
+                break;
+            }
+        }
+        const float RushDistance = Dist2D(LocationOf(Pawn), LocationOf(Target));
+        const bool bEnemyKnown = bHasVisualLineOfSightOnTarget || Now - LastTargetInSightTime <= 2.0f;
+        bRushShotgun = bRushShotgun && CustomBots::ShouldShotgunRush(bEnemyKnown, true, RushDistance,
+            FMath::Clamp(Config.ShotgunRange, 500.0f, 4000.0f), bHasVisualLineOfSightOnTarget, CustomBots::IsEnabled());
+    }
+    if (Phase == CustomBots::EBuildPhase::None && !bRushShotgun)
     {
         CustomBotsResetBuildFight();
         return false;
@@ -13070,6 +13336,8 @@ bool FCoreAthenaBotController::CustomBotsBuildFightTick(float Now, bool bHeading
         Situation.bHasWeapon = HasUsableWeapon();
         Situation.bHasSniper = HasSniperWeapon();
         Situation.Materials = GetMaterialCount();
+        Situation.bShotgunRush = bRushShotgun;
+        Situation.HeightDelta = TargetLocation.Z - Location.Z;
         const float Roll = FMath::FRand();
         const CustomBots::FBuildFightDecision Decision = CustomBots::ChooseBuildFight(Situation, CustomBotsSeed, CustomBuildFightPatternCounter, Phase,
             Config.BuildFightAggression, Config.BuildFightTriggerDistance, Config.BuildFightMinMaterials, Config.BuildFightTurtleHealth,
@@ -13107,9 +13375,21 @@ bool FCoreAthenaBotController::CustomBotsBuildFightTick(float Now, bool bHeading
     const CustomBots::FBuildStep& Step = Pattern.Steps[StepIndex];
     const bool bEditWalls = Config.bBoxEditEnabled && CustomWallEditAvailable(Manager);
     TArray<FCoreAthenaBotBuildDescriptor> Descriptors;
+    const FVector PatternLocation = LocationOf(Pawn);
+    const FVector PatternTarget = LocationOf(Target);
+    const int32_t RushMaxLevel = CustomBots::MaxRushRampLevelsForBuild(Config.MaxRampFloors);
+    const int32_t RushNeededLevel = CustomBots::RushRampLevelsToTarget(FMath::Max(PatternTarget.Z - PatternLocation.Z, 0.0f), Config.MaxRampFloors);
+    const bool bRushClimb = bRushShotgun && CustomAttackApproach == static_cast<int32_t>(CustomBots::EAttackApproach::Overhead);
     for (int32_t Index = 0; Index < Step.NumPieces; ++Index)
     {
         const CustomBots::FBuildPieceSpec& Piece = Step.Pieces[Index];
+        // Shotgun rush: ramps only go up to the build's max height (maxRampFloors, 3 levels max) and only when the
+        // attack plan climbs (overhead); at the cap or with a frontal/flank plan the bot engages on the ground.
+        if (bRushShotgun && Piece.Kind == CustomBots::EBuildPieceKind::Ramp
+            && (!bRushClimb || CustomBots::ShouldStopRushRamp(Piece.Level >= RushNeededLevel, Piece.Level, RushMaxLevel)))
+        {
+            continue;
+        }
         // Without the box edit (or on a build that lacks its native calls) the front wall is left out: it would blind
         // and trap the bot in a closed box.
         if (Piece.Kind == CustomBots::EBuildPieceKind::Wall && Piece.Orientation == 0 && !bEditWalls)
@@ -13499,19 +13779,26 @@ void FCoreAthenaBotController::CustomBotsWallEditTick(float Now, bool bHeadingFo
     {
         return;
     }
-    if (CustomBrainState != static_cast<uint8_t>(CustomBots::EBrainState::Hunt) || !bCustomHasFocus)
+    const FVector Location = LocationOf(Pawn);
+    AFortPawn* const EditTarget = CurrentTarget.Get();
+    const bool bTargetAlive = EditTarget && !EditTarget->bIsDying && !EditTarget->IsDead() && !EditTarget->IsPendingKill();
+    const FVector AimLocation = bTargetAlive ? LocationOf(EditTarget) : CustomFocusLocation;
+    // Close-quarters rule: with an enemy on top of the bot, a wall in between is edited even outside the Hunt focus
+    // (a visible enemy inside 12 m, cooldown passed). Otherwise the box edit follows the Hunt focus as before.
+    const bool bCloseQuarterEdit = bTargetAlive && CustomBots::ShouldCloseQuarterEdit((AimLocation - Location).Size(), true,
+        bHasVisualLineOfSightOnTarget, Now, NextCustomWallEditAt, Config.bBoxEditEnabled);
+    if (!bCloseQuarterEdit && (CustomBrainState != static_cast<uint8_t>(CustomBots::EBrainState::Hunt) || !bCustomHasFocus))
     {
         return;
     }
-    const FVector Location = LocationOf(Pawn);
-    if ((CustomFocusLocation - Location).SizeSquared() > Config.BoxEditMaxDistance * Config.BoxEditMaxDistance)
+    if ((AimLocation - Location).SizeSquared() > Config.BoxEditMaxDistance * Config.BoxEditMaxDistance)
     {
         return;
     }
     // The solid wall between the bot and the enemy (the bot's own, or the enemy's with boxEditEnemyWalls), aimed at the
     // chest as IsTargetBoxedIn does.
     const FVector Eye(Location.X, Location.Y, Location.Z + 60.0f);
-    const FVector Aim(CustomFocusLocation.X, CustomFocusLocation.Y, CustomFocusLocation.Z + 40.0f);
+    const FVector Aim(AimLocation.X, AimLocation.Y, AimLocation.Z + 40.0f);
     FVector Hit;
     UObject* HitActor = nullptr;
     UObject* HitComponent = nullptr;

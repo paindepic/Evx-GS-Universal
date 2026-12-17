@@ -753,6 +753,7 @@ void AFortGameStateAthena::PlaceBotsInAircraft()
     static const FName GamePhaseStepKey(L"AIEvaluator_Global_GamePhaseStep");
     static const FName JumpStatusKey(L"AIEvaluator_JumpOffBus_ExecutionStatus");
     BotsAboard = FBotsAboard();
+    FCoreAthenaBotManager* const CoreBots = FCoreAthenaBotManager::Get();
     int32_t Boarded = 0;
     int32_t Bots = 0;
     int32_t InBus = 0;
@@ -815,7 +816,7 @@ void AFortGameStateAthena::PlaceBotsInAircraft()
         // bus branch's "Is On Bus?" decorator on AIEvaluator_Global_IsInBus aborts Self only, so setting the key doesn't
         // pull back a tree that already went down "In Gameplay?" when the phase delegate wrote Aircraft. Restart the tree
         // from its root so it picks the bus branch.
-        Restarted += bInBus && RestartBrainOf(Actor) ? 1 : 0;
+        Restarted += bInBus && !(CoreBots && CoreBots->IsNativeBotTakenOver(reinterpret_cast<AFortAthenaAIBotController*>(Actor))) && RestartBrainOf(Actor) ? 1 : 0;
     }
     UE_LOG(LogFortGameStateAthena, Log, TEXT("Battle Royale bots: %d of %d player bots boarded the aircraft, %d with AIEvaluator_Global_IsInBus set, %d behavior trees restarted on the bus branch, %d in their squad's map, %d will thank the bus driver"),
         Boarded, Bots, InBus, Restarted, BotsAboard.SquadMembers, Thankful);

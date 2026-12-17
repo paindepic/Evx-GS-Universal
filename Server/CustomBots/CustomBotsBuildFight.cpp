@@ -398,12 +398,59 @@ namespace CustomBots
         return Pattern;
     }
 
+    int32_t MaxRushRampLevelsForBuild(int32_t MaxFloors)
+    {
+        return ClampInt(MaxFloors, 1, MaxBuildHeightLevels);
+    }
+
+    bool CanRaiseRushRamp(int32_t CurrentLevel, int32_t MaxLevel)
+    {
+        return CurrentLevel >= 0 && CurrentLevel < MaxRushRampLevelsForBuild(MaxLevel);
+    }
+
+    bool ShouldStopRushRamp(bool bTargetHeightReached, int32_t CurrentLevel, int32_t MaxLevel)
+    {
+        return bTargetHeightReached || !CanRaiseRushRamp(CurrentLevel, MaxLevel);
+    }
+
+    float RushRampHeightUnits(int32_t Levels)
+    {
+        return static_cast<float>(ClampInt(Levels, 0, MaxBuildHeightLevels)) * BuildLevelHeight;
+    }
+
+    int32_t RushRampLevelsToTarget(float HeightDelta, int32_t MaxFloors)
+    {
+        if (!(HeightDelta > 0.0f))
+        {
+            return 0;
+        }
+        const int32_t MaxLevels = MaxRushRampLevelsForBuild(MaxFloors);
+        const int32_t Needed = static_cast<int32_t>((HeightDelta + BuildLevelHeight - 1.0f) / BuildLevelHeight);
+        return ClampInt(Needed, 1, MaxLevels);
+    }
+
+    FBuildStep BuildRushRampStep(int32_t Level, int32_t MaxLevel, bool bEnemyAbove, int32_t Variant)
+    {
+        FBuildStep Step;
+        if (!CanRaiseRushRamp(Level, MaxLevel))
+        {
+            return Step;
+        }
+        const uint8_t Orientation = static_cast<uint8_t>(Variant & 3);
+        AddPiece(Step, EBuildPieceKind::Ramp, 0, 0, Level, Orientation);
+        AddPiece(Step, EBuildPieceKind::Wall, 0, 0, Level, static_cast<uint8_t>((Orientation + 1u) & 3u));
+        AddPiece(Step, EBuildPieceKind::Floor, 0, 0, Level, Orientation);
+        SetMove(Step, bEnemyAbove ? EBuildMove::PushJump : EBuildMove::Push, 0.34f);
+        Step.PieceDelay = 0.08f;
+        return Step;
+    }
+
     FBuildFightDecision ChooseBuildFight(const FBuildFightSituation& Situation, uint32_t Seed, int32_t PatternCounter, EBuildPhase Phase,
         int32_t Aggression, float TriggerDistance, int32_t MinMaterials, float BoxHealth, float BoxChance, float Roll)
     {
         FBuildFightDecision Decision;
         Decision.Seed = Seed;
-        if (Phase == EBuildPhase::None)
+        if (Phase == EBuildPhase::None && !Situation.bShotgunRush)
         {
             Decision.NextDecisionDelay = 0.30f;
             return Decision;
@@ -431,7 +478,26 @@ namespace CustomBots
         }
 
         EBuildFamily Family = EBuildFamily::JumpFight;
-        if (Phase == EBuildPhase::Light)
+        if (Situation.bShotgunRush)
+        {
+            // Shotgun rush: chain ramps with wall and floor; the height limit caps the climb, then the bot engages.
+            const float ShotgunRoll = ClampFloat(Roll, 0.0f, 0.9999f);
+            if (ShotgunRoll < 0.55f)
+            {
+                Family = EBuildFamily::JumpFight;
+            }
+            else if (ShotgunRoll < 0.85f)
+            {
+                Family = EBuildFamily::RampHeightFire;
+            }
+            else
+            {
+                Family = EBuildFamily::RampWallHighGround;
+            }
+            Decision.PatternCooldown = 0.18f;
+            Decision.NextDecisionDelay = 0.20f;
+        }
+        else if (Phase == EBuildPhase::Light)
         {
             if (Situation.bBeingShot)
             {

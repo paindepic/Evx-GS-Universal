@@ -17,35 +17,63 @@ Sur les builds à bots natifs (`HasNativePlayerBots()` vrai), les directives
 CustomBots ne sont plus réservées aux bots Core : le wrapper
 `FCoreAthenaBotController` du contrôleur natif `AFortAthenaAIBotController`
 (`bNativeBridge`) reçoit le même `SetCustomBotsDirective` toutes les 0,20 s et
-applique le même cerveau au pawn Phoebe. Le BT Epic reste actif pour
-l'échauffement, le bus, le skydive et l'atterrissage ; au premier sol stable
-(pawn en `MoveWalking`, hors avion et hors skydive/parachute), le tick du
-manager suivant `OnNativeConfigured` appelle `StopNativeBrain()`, qui demande
-l'arrêt du BT (`StopLogic` avec `Reason`) sans couper le mouvement. Si l'arrêt
-est confirmé (`IsRunning` faux ou `IsPaused`), `StopMovement` est appelé puis
-CustomBots pilote ; sinon Epic continue de piloter (le bot bouge et combat,
-jamais figé), le pont vérifie l'arrêt à chaque tick, retente `StopLogic`
-toutes les 2 s et n'avertit qu'une fois après deux échecs. CustomBots pilote alors le pawn avec son inventaire natif
+applique le même cerveau au pawn Phoebe **dès le départ de la manche** :
+l'échauffement, le bus, le vol de départ, la chute et le parachute sont
+pilotés par CustomBots (`ShouldTakeOverNative`). Le tick du manager suivant
+`OnNativeConfigured` appelle `StopNativeBrain()` (`StopLogic` avec `Reason`)
+et prend le pawn en main sans attendre le sol ; si l'arrêt n'est pas encore
+confirmé, la propriété reste tenue (`bNativeTakenOver`), `RunBehaviorTree`
+refuse tout démarrage du BT Epic, et `RefreshNative` retente l'arrêt à chaque
+tick. Le plan de vol inclut les bots natifs (`UpdateFlightPath` : POI, portée
+de saut optimale), `TickNativeAircraft` choisit le moment du saut, appelle
+`ExitAircraft` (qui ne relance plus le BT Epic) puis `FreeFalling` conduit la
+descente jusqu'au POI. `PlaceBotsInAircraft` ne redémarre pas le BT des pawns
+possédés ; toute relance par le jeu (faille, tremplin, respawn, réanimation,
+`RestartLogic`) est annulée par le garde de `RunBehaviorTree` et l'arrêt dans
+`RefreshNative`. La propriété est conservée après une mort (`OnNativePawnLost`)
+et le pawn suivant est repris immédiatement ; seuls `enabled: false`, la fin de
+manche (release `endgame`) ou un bot en surplus rendent la main à Epic, qui
+reçoit alors `StartNativeBrain` (`BridgeKeepsNativeFlight` renvoie vrai pour
+tout pawn possédé). CustomBots pilote le pawn avec son inventaire natif
 importé avec les GUIDs du jeu (pioche, armes, soins, utilitaires, pièges,
-munitions, matériaux : aucun item natif supprimé ni recréé). Un saut, une
-chute ou un véhicule ne relâche pas le pawn déjà pris en relais ; le pont
-relâche sur skydive/parachute, échauffement, avion, surplus, CustomBots
-désactivé, mort/disparition du contrôleur ou fin de match, avec une seule
-ligne de journal par prise/rendu. Toutes les règles de ce document s'appliquent
-alors en 1:1 : ciblage joueurs et autres bots, poursuite, réaction rapide
-plafonnée à 0,50 s, sauts en fight, strafe, mur au premier tir, build fight,
-retraite 40/0, soins à couvert, tempête, sortie de véhicule, rechargement et
-bilan de fin de match. Les tirs et dégâts passent par le flux natif du jeu
-(`UsesGameDamage` vrai sur ces builds) et le bruit par les délégués natifs
-(`OnWeaponEquippedDelegate`, `OnLocalAmmoChanged`) avec le balayage des
-munitions en repli et un seul avertissement si un délégué manque ; sans
-téléportation ni protection artificielle. À la mort, le jeu natif garde le
-drop, le respawn et le comptage ; `CheckForBotBrainActivation` ignore les pawns
-déjà pilotés par le pont. Au sol, `RefreshNative` garantit aussi qu'un pawn
-surplus ou quand CustomBots est désactivé a bien son BT Epic lancé
-(`StartNativeBrain`, avertissement unique si le redémarrage échoue), y compris
-après un respawn ou un refus de démarrage natif ; les avertissements restent
-uniques sur toute la manche.
+munitions, matériaux : aucun item natif supprimé ni recréé). Toutes les règles
+de ce document s'appliquent en 1:1 : ciblage joueurs et autres bots, rush
+pompe, rampes de rush, attaque frontale/décalée, sauts en fight, strafe, mur
+au premier tir, build fight, édition rapprochée, retraite 40/0, soins à couvert,
+tempête, sortie de véhicule, rechargement et bilan de fin de match. Les tirs et
+dégâts passent par le flux natif du jeu (`UsesGameDamage` vrai sur ces builds)
+et le bruit par les délégués natifs (`OnWeaponEquippedDelegate`,
+`OnLocalAmmoChanged`) avec le balayage des munitions en repli et un seul
+avertissement si un délégué manque ; sans téléportation ni protection
+artificielle. À la mort, le jeu natif garde le drop, le respawn et le
+comptage ; `CheckForBotBrainActivation` ignore les pawns déjà pilotés par le
+pont. `RefreshNative` garantit aussi qu'un pawn surplus ou quand CustomBots
+est désactivé a bien son BT Epic lancé (`StartNativeBrain`, avertissement
+unique si le redémarrage échoue) ; les avertissements restent uniques sur
+toute la manche.
+
+## 0 bis. Rush agressif, attaque frontale/décalée et combat rapproché (v2.1.0)
+
+- **Rush pompe** : `ShouldShotgunRush` déclenche le rush dès qu'un ennemi est
+  connu à portée (`ShotgunRushRange` = 2,5 × `shotgunRange`, minimum 3000 uu à
+  vue, 2000 uu sans vue). `ManageWeapon` met la pompe en main, `RangeAttack`
+  avance vers la cible (ou son flanc) sans recul (`KeepAway` désactivé),
+  saute en combat, strafe et tire dès la portée de la pompe ; sans ligne de
+  vue il continue de fermer sur la dernière position connue. Aucun bot ne
+  reste passif avec une cible.
+- **Attaque frontale ou décalée** : `ChooseAttackPlan(Distance, HeightDelta,
+  bEnemyVisible, bHasCover, bShotgunRush, Seed, Counter)` renvoie une approche
+  `Frontal`, `Flank` (côté ±1, décalage 220-500 uu) ou `Overhead` (rampe).
+  Couvert ou hauteur > 120 uu imposent flanc ou par-dessus ; à bout portant
+  en rush la face reste majoritaire ; le hash de la graine de manche et du
+  compteur de combat varie le choix d'un bot et d'un engagement à l'autre.
+- **Combat rapproché** : `ShouldCloseQuarterEdit` déclenche l'édition d'un mur
+  allié ou adverse à 12 m et moins (cooldown et `boxEditEnabled` respectés,
+  même hors focus Hunt) ; `CanFireAtTarget` impose la ligne de vue (ou la
+  boîte adverse prise) et interdit tout tir sur un allié ou à travers lui,
+  y compris pendant le rush.
+- **Rampes de rush** : voir `06_BUILD_FIGHT.md` (hauteur max du build,
+  enchaînement rampe + mur + plancher, arrêt de montée puis engagement).
 
 **v1.12.3** : le pont ne suppose plus rien d'un custom bot que le pawn Phoebe
 n'a pas. Chaque accesseur/composant manquant est détecté, journalisé **une

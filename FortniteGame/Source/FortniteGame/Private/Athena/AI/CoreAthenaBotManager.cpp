@@ -646,7 +646,7 @@ void FCoreAthenaBotManager::Create(AFortGameModeAthena* GameMode)
     if (HasNativePlayerBots())
     {
         UE_LOG(LogAthenaBots, Log, TEXT("CustomBots: native bridge armed for Epic's Phoebe bots (%s)"),
-            CustomBots::IsEnabled() ? TEXT("active: Epic keeps warmup, bus and flight; CustomBots takes over on landing") : TEXT("idle: CustomBots disabled, Epic's bots keep their behavior tree"));
+            CustomBots::IsEnabled() ? TEXT("active: CustomBots owns warmup, bus, flight and ground from the start") : TEXT("idle: CustomBots disabled, Epic's bots keep their behavior tree"));
     }
     if (HasNativePlayerBots() && CustomBots::IsEnabled())
     {
@@ -2498,7 +2498,7 @@ void FCoreAthenaBotManager::Tick()
         RefreshLoot(Now);
         LootRefreshMsMax = FMath::Max(LootRefreshMsMax, (FPlatformTime::Seconds() - LootStart) * 1000.0);
     }
-    if (bAircraftStarted && !bLandingAssigned && !bMatchEnded && !HasNativePlayerBots())
+    if (bAircraftStarted && !bLandingAssigned && !bMatchEnded)
     {
         UpdateFlightPath(Now);
     }
@@ -4035,6 +4035,62 @@ void FCoreAthenaBotManager::AssignLandingSpots(float Now)
         {
             ++TeamSquadsAtSpot.FindOrAdd(TeamSpotKey(Bot->GetTeam(), Best->Spot));
         }
+        ++Assigned;
+    }
+    // Native Phoebe bots follow the same flight plan: one spot from the bus path, the optimal jump, then CustomBots
+    // steers the drop to that POI.
+    for (const auto& Native : NativeBots)
+    {
+        FCoreAthenaBotController* Bot = Native.Get();
+        if (!Bot || !Bot->IsNativeTakenOver() || !Bot->IsAlive() || Bot->GetState() != ECoreAthenaBotState::InAircraft || Bot->GetAircraft() != GetAircraft())
+        {
+            continue;
+        }
+        const FCandidate* Best = nullptr;
+        if (bHotDrop)
+        {
+            for (const FCandidate& Candidate : Candidates)
+            {
+                Best = !Best || LandingSpots[Candidate.Spot].Loot > LandingSpots[Best->Spot].Loot ? &Candidate : Best;
+            }
+        }
+        else
+        {
+            int32_t LeastBots = LandingSpots[Candidates[0].Spot].Bots;
+            for (const FCandidate& Candidate : Candidates)
+            {
+                LeastBots = FMath::Min(LeastBots, LandingSpots[Candidate.Spot].Bots);
+            }
+            const int32_t Start = FMath::Rand() % Candidates.Num();
+            for (int32_t Offset = 0; Offset < Candidates.Num() && !Best; ++Offset)
+            {
+                const FCandidate& Candidate = Candidates[(Start + Offset) % Candidates.Num()];
+                Best = LandingSpots[Candidate.Spot].Bots == LeastBots ? &Candidate : nullptr;
+            }
+        }
+        if (!Best)
+        {
+            continue;
+        }
+        FCoreAthenaBotLandingSpot& Spot = LandingSpots[Best->Spot];
+        ++Spot.Bots;
+        const float JumpAngle = Bot->GetRandomJumpOffAngle() * (3.1415926535897932f / 180.0f);
+        float JumpAt = FMath::Clamp(Best->ClosestTime - Best->LineDistance * FMath::Cos(JumpAngle) / FMath::Sin(JumpAngle) / FlightSpeed, Earliest, Latest);
+        if (CustomBots::IsEnabled())
+        {
+            const CustomBots::FConfig& Config = CustomBots::GetConfig();
+            if (AActor* const Aircraft = GetAircraft())
+            {
+                const FVector BusLocation = LocationOf(Aircraft);
+                float SecondsToJump = 0.0f;
+                if (CustomBots::ComputeBusJump(BusLocation, FlightDirection, FlightSpeed, Spot.Location, BusLocation.Z - Spot.Location.Z,
+                    Config.OptimalJumpFallTime, Config.OptimalJumpGlideSpeed, SecondsToJump))
+                {
+                    JumpAt = FMath::Clamp(Now + SecondsToJump, Earliest, Latest);
+                }
+            }
+        }
+        Bot->SetLandingSpot(Spot.Location, Spot.Radius, JumpAt);
         ++Assigned;
     }
     FString Used;

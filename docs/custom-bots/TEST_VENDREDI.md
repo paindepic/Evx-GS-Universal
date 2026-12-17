@@ -113,20 +113,22 @@ visible, ce qui était attendu et la ligne de journal correspondante.
       `bots_config.json` avec `enabled: true`, `bots.count` réglé (par exemple
       20 ou 100), `team.teamSize` à 2, `debug: false`, journal serveur ouvert.
     - Preuve au démarrage : ligne `CustomBots: native bridge armed for Epic's
-      Phoebe bots (active: Epic keeps warmup, bus and flight; CustomBots takes
-      over on landing)`, puis `CustomBots: native bridge registered <nom>
+      Phoebe bots (active: CustomBots owns warmup, bus, flight and ground from
+      the start)`, puis `CustomBots: native bridge registered <nom>
       (<contrôleur>)` (une fois), puis `CustomBots: bots.count <N> applied ...`
       si `bots.count` est réglé ; aucun paquet de lignes par tick.
-    - Preuve bus et vol : les bots Phoebe gardent le comportement Epic dans
-      l'avion, sautent, piquent et atterrissent sans ligne `takes over` avant
-      le sol ; ligne `Battle Royale bots: the bus left with <N> native bot(s),
-      CustomBots bridge active` au départ du bus.
-    - Preuve prise en main : au premier sol stable de chaque bot, une seule
-      ligne `CustomBots: <nom> takes over the native bot <contrôleur> (...)` ;
-      aucun bot ne reste muet, ne tremble ni ne se déplace en double (BT Epic
-      arrêté, mouvement natif coupé, pas de téléportation). Un saut, une chute
-      ou un véhicule en cours de partie ne doit pas produire de ligne de rendu
-      ni relancer le BT Epic.
+    - Preuve prise en main dès le départ : dès l'échauffement, une seule ligne
+      `CustomBots: <nom> takes over the native bot <contrôleur> (...)` par bot ;
+      sur le bus et au vol, `CustomBots: <nom> jumps from the bus ... (POI
+      chosen)` puis la descente vers le POI par `FreeFalling` ; aucun bot ne
+      reste muet, ne tremble ni ne se déplace en double (BT Epic arrêté,
+      mouvement natif coupé, pas de téléportation).
+    - Preuve bus et vol : les bots Phoebe montent dans l'avion, sautent à
+      leur heure de saut et atterrissent près de leur POI ; ligne `Battle
+      Royale bots: the bus left with <N> native bot(s), CustomBots bridge
+      active` au départ du bus, et aucune reprise du BT Epic (aucune ligne de
+      rendu du pawn à Epic, même après faille, tremplin, respawn ou
+      réanimation). `enabled: false` rend la main au BT de base.
     - Preuve nombre et doublons : le nombre de pawns Phoebe visibles
       correspond à `bots.count` (ou au nombre du panneau si `bots.count` vaut
       0), sans bots Core en double ni dépassement de `maxBots` (100) ; si des
@@ -300,7 +302,7 @@ visible, ce qui était attendu et la ligne de journal correspondante.
 
 ---
 
-## Bêta v2.0.0-beta.1 — protocole de test en jeu d'Orlan (dans l'ordre)
+## Bêta v2.1.0 — protocole de test en jeu d'Orlan (dans l'ordre)
 
 Builds exacts à tester : **10.40**, **12.41**, **13.40**, **14.60**, puis
 **14.30** s'il est disponible. `bots_config.json` par défaut (`debug: false`),
@@ -309,23 +311,38 @@ journal serveur ouvert ; dérouler les points dans cet ordre.
 1. **Boot** (chaque build) — résultat attendu : le serveur démarre sans crash
    ni spam ; une seule ligne par capacité absente ; aucune erreur
    `CustomBots:`.
-2. **Entrée en match** — résultat attendu : bus, carte, saut et atterrissage.
-   Sur 10.40, chaque bot est piloté par son CustomBot de bout en bout ; sur
-   12.x / 13.40 / 14.x (bots Phoebe), le BT Epic garde l'échauffement, le bus
-   et le vol initial, puis une seule ligne `takes over` au sol par bot ; aucun
-   bot muet, aucun doublon de pawn.
+2. **Entrée en match et prise en main Phoebe** — résultat attendu : bus,
+   carte, saut et atterrissage. Sur 10.40, chaque bot est piloté par son
+   CustomBot de bout en bout ; sur 12.x / 13.40 / 14.x (bots Phoebe), le
+   CustomBot prend le pawn dès l'échauffement et le garde sur le bus, le vol,
+   la chute et le parachute jusqu'à l'atterrissage vers le POI ; le BT Epic ne
+   redémarre jamais (aucune reprise après faille, tremplin, respawn ou
+   réanimation) ; `enabled: false` rend la main au BT de base ; aucun bot muet,
+   aucun doublon de pawn.
 3. **Vraie sensation de joueurs** — résultat attendu : réaction ≤ 0,5 s,
-   strafes et sauts (≤ 30 m), mur au premier tir, édition de mur, build fight
-   et prise de hauteur, changements d'arme, rechargements, soins à couvert,
-   retraite sous 40 PV ou sans bouclier, aucun tir sans ligne de vue ni sur un
-   allié, cibles mobiles ratées, combats entre bots même sans joueur, aucun
-   bot planté plus de quelques secondes.
+   strafes et sauts (≤ 30 m), **rush au fusil à pompe sur les joueurs comme
+   sur les autres bots** (pompe en main, avance sans hésiter, tir à portée),
+   **rampes de rush enchaînées rampe + mur + plancher sans dépasser la
+   hauteur max du build**, **attaque de face ou de flanc / par-dessus selon
+   le couvert et la hauteur** avec des choix différents selon le bot et
+   l'engagement, mur au premier tir, édition de mur allié ou adverse à courte
+   portée, build fight et prise de hauteur, changements d'arme, rechargements,
+   soins à couvert, retraite sous 40 PV ou sans bouclier, aucun tir sans ligne
+   de vue ni sur un allié (même pendant le rush), cibles mobiles ratées,
+   combats entre bots même sans joueur, aucun bot planté plus de quelques
+   secondes.
 4. **Un seul cerveau / aucun doublon** — résultat attendu : un bot touché ne
    pose pas deux murs (base + CustomBots) ; un bot qui se soigne ne pose pas
    de boîte de base en plus ; à l'arrivée sur un marqueur d'escouade, pas de
    loot opportuniste de base hors état `Loot`/`Search` ; sur les builds Phoebe,
-   une faille ou un tremplin en cours de manche garde le bot sous CustomBots
-   (aucune ligne de rendu, aucun BT Epic relancé, aucun double mouvement).
+   aucune ligne de rendu du pawn à Epic et aucun BT Epic relancé (échauffement,
+   bus, faille, tremplin, respawn ou réanimation), aucun double mouvement.
+5. **Rampes de rush et hauteur** — résultat attendu : un bot qui rush avec
+   une pompe construit des rampes continues (rampe + mur + plancher) vers
+   l'ennemi, s'arrête de monter au plafond (`maxRampFloors`, 3 niveaux max) ou
+   à la hauteur de la cible, puis engage ; aucun escalier infini, aucune pièce
+   au-dessus de la limite ; à noter si ça rate : niveau de la rampe, matériaux,
+   cible en contrebas ou couverte.
 5. **Bilan de match** — résultat attendu : une ligne
    `CustomBots: match summary: ...` avec `alive X, kills Y, builds Z, storm
    deaths W, storm ...` ; nombres cohérents avec le tableau des scores et les

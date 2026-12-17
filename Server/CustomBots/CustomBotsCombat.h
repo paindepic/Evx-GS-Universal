@@ -101,6 +101,37 @@ namespace CustomBots
     // Offensive build fights follow the same living-player phases (none / light / full).
     bool ShouldStartBuildFight(int32_t AlivePlayers, int32_t LightAlive, int32_t FullAlive);
 
+    // Player-like attack plan: frontal, flanked (offset to one side) or overhead (ramp above cover or height).
+    // The round/chapter seed and the bot's counter vary the choice from one bot and one fight to the next.
+    enum class EAttackApproach : uint8_t
+    {
+        Frontal = 0,
+        Flank,
+        Overhead,
+        Count
+    };
+
+    struct FAttackPlan
+    {
+        EAttackApproach Approach = EAttackApproach::Frontal;
+        int32_t Side = 1;
+        float LateralOffset = 0.0f;
+        bool bUseRamp = false;
+    };
+
+    FAttackPlan ChooseAttackPlan(float Distance, float HeightDelta, bool bEnemyVisible, bool bHasCover, bool bShotgunRush, uint32_t Seed, int32_t Counter);
+
+    // Shotgun rush: an enemy at shotgun reach (or quickly reachable with the shotgun in hand) is rushed with the
+    // shotgun equipped, firing as soon as it is in range, never held at a distance.
+    float ShotgunRushRange(float ShotgunRange, bool bEnemyVisible);
+    bool ShouldShotgunRush(bool bEnemyPresent, bool bHasShotgun, float Distance, float ShotgunRange, bool bEnemyVisible, bool bEnabled);
+
+    // Close quarters: a visible enemy inside Range, with an edit cooldown passed and the edit enabled.
+    bool ShouldCloseQuarterEdit(float Distance, bool bEnemyVisible, bool bLineOfSight, float Now, float NextEditAt, bool bConfigEnabled);
+
+    // A shot is allowed only with a line of sight (or a box being taken) and never through or at an ally.
+    bool CanFireAtTarget(bool bLineOfSight, bool bAllyInLine, bool bBoxTake, bool bCustomBotsEnabled);
+
     // Close-range (under ShotgunRange) weapon rule: shotgun first, switch to the SMG
     // after the pump shot; returns true when the SMG should be in hand.
     bool ShouldSwapToSmg(const FCombatMemory& Memory, float Distance, float ShotgunRange, bool bHasShotgun, bool bHasSmg, float Now);
