@@ -1406,6 +1406,23 @@ static const wchar_t* GoalName(ECoreAthenaBotGoal Goal)
     }
 }
 
+// CustomBots 1:1: the controller's goal for a brain executor (BuildGoalActionOrder).
+static ECoreAthenaBotGoal CustomBotsGoalOf(CustomBots::EGoalAction Action)
+{
+    switch (Action)
+    {
+    case CustomBots::EGoalAction::Storm: return ECoreAthenaBotGoal::Storm;
+    case CustomBots::EGoalAction::Regroup: return ECoreAthenaBotGoal::Regroup;
+    case CustomBots::EGoalAction::Hunt: return ECoreAthenaBotGoal::Hunt;
+    case CustomBots::EGoalAction::Search: return ECoreAthenaBotGoal::Search;
+    case CustomBots::EGoalAction::Loot: return ECoreAthenaBotGoal::Loot;
+    case CustomBots::EGoalAction::Harvest: return ECoreAthenaBotGoal::Harvest;
+    case CustomBots::EGoalAction::TravelToPOI: return ECoreAthenaBotGoal::TravelToPOI;
+    case CustomBots::EGoalAction::Wander: return ECoreAthenaBotGoal::Wander;
+    default: return ECoreAthenaBotGoal::None;
+    }
+}
+
 namespace
 {
     // The bots' shots this match and how many hit, by the kind of gun and the range band (under 10 m, under 35 m,
@@ -5223,8 +5240,10 @@ void FCoreAthenaBotController::Tick(float Now, float DeltaSeconds)
     const wchar_t* Intent = L"attack";
     const double DecisionStarted = FPlatformTime::Seconds();
     // The storm closing in: a heal is put off until the bot is in (it stood still in the storm for a medkit's 10 s).
+    // CustomBots 1:1: when enabled, the brain's Storm state is the only rotation trigger (the base ShouldHeadForSafeZone
+    // no longer overrides it); CustomBots off keeps the base rule.
     const bool bCustomStorm = CustomBots::IsEnabled() && CustomBrainState == static_cast<uint8_t>(CustomBots::EBrainState::Storm);
-    bHeadingForSafeZone = ShouldHeadForSafeZone(Now) || bCustomStorm;
+    bHeadingForSafeZone = CustomBots::IsEnabled() ? bCustomStorm : ShouldHeadForSafeZone(Now);
     // In the storm or far from the circle, the bot runs for the safe zone instead of fighting, unless an enemy is
     // already in contact (visible within survival.stormContactDistance).
     const CustomBots::FConfig& CustomStormConfig = CustomBots::GetConfig();
@@ -5416,12 +5435,13 @@ void FCoreAthenaBotController::Tick(float Now, float DeltaSeconds)
         {
             Intent = L"marker";
         }
-        // What lies within 15 m is taken on the way, whatever the goal (it stays the goal).
-        else if (Loot(Now, 1500.0f) || (!bArmed && Loot(Now, 4000.0f)))
+        // What lies within 15 m is taken on the way, whatever the goal (it stays the goal). CustomBots: the brain's
+        // Loot and Search states drive these through ChooseGoal's custom order instead, so the brain's priority holds.
+        else if (!CustomBots::IsEnabled() && (Loot(Now, 1500.0f) || (!bArmed && Loot(Now, 4000.0f))))
         {
             Intent = L"loot";
         }
-        else if (SearchContainer(Now, bArmed ? 1500.0f : 5000.0f))
+        else if (!CustomBots::IsEnabled() && SearchContainer(Now, bArmed ? 1500.0f : 5000.0f))
         {
             Intent = L"search";
         }
@@ -9286,6 +9306,21 @@ bool FCoreAthenaBotController::Storm(float Now)
     }
     const FVector Location = LocationOf(Pawn);
 #if WITH_SERVER_CODE
+    // CustomBots 1:1: the brain's Storm focus (StormMoveTarget, recomputed on every thought from the live circles)
+    // drives the rotation directly; the base thresholds below only serve CustomBots off and the no-focus fallback.
+    if (CustomBots::IsEnabled() && bCustomHasFocus && CustomBrainState == static_cast<uint8_t>(CustomBots::EBrainState::Storm))
+    {
+        if (Now < DetourUntil && bHasWanderGoal)
+        {
+            MoveTowards(WanderGoal, Now, 100.0f);
+        }
+        else
+        {
+            MoveTowards(CustomFocusLocation, Now, 300.0f);
+        }
+        CustomBots::NoteStormRotation();
+        return true;
+    }
     const bool bNativeHeading = bNativeBridge && CustomBots::IsEnabled() && bHeadingForSafeZone;
 #else
     const bool bNativeHeading = false;
@@ -9501,26 +9536,41 @@ const wchar_t* FCoreAthenaBotController::ChooseGoal(float Now)
     // team, loot farther away, materials. With none of those left (the spot looted out), a goal that takes it
     // somewhere: a player near it (Investigate), the next POI (SelectNextPOI), or onwards (Wander); these also hold
     // until they're done, unless loot or a container shows up meanwhile.
-    // CustomBots: the brain's current state picks its own goal ahead of the base order, falling back to the base
-    // order when the goal's own conditions do not apply (no teammate to regroup with, no hunt target, and so on).
+    // CustomBots 1:1 replacement: when the brain is active (state other than None), its state and the lower-priority
+    // states after it replace the base goal order below. Each state runs the controller's executor for that state
+    // (Storm, StayWithTeam, Investigate, SearchContainer, Loot, Harvest, SelectNextPOI, Wander); the first one that
+    // applies sets the goal. The base order is kept for CustomBots off and for None (warmup, death, first frames).
 #if WITH_SERVER_CODE
     if (CustomBots::IsEnabled() && CustomBrainState != 0)
     {
-        ECoreAthenaBotGoal Wanted = ECoreAthenaBotGoal::None;
-        switch (static_cast<CustomBots::EBrainState>(CustomBrainState))
+        CustomBots::EGoalAction Actions[static_cast<int32_t>(CustomBots::EGoalAction::Count)];
+        const int32_t ActionCount = CustomBots::BuildGoalActionOrder(static_cast<CustomBots::EBrainState>(CustomBrainState), Actions,
+            static_cast<int32_t>(CustomBots::EGoalAction::Count));
+        if (ActionCount > 0)
         {
-        case CustomBots::EBrainState::Regroup: Wanted = ECoreAthenaBotGoal::Regroup; break;
-        case CustomBots::EBrainState::Hunt: Wanted = ECoreAthenaBotGoal::Hunt; break;
-        case CustomBots::EBrainState::Search: Wanted = ECoreAthenaBotGoal::Search; break;
-        case CustomBots::EBrainState::Loot: Wanted = ECoreAthenaBotGoal::Loot; break;
-        case CustomBots::EBrainState::Harvest: Wanted = ECoreAthenaBotGoal::Harvest; break;
-        case CustomBots::EBrainState::TravelToPOI: Wanted = ECoreAthenaBotGoal::TravelToPOI; break;
-        default: break;
-        }
-        if (Wanted != ECoreAthenaBotGoal::None && Wanted != Goal && (Wanted != ECoreAthenaBotGoal::Harvest || HasUsableWeapon()) && PursueGoal(Wanted, Now))
-        {
-            SetGoal(Wanted, Now);
-            return GoalName(Wanted);
+            for (int32_t Index = 0; Index < ActionCount; ++Index)
+            {
+                const ECoreAthenaBotGoal Next = CustomBotsGoalOf(Actions[Index]);
+                if (Next == ECoreAthenaBotGoal::None || (Next == ECoreAthenaBotGoal::Harvest && !HasUsableWeapon()))
+                {
+                    continue;
+                }
+                // A detour (TryToUnstuck) comes before the travel and wander goals, as in the base order.
+                if (Now < DetourUntil && (Next == ECoreAthenaBotGoal::TravelToPOI || Next == ECoreAthenaBotGoal::Wander))
+                {
+                    Wander(Now);
+                    return L"detour";
+                }
+                if (PursueGoal(Next, Now))
+                {
+                    SetGoal(Next, Now);
+                    return GoalName(Next);
+                }
+            }
+            // Wander is always possible and closes the order; this only guards an empty order.
+            Wander(Now);
+            SetGoal(ECoreAthenaBotGoal::Wander, Now);
+            return GoalName(ECoreAthenaBotGoal::Wander);
         }
     }
 #endif
@@ -13117,7 +13167,7 @@ void FCoreAthenaBotController::CustomBotsComboStance(float Now)
     bool bActive = false;
     if (CustomBots::IsEnabled() && Config.bComboCrouch && State == ECoreAthenaBotState::Landed && !bCustomDriving && !Pawn->bIsDBNO
         && !Pawn->bIsSkydiving && !Pawn->bIsParachuteOpen && !Pawn->bIsDying && !HealingItem && !HarvestTarget.Get() && !IsReviving()
-        && !IsDanceStunned() && BuildQueue.Descriptors.Num() == 0 && !ShouldHeadForSafeZone(Now)
+        && !IsDanceStunned() && BuildQueue.Descriptors.Num() == 0
         && CustomBrainState != static_cast<uint8_t>(CustomBots::EBrainState::Storm)
         && !(Config.bCriticalRetreat && Pawn->GetHealth() < FMath::Clamp(Config.HealMedkitThreshold, 1.0f, 100.0f)))
     {
@@ -13192,7 +13242,7 @@ bool FCoreAthenaBotController::CustomBotsCriticalRetreat(float Now)
     const CustomBots::FConfig& Config = CustomBots::GetConfig();
     if (!Pawn || !CustomBots::IsEnabled() || !Config.bCriticalRetreat || State != ECoreAthenaBotState::Landed || Pawn->bIsDBNO || Pawn->bIsDying
         || bCustomDriving || HealingItem || Pawn->bIsSkydiving || Pawn->bIsParachuteOpen || IsDanceStunned() || IsReviving() || HarvestTarget.Get()
-        || ShouldHeadForSafeZone(Now) || CustomBrainState == static_cast<uint8_t>(CustomBots::EBrainState::Storm))
+        || CustomBrainState == static_cast<uint8_t>(CustomBots::EBrainState::Storm))
     {
         return false;
     }
@@ -14248,7 +14298,8 @@ bool FCoreAthenaBotController::CustomBotsVehicleTick(float Now, float DeltaSecon
     }
     else
     {
-        const bool bNeedsRotation = ShouldHeadForSafeZone(Now) || (CustomBots::IsEnabled() && CustomBrainState == static_cast<uint8_t>(CustomBots::EBrainState::Storm));
+        // CustomBots 1:1: the brain's Storm state decides the rotation; the base rule only applies when CustomBots is off.
+        const bool bNeedsRotation = CustomBots::IsEnabled() ? CustomBrainState == static_cast<uint8_t>(CustomBots::EBrainState::Storm) : ShouldHeadForSafeZone(Now);
         if (!bNeedsRotation)
         {
             LeaveReason = L"the rotation is over";
@@ -15760,9 +15811,17 @@ bool FCoreAthenaBotController::StayWithTeam(float Now)
             TeammateLocation = Other;
         }
     }
+    // CustomBots 1:1: the brain's Regroup focus (the downed mate, or the mate outside regroupRadius) is the teammate
+    // to rejoin; the nearest-mate scan above only serves CustomBots off and the no-focus fallback.
+    const bool bCustomRegroupFocus = CustomBots::IsEnabled() && bCustomHasFocus && CustomBrainState == static_cast<uint8_t>(CustomBots::EBrainState::Regroup);
+    if (bCustomRegroupFocus)
+    {
+        TeammateLocation = CustomFocusLocation;
+        Best = Dist2D(TeammateLocation, Location);
+    }
     // Once on its way back, it goes all the way (it stopped at 25 m, wandered off and came back).
     const float RegroupRadius = CustomBots::IsEnabled() ? FMath::Clamp(CustomBots::GetConfig().RegroupRadius, 500.0f, 10000.0f) : 2500.0f;
-    const float ResumeDistance = Goal == ECoreAthenaBotGoal::Regroup ? FMath::Min(1000.0f, RegroupRadius) : RegroupRadius;
+    const float ResumeDistance = (Goal == ECoreAthenaBotGoal::Regroup || bCustomRegroupFocus) ? FMath::Min(1000.0f, RegroupRadius) : RegroupRadius;
     if (Best < 40000.0f && Best > ResumeDistance && !CustomBots::IsInsideRegroupRadius(Location, TeammateLocation, ResumeDistance))
     {
         // The wander goal it had is behind it now: back with the team, it picks a new one there (Wander), instead of
@@ -16324,7 +16383,7 @@ bool FCoreAthenaBotController::Heal(float Now)
     }
     NextHealCheck = Now + 1.0f;
     if (bNativeBridge && CustomBots::IsEnabled()
-        && (bHeadingForSafeZone || ShouldHeadForSafeZone(Now) || CustomBrainState == static_cast<uint8_t>(CustomBots::EBrainState::Storm)))
+        && (bHeadingForSafeZone || CustomBrainState == static_cast<uint8_t>(CustomBots::EBrainState::Storm)))
     {
         // Native fallback: never start a heal while the storm is up or the bot is heading for the safe zone.
         return false;

@@ -8,6 +8,22 @@ Référence technique : `docs/custom-bots/01_BRAIN_AND_STATES.md` à
 
 ## 0. Statut d'intégration (mis à jour)
 
+- **Remplacement 1:1 des décisions de base (v1.14.0)** : quand CustomBots est
+  actif et que l'état du cerveau n'est pas `None`, `ChooseGoal` suit l'ordre
+  du cerveau (`BuildGoalActionOrder` : état courant puis états de priorité
+  inférieure, jusqu'à `Wander`) au lieu de l'ordre de base ; chaque état
+  appelle l'exécuteur du contrôleur (Storm, StayWithTeam, Investigate,
+  SearchContainer, Loot, Harvest, SelectNextPOI, Wander). Rotation tempête
+  pilotée par l'état `Storm` seul (`bHeadingForSafeZone`, véhicule, retraite
+  critique, combo, soin natif alignés) et `Storm` suit le focus
+  `StormMoveTarget` ; `StayWithTeam` suit le focus `Regroup` (coéquipier à
+  terre ou hors `regroupRadius`) ; branches opportunistes de base
+  `Loot(1500)`/`SearchContainer(1500/5000)` coupées sous CustomBots. Les
+  fonctions de base sans état dans le cerveau (objectif de mode, marqueur
+  d'escouade, boss, dernier ennemi vu, bunker, soin, réanimation, déblocage,
+  perception, combat) restent des exécuteurs. `CustomBots` désactivé et `None`
+  gardent l'ordre de base inchangé. Test portable `TestGoalRouting` vert ;
+  compilation MSVC (CI) et comportement réel non vérifiés ici.
 - **Anti-blocage et qualité de déplacement (v1.12.5)** : helpers portables
   `StuckRecoveryDelay`, `AdvanceStuckRecovery`, `AllySeparation`,
   `LateralBypassPoint`, `ShouldAbandonTarget`, `ShouldYieldToAlly` ; dans le

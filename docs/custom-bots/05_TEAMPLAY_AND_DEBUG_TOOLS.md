@@ -24,11 +24,13 @@ Code : `CustomBotsTeam.h/.cpp`, `CustomBotsRuntime.h/.cpp` et
 ### 1.2 Regroupement
 
 `IsInsideRegroupRadius(SelfLocation, LeaderLocation, Radius)` :
-`Dx² + Dy² <= Radius²` (2D). Défaut `regroupRadius = 2500 uu` (25 m). Le
-snapshot marque `bSquadSeparated` dès qu'un coéquipier vivant (bot ou joueur)
+`Dx² + Dy² <= Radius²` (2D). Défaut `regroupRadius = 2500 uu` (25 m). Le snapshot marque `bSquadSeparated` dès qu'un coéquipier vivant (bot ou joueur)
 est à plus de 25 m. Le cerveau passe alors en `Regroup` (priorité 2, doc 01) :
-le bot se dirige vers le chef d'escouade ou le centroïde des coéquipiers,
-saute par-dessus les obstacles bas et ne s'arrête pas pour du loot au passage.
+le focus est le coéquipier à terre en priorité, sinon le coéquipier hors de
+`regroupRadius` (le plus proche de ceux-là), et le bot se dirige vers lui sans
+s'arrêter pour du loot au passage. Depuis la v1.14.0, `StayWithTeam` rejoint ce
+focus (`CustomFocusLocation`) et non plus le coéquipier le plus proche : un
+coéquipier proche ne masque plus un coéquipier à terre ou éloigné.
 
 Le contrôleur de base possède déjà `StayWithTeam` et
 `GetSquadLeash`/`GetSquadMapMarker` : le regroupement se branche dessus.
@@ -337,7 +339,8 @@ court de réaction aux tirs (source, distance, cible), et rechargement à chaud
 via `cheat reloadbotsconfig` / `reloadbots` (`ReloadConfig`).
 
 Branché dans le contrôleur : l'état `Regroup` passe avant le loot et appelle
-`StayWithTeam` ; `ReviveTeammate` utilise `ReviveSearchRadius` (50 m par
+`StayWithTeam` (depuis la v1.14.0, sur le focus du cerveau : coéquipier à
+terre ou hors de `regroupRadius`) ; `ReviveTeammate` utilise `ReviveSearchRadius` (50 m par
 defaut) et `IsReviveCandidateInRange` en plus des vérifications de menace et
 de tempête existantes. Depuis la v1.10.0 : `NearestEnemyDistance` et
 `IsReviveSafeFromEnemies` bloquent la réanimation si un ennemi debout est à

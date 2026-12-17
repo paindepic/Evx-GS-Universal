@@ -455,6 +455,45 @@ changé, puis répliqué avec `ForceNetUpdate()`. Les transitions sont aussi
 journalisées quand `debug` ou `debugLog` est actif :
 `CustomBots: <ANCIEN> -> <NOUVEAU> ([LIBELLÉ] Nom)`.
 
+### 3.4 Remplacement 1:1 de l'ordre de base (v1.14.0)
+
+Quand `CustomBots::IsEnabled()` est vrai et que l'état du cerveau n'est pas
+`None`, le cerveau remplace l'ordre de base de `ChooseGoal` : chaque état
+appelle l'exécuteur du contrôleur pour cet état, et aucun repli sur l'ordre
+de base n'est fait tant que le cerveau est actif. `BuildGoalActionOrder`
+(`CustomBotsBrain.h/.cpp`, testé par `TestGoalRouting`) donne l'exécuteur de
+l'état courant puis ceux de priorité inférieure, dans l'ordre exact du
+cerveau, jusqu'à `Wander` (toujours possible) :
+
+| État du cerveau | Exécuteur (contrôleur) | Focus / règle |
+| --- | --- | --- |
+| `Storm` | `Storm` (ou `CustomBotsUseVehicle` / `CustomBotsVehicleTick`) | focus `StormMoveTarget` recalculé à chaque pensée ; seule source de rotation (`bHeadingForSafeZone` = état `Storm`) |
+| `Regroup` | `StayWithTeam` (réanimation avant) | focus = coéquipier à terre ou hors de `regroupRadius` (pas le plus proche) |
+| `Hunt` | `Investigate` / avancée vers le focus (`Tick`) | focus = ennemi vu, mémorisé ou bruit entendu |
+| `Search` | `SearchContainer` | conteneur trié par distance au focus |
+| `Loot` | `Loot` | pickup trié par distance au focus |
+| `Harvest` | `Harvest` | seulement avec une arme utilisable |
+| `TravelToPOI` | `SelectNextPOI` | POI de base (`GetNextPOI`) ou focus |
+| `Wander` | `Wander` | toujours possible, ferme l'ordre |
+| `None` | ordre de base | échauffement, mort, premières frames avant la première pensée |
+
+- Ordre de repli si l'exécuteur de l'état ne s'applique pas (pickup non
+  voulu, cible introuvable, etc.) : les états de priorité inférieure, dans
+  l'ordre `Storm > Regroup > Hunt > Search > Loot > Harvest > TravelToPOI >
+  Wander`. Exemple : `Loot` → `Loot`, `Harvest`, `TravelToPOI`, `Wander`.
+- Les branches opportunistes de base « à moins de 15 m » (`Loot(1500)`,
+  `SearchContainer(1500/5000)`) sont coupées quand CustomBots est actif : les
+  états `Loot` et `Search` du cerveau les remplacent.
+- Les fonctions de base sans état dans le cerveau restent des exécuteurs ou
+  des priorités de base : objectif de mode (`GoForObjectivePickup`), marqueur
+  d'escouade (`FollowMapMarker`), chasse aux boss MANG, poursuite du dernier
+  ennemi vu, bunker (`HideEndTime`), soin (`Heal`), réanimation
+  (`ReviveTeammate`), déblocage (`Harvest`/`TryToUnstuck`), perception
+  (`UpdateCurrentTarget`), combat (`RangeAttack`/`ManageWeapon`).
+- `CustomBots` désactivé : `ShouldHeadForSafeZone`, l'ordre de base de
+  `ChooseGoal` et les branches opportunistes restent strictement inchangés
+  (10.40, 12.41 et builds 1.1+).
+
 ## 4. Mix de difficulté par partie : 40 % Moyens, 40 % Bons, 20 % Élite
 
 - `DifficultyForIndex(BotIndex, mediumPercent, goodPercent, elitePercent)` :
@@ -775,6 +814,12 @@ Implémenté et branché dans cette modification :
 
 Intégration des exécuteurs (mise à jour) :
 
+- **remplacement 1:1 (v1.14.0)** : quand CustomBots est actif et que l'état
+  du cerveau n'est pas `None`, `ChooseGoal` suit l'ordre du cerveau
+  (`BuildGoalActionOrder`, §3.4) au lieu de l'ordre de base ; rotation
+  tempête pilotée par l'état `Storm` seul, `Storm` suit le focus
+  `StormMoveTarget`, `StayWithTeam` suit le focus `Regroup`, branches
+  opportunistes `Loot(1500)`/`SearchContainer(1500/5000)` coupées ;
 - `CustomBotsRuntime` pousse à chaque tick cérébral une directive au
   contrôleur (`SetCustomBotsDirective`) : état, point de focus, soin,
   turbo-build, endgame tarp, matériaux ;

@@ -2,6 +2,45 @@
 
 > **Projet en alpha — en construction et en test. Rien n'est garanti.**
 
+## [v1.14.0] — 17 décembre 2026
+
+### CustomBots — remplacement 1:1 des décisions de base
+
+- **Ordre des objectifs piloté par le cerveau** : quand `CustomBots::IsEnabled()`
+  est vrai et que l'état du cerveau n'est pas `None`, `ChooseGoal` n'utilise
+  plus l'ordre de base. `BuildGoalActionOrder` (helpers purs
+  `GoalActionForState` / `GoalActionName` / `BuildGoalActionOrder`) donne
+  l'exécuteur de l'état courant puis ceux de priorité inférieure dans l'ordre
+  du cerveau (`Storm > Regroup > Hunt > Search > Loot > Harvest > TravelToPOI
+  > Wander`), jusqu'à `Wander` qui aboutit toujours. Chaque état appelle
+  l'exécuteur du contrôleur correspondant (`Storm`, `StayWithTeam`,
+  `Investigate`, `SearchContainer`, `Loot`, `Harvest`, `SelectNextPOI`,
+  `Wander`) ; aucun repli sur l'ordre de base tant que le cerveau est actif.
+  `CustomBots` désactivé et `None` (échauffement, mort, premières frames)
+  gardent l'ordre de base inchangé.
+- **Tempête** : le cerveau est la seule source de rotation quand CustomBots
+  est actif (`bHeadingForSafeZone` = état `Storm`, plus de
+  `ShouldHeadForSafeZone` prioritaire ; véhicule, retraite critique, combo et
+  soin natif alignés). `Storm` suit directement le focus du cerveau
+  (`StormMoveTarget`, recalculé à chaque pensée) ; les seuils de base restent
+  pour CustomBots désactivé et le repli sans focus.
+- **Regroupement** : `StayWithTeam` rejoint le focus du cerveau (le
+  coéquipier à terre ou celui hors de `regroupRadius`), et non plus le
+  coéquipier le plus proche ; un coéquipier proche ne masque plus un
+  coéquipier à terre ou éloigné.
+- **Loot et coffres opportunistes** : les branches de base « à moins de 15 m »
+  (`Loot(1500)`, `SearchContainer(1500/5000)`) sont coupées quand CustomBots
+  est actif ; les états `Loot` et `Search` du cerveau passent par l'ordre
+  personnalisé (focus du cerveau). Les fonctions de base sans état dans le
+  cerveau (objectif de mode, marqueur d'escouade, chasse aux boss, poursuite
+  du dernier ennemi vu, bunker, soin, réanimation, déblocage, perception,
+  combat) restent les exécuteurs.
+- **Test portable** : `TestGoalRouting` couvre la table état → exécuteur,
+  l'ordre exact des 8 états, `None`/état invalide, la troncature, le tampon
+  nul et l'absence de doublon. Vérification : `bash
+  tools/tests/custombots/run_tests.sh` vert et `git diff --check` propre ;
+  compilation MSVC (CI) et test en jeu non effectués ici.
+
 ## [v1.13.1] — 17 décembre 2026
 
 ### Chapitre 2 S3/S4 — dernière passe statique (quêtes, créatif, signatures)

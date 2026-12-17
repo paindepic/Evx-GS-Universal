@@ -280,6 +280,19 @@ visible, ce qui était attendu et la ligne de journal correspondante.
       un objet créatif avec un GUID de retrait retire bien l'ancien objet, et
       qu'en 10.40 / 12.41 les quêtes et le créatif restent sur l'ancien
       comportement (aucune ligne `HandleQuestUpdated`).
+    - **v1.14.0 — remplacement 1:1 (10.40, 12.x, 13.40/14.x)** : avec
+      `debug: true` (ou en observant les états), vérifier que chaque bot agit
+      selon son état : `STORM` court vers le cercle (même sans
+      `ShouldHeadForSafeZone`), `REGROUP` rejoint le coéquipier à terre ou
+      éloigné même si un autre coéquipier est proche, `HUNT` poursuit l'ennemi
+      vu/mémorisé/entendu, `SEARCH` ouvre le conteneur proche, `LOOT` ramasse
+      l'objet voulu, `HARVEST` récolte, `TRAVELTOPOI` rejoint le POI, `WANDER`
+      explore ; aucun bot ne reste immobile avec un état `LOOT`/`SEARCH`/
+      `HARVEST` alors qu'un exécuteur de priorité inférieure peut agir.
+      Vérifier aussi qu'un bot en `REGROUP` ne s'arrête pas pour du loot au
+      passage, qu'un bot en `STORM` ne commence pas de soin ni de build, et
+      qu'avec `enabled: false` le comportement de base (ordre de base, tempête
+      `ShouldHeadForSafeZone`, loot à 15 m) est inchangé.
     - À noter si ça rate : toute ligne `takes over`/`hands ... back` répétée ou
       absente, bot figé ou muet, double mouvement, téléportation, nombre de
       bots différent, équipe incorrecte, crash, boucle d'avertissements, log

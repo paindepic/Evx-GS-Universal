@@ -5,6 +5,75 @@
 
 namespace CustomBots
 {
+    namespace
+    {
+        // Brain priority, highest first. Keep in sync with ChooseState.
+        constexpr EGoalAction GoalPriority[] = {
+            EGoalAction::Storm, EGoalAction::Regroup, EGoalAction::Hunt, EGoalAction::Search,
+            EGoalAction::Loot, EGoalAction::Harvest, EGoalAction::TravelToPOI, EGoalAction::Wander,
+        };
+    }
+
+    EGoalAction GoalActionForState(EBrainState State)
+    {
+        switch (State)
+        {
+        case EBrainState::Storm: return EGoalAction::Storm;
+        case EBrainState::Regroup: return EGoalAction::Regroup;
+        case EBrainState::Hunt: return EGoalAction::Hunt;
+        case EBrainState::Search: return EGoalAction::Search;
+        case EBrainState::Loot: return EGoalAction::Loot;
+        case EBrainState::Harvest: return EGoalAction::Harvest;
+        case EBrainState::TravelToPOI: return EGoalAction::TravelToPOI;
+        case EBrainState::Wander: return EGoalAction::Wander;
+        default: return EGoalAction::None;
+        }
+    }
+
+    const wchar_t* GoalActionName(EGoalAction Action)
+    {
+        switch (Action)
+        {
+        case EGoalAction::Storm: return L"STORM";
+        case EGoalAction::Regroup: return L"REGROUP";
+        case EGoalAction::Hunt: return L"HUNT";
+        case EGoalAction::Search: return L"SEARCH";
+        case EGoalAction::Loot: return L"LOOT";
+        case EGoalAction::Harvest: return L"HARVEST";
+        case EGoalAction::TravelToPOI: return L"TRAVELTOPOI";
+        case EGoalAction::Wander: return L"WANDER";
+        default: return L"NONE";
+        }
+    }
+
+    int32_t BuildGoalActionOrder(EBrainState State, EGoalAction* OutActions, int32_t MaxActions)
+    {
+        const EGoalAction First = GoalActionForState(State);
+        if (First == EGoalAction::None || !OutActions || MaxActions <= 0)
+        {
+            return 0;
+        }
+        int32_t Written = 0;
+        bool bStarted = false;
+        for (const EGoalAction Action : GoalPriority)
+        {
+            if (!bStarted)
+            {
+                bStarted = Action == First;
+                if (!bStarted)
+                {
+                    continue;
+                }
+            }
+            if (Written >= MaxActions)
+            {
+                break;
+            }
+            OutActions[Written++] = Action;
+        }
+        return Written;
+    }
+
     EBrainState ChooseState(const FBotSnapshot& Snapshot, const FBrainMemory&)
     {
         if (Snapshot.bDead || Snapshot.bWarmup)

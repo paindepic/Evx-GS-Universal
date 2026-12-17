@@ -208,6 +208,70 @@ namespace
         GTestConfig.bDifficultyMixEnabled = true;
     }
 
+    void TestGoalRouting()
+    {
+        using namespace CustomBots;
+        Check(GoalActionForState(EBrainState::None) == EGoalAction::None, "goal action None", __LINE__);
+        Check(GoalActionForState(EBrainState::Storm) == EGoalAction::Storm, "goal action Storm", __LINE__);
+        Check(GoalActionForState(EBrainState::Regroup) == EGoalAction::Regroup, "goal action Regroup", __LINE__);
+        Check(GoalActionForState(EBrainState::Hunt) == EGoalAction::Hunt, "goal action Hunt", __LINE__);
+        Check(GoalActionForState(EBrainState::Search) == EGoalAction::Search, "goal action Search", __LINE__);
+        Check(GoalActionForState(EBrainState::Loot) == EGoalAction::Loot, "goal action Loot", __LINE__);
+        Check(GoalActionForState(EBrainState::Harvest) == EGoalAction::Harvest, "goal action Harvest", __LINE__);
+        Check(GoalActionForState(EBrainState::TravelToPOI) == EGoalAction::TravelToPOI, "goal action TravelToPOI", __LINE__);
+        Check(GoalActionForState(EBrainState::Wander) == EGoalAction::Wander, "goal action Wander", __LINE__);
+        Check(GoalActionForState(static_cast<EBrainState>(200)) == EGoalAction::None, "goal action invalid state", __LINE__);
+        Check(GoalActionForState(EBrainState::Count) == EGoalAction::None, "goal action Count", __LINE__);
+
+        Check(GoalActionName(EGoalAction::Storm) == std::wstring(L"STORM"), "goal action name Storm", __LINE__);
+        Check(GoalActionName(EGoalAction::Regroup) == std::wstring(L"REGROUP"), "goal action name Regroup", __LINE__);
+        Check(GoalActionName(EGoalAction::Hunt) == std::wstring(L"HUNT"), "goal action name Hunt", __LINE__);
+        Check(GoalActionName(EGoalAction::Search) == std::wstring(L"SEARCH"), "goal action name Search", __LINE__);
+        Check(GoalActionName(EGoalAction::Loot) == std::wstring(L"LOOT"), "goal action name Loot", __LINE__);
+        Check(GoalActionName(EGoalAction::Harvest) == std::wstring(L"HARVEST"), "goal action name Harvest", __LINE__);
+        Check(GoalActionName(EGoalAction::TravelToPOI) == std::wstring(L"TRAVELTOPOI"), "goal action name TravelToPOI", __LINE__);
+        Check(GoalActionName(EGoalAction::Wander) == std::wstring(L"WANDER"), "goal action name Wander", __LINE__);
+        Check(GoalActionName(EGoalAction::None) == std::wstring(L"NONE"), "goal action name None", __LINE__);
+        Check(GoalActionName(EGoalAction::Count) == std::wstring(L"NONE"), "goal action name Count", __LINE__);
+
+        // The 1:1 order: the state's executor first, then the lower-priority executors in brain order, ending with Wander.
+        const EGoalAction Priority[] = {
+            EGoalAction::Storm, EGoalAction::Regroup, EGoalAction::Hunt, EGoalAction::Search,
+            EGoalAction::Loot, EGoalAction::Harvest, EGoalAction::TravelToPOI, EGoalAction::Wander,
+        };
+        const EBrainState States[] = {
+            EBrainState::Storm, EBrainState::Regroup, EBrainState::Hunt, EBrainState::Search,
+            EBrainState::Loot, EBrainState::Harvest, EBrainState::TravelToPOI, EBrainState::Wander,
+        };
+        for (int32_t StateIndex = 0; StateIndex < 8; ++StateIndex)
+        {
+            EGoalAction Order[static_cast<int32_t>(EGoalAction::Count)] = {};
+            const int32_t Count = BuildGoalActionOrder(States[StateIndex], Order, static_cast<int32_t>(EGoalAction::Count));
+            Check(Count == 8 - StateIndex, "goal order length", __LINE__);
+            Check(Count > 0 && Order[0] == GoalActionForState(States[StateIndex]), "goal order starts with the state's executor", __LINE__);
+            Check(Count > 0 && Order[Count - 1] == EGoalAction::Wander, "goal order ends with Wander", __LINE__);
+            for (int32_t Index = 0; Index < Count; ++Index)
+            {
+                Check(Order[Index] == Priority[StateIndex + Index], "goal order follows brain priority", __LINE__);
+            }
+            for (int32_t Left = 0; Left < Count; ++Left)
+            {
+                for (int32_t Right = Left + 1; Right < Count; ++Right)
+                {
+                    Check(Order[Left] != Order[Right], "goal order has no duplicate", __LINE__);
+                }
+            }
+        }
+        EGoalAction NoneOrder[static_cast<int32_t>(EGoalAction::Count)] = {};
+        Check(BuildGoalActionOrder(EBrainState::None, NoneOrder, static_cast<int32_t>(EGoalAction::Count)) == 0, "goal order None empty", __LINE__);
+        Check(BuildGoalActionOrder(static_cast<EBrainState>(200), NoneOrder, static_cast<int32_t>(EGoalAction::Count)) == 0, "goal order invalid empty", __LINE__);
+        Check(BuildGoalActionOrder(EBrainState::Storm, nullptr, 8) == 0, "goal order null buffer", __LINE__);
+        Check(BuildGoalActionOrder(EBrainState::Storm, NoneOrder, 0) == 0, "goal order zero capacity", __LINE__);
+        EGoalAction Truncated[2] = {};
+        const int32_t TruncatedCount = BuildGoalActionOrder(EBrainState::Loot, Truncated, 2);
+        Check(TruncatedCount == 2 && Truncated[0] == EGoalAction::Loot && Truncated[1] == EGoalAction::Harvest, "goal order truncates to capacity", __LINE__);
+    }
+
     void TestNavigation()
     {
         using namespace CustomBots;
@@ -1166,6 +1230,7 @@ namespace
 int main()
 {
     TestTypesAndBrain();
+    TestGoalRouting();
     TestNavigation();
     TestCombat();
     TestSurvival();
