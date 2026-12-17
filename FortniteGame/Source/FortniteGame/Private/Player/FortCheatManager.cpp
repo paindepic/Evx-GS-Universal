@@ -3246,7 +3246,7 @@ void UFortCheatManager::TestBot(const FString& Arguments)
         Reply(TEXT("testbot: CustomBots bot manager is unavailable; no bot spawned"));
         return;
     }
-    if (CustomBots::IsEnabled())
+    if (CustomBots::GetConfig().bEnabled)
     {
         const int32_t Active = Manager->GetBots().Num();
         const int32_t MaxBots = FMath::Max(CustomBots::GetConfig().MaxBots, 1);
