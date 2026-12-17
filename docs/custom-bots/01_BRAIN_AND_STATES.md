@@ -86,20 +86,38 @@ fichiers partagés est entourée de `#if WITH_SERVER_CODE`.
   `BP_Phoebe_Mutator_C` via `AFortAthenaAIBotController` sont enregistrés dans
   `FCoreAthenaBotManager::NativeBots` (à la configuration du bot et par scan
   périodique). Chaque wrapper `FCoreAthenaBotController` (`bNativeBridge`)
-  laisse le BT Epic gérer l'échauffement, le bus, le skydive et l'atterrissage,
-  puis prend le relais au sol : `StopNativeBrain()` arrête le BT Epic,
-  l'inventaire natif est importé dans l'état virtuel du cerveau, puis le tick
-  du contrôleur, les directives CustomBots et `FollowPath` (navmesh natif via
+  laisse le BT Epic gérer l'échauffement, le bus, le skydive et l'atterrissage.
+  La prise en main est différée au tick du manager suivant la configuration
+  native (`OnNativeConfigured` ne prend pas le relais pendant
+  `SetStartupInventory`) et n'a lieu qu'au sol, hors avion, hors skydive et
+  hors parachute, quand le pawn marche (`MoveWalking`). `StopNativeBrain()`
+  coupe le mouvement du contrôleur, arrête le BT (`StopLogic`) et vérifie
+  qu'il est réellement arrêté (`IsRunning`) ; si ce n'est pas le cas, le pont
+  attend et n'avertit qu'une fois. Une fois pris en relais, un saut, une chute
+  ou un véhicule ne relâche pas le pawn (pas de double cerveau) ; le pont
+  relâche la main sur échauffement, skydive/parachute, avion, CustomBots
+  désactivé, surplus, mort du pawn, disparition du contrôleur ou fin de match.
+  L'inventaire natif est importé dans l'état virtuel du cerveau avec ses GUIDs
+  d'origine (pioche conservée, armes, soins, utilitaires, pièges, munitions,
+  matériaux) : aucun item natif n'est supprimé ni recréé. Le tick du
+  contrôleur, les directives CustomBots et `FollowPath` (navmesh natif via
   `MoveTowards`/`MoveToLocation`) pilotent le même pawn sans le recréer ni le
   téléporter. À la mort, le jeu natif garde la main (drop, respawn, comptage,
   condition de victoire) ; `OnBotConfigured` réinitialise le wrapper pour le
-  pawn suivant. Si CustomBots est désactivé, le wrapper rend la main au BT
-  Epic (`ReleaseNative()`).
+  pawn suivant (compétences, cibles, rechargement, inventaire). Le pont
+  journalise une ligne à la prise en main et une ligne à chaque rendu, avec
+  la raison, jamais par tick.
 - Sur ces builds, le tick du manager est activé par `Create`/`SetSettings`
-  dès que CustomBots est actif ; `bots.count`, `team.teamSize`, la difficulté
-  (`InitializeSkills`), les noms lisibles (`PickNativeBotName`) et `testbot`
-  passent par le pont. Les bots natifs au-delà de `bots.count` sont marqués
-  surplus (non pilotés, BT Epic relancé) sans détruire leur contrôleur.
+  dès que CustomBots est actif ; `bots.count` (ou le nombre du panneau si
+  `bots.count` vaut 0), `team.teamSize` (regroupement des bots natifs par
+  `PlaceBotOnTeam`), la difficulté (`InitializeSkills`), les noms lisibles
+  (`PickNativeBotName`) et `testbot` passent par le pont. Les bots natifs
+  au-delà du nombre demandé (plafonné à 100) sont marqués surplus (non pilotés,
+  BT Epic relancé, ligne unique) sans détruire leur contrôleur ; les wrappers
+  en surplus ou disparus ne reçoivent plus de directive et ne comptent plus
+  dans `maxBots`. À la fin de match, tous les wrappers natifs sont rendus au
+  BT Epic avant l'arrêt du tick ; un rechargement après la fin de match ne
+  relance rien.
 
 ### 0.4 Réflexion UE4 dans Evx
 
@@ -766,8 +784,9 @@ Limites connues et travail restant :
   et Motorboat (Chapitre 2, dormant en 10.40) mais non vérifiés en match.
 - Sur les builds à bots natifs Epic (Chapitre 2), le pont natif pilote les
   pawns Phoebe avec le même cerveau et les mêmes directives, et `testbot`
-  donne le loadout au bot Phoebe en le marquant testbot ; cela n'a été vérifié
-  que statiquement (ni compilation ni boot 12.x ici).
+  donne le loadout au bot Phoebe en le marquant testbot ; la compilation
+  Windows (CI) est validée, mais le boot et le comportement en match 12.x ne
+  sont pas vérifiés dans cet environnement.
 - Le rendu du libellé passe par la plaque de nom du player state (pas de
   composant texte 3D séparé, absent du dépôt).
 - Aucune compilation MSVC ni test en jeu n'a pu être exécuté dans cet

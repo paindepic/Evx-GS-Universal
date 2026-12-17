@@ -484,9 +484,9 @@ public:
     // Native bridge: drives Epic's AFortAthenaAIBotController (BP_Phoebe_Mutator_C) through the same brain.
     void InitNative(AFortAthenaAIBotController* InNative);
     void OnNativeConfigured();
-    void RefreshNative(float Now);
+    void RefreshNative(float Now, bool bAllowTakeOver = true);
     bool TakeOverNative(float Now);
-    void ReleaseNative();
+    void ReleaseNative(const wchar_t* Reason = nullptr);
     void OnNativePawnLost(AFortPlayerPawnAthena* DeadPawn);
     void MarkNativeGone();
     void ResetNativeForNewPawn();
@@ -1101,6 +1101,8 @@ private:
     bool bNativeTakenOver = false;
     bool bNativeSurplus = false;
     bool bNativeGone = false;
+    bool bWarnedNativeStopFailed = false;
+    bool bWarnedNativeStartFailed = false;
     // The bot's inventory, looked for once (none where the build has none).
     TWeakObjectPtr<AFortInventory> SpectatorInventoryPtr;
     bool bSpectatorInventoryLooked = false;

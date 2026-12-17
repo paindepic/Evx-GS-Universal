@@ -272,6 +272,10 @@ public:
     // Native bridge: Epic's AFortAthenaAIBotController (BP_Phoebe_Mutator_C) bots, registered on configure and by scan.
     void RegisterNativeBot(AFortAthenaAIBotController* Bot);
     FCoreAthenaBotController* FindNativeBotByController(const AFortAthenaAIBotController* Bot) const;
+    bool IsNativeBotTakenOver(const AFortAthenaAIBotController* Bot) const;
+    // The native bot count wanted: bots_config.json bots.count (> 0), else the panel's count (> 0), else 0 (the
+    // playlist's own count, no limit).
+    int32_t DesiredNativeBotCount() const;
     FCoreAthenaBotController* FindCoreBot(const UObject* PawnOrPlayerState) const;
     bool IsCoreBotPawn(const UObject* Object) const;
     FString PickNativeBotName();

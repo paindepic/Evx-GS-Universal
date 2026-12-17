@@ -107,3 +107,55 @@ visible, ce qui était attendu et la ligne de journal correspondante.
       avec un message clair.
     - À noter si ça rate : message d'échec, valeurs non prises en compte sans
       rebuild.
+
+13. **Match Chapitre 2 Saison 2 (12.x) — bots natifs Phoebe (pont CustomBots)**
+    - Conditions : build 12.x avec bots natifs Phoebe (`BP_Phoebe_Mutator_C`),
+      `bots_config.json` avec `enabled: true`, `bots.count` réglé (par exemple
+      20 ou 100), `team.teamSize` à 2, `debug: false`, journal serveur ouvert.
+    - Preuve au démarrage : ligne `CustomBots: native bridge armed for Epic's
+      Phoebe bots (active: Epic keeps warmup, bus and flight; CustomBots takes
+      over on landing)`, puis `CustomBots: native bridge registered <nom>
+      (<contrôleur>)` (une fois), puis `CustomBots: bots.count <N> applied ...`
+      si `bots.count` est réglé ; aucun paquet de lignes par tick.
+    - Preuve bus et vol : les bots Phoebe gardent le comportement Epic dans
+      l'avion, sautent, piquent et atterrissent sans ligne `takes over` avant
+      le sol ; ligne `Battle Royale bots: the bus left with <N> native bot(s),
+      CustomBots bridge active` au départ du bus.
+    - Preuve prise en main : au premier sol stable de chaque bot, une seule
+      ligne `CustomBots: <nom> takes over the native bot <contrôleur> (...)` ;
+      aucun bot ne reste muet, ne tremble ni ne se déplace en double (BT Epic
+      arrêté, mouvement natif coupé, pas de téléportation). Un saut, une chute
+      ou un véhicule en cours de partie ne doit pas produire de ligne de rendu
+      ni relancer le BT Epic.
+    - Preuve nombre et doublons : le nombre de pawns Phoebe visibles
+      correspond à `bots.count` (ou au nombre du panneau si `bots.count` vaut
+      0), sans bots Core en double ni dépassement de `maxBots` (100) ; si des
+      pawns dépassent le nombre demandé, vérifier une seule ligne `... are
+      surplus; Epic's behavior tree drives them` et aucun pilotage double.
+    - Preuve équipes : si `team.teamSize` diffère de la playlist, ligne
+      `CustomBots: native bots grouped into teams of <N> (...)` et équipes de
+      N bots avec `SquadId` cohérent au tableau des scores (duos par défaut).
+    - Preuve noms : prénoms lisibles et uniques (aucun `Bot_1`, aucun doublon
+      avec les joueurs ou le bot de test), affichés dans le kill feed.
+    - Preuve `testbot` : `cheat testbot` fait apparaître un bot Phoebe près du
+      joueur avec fusil d'assaut, pompe, soins et 500 matériaux ; il est marqué
+      `testbot`, n'est pas retiré comme surplus et reçoit sa ligne `takes over`
+      puis tire et riposte après atterrissage.
+    - Preuve combat et bruit : les bots Phoebe tirent, infligent des dégâts aux
+      joueurs et aux autres bots, réagissent aux tirs et aux pas proches ; si
+      un délégué de tir manque sur ce build, un seul avertissement puis le
+      balayage des munitions prend le relais (pas de spam par tick).
+    - Preuve mort et respawn : à la mort, une seule ligne `hands the native
+      bot ... back to Epic's behavior tree (pawn lost)` (ou le traitement de
+      mort natif sans blocage du BT) ; au respawn / reconfiguration, le wrapper
+      repart proprement et reprend la main au sol avec une nouvelle ligne
+      `takes over` ; aucun bot ne reste sans directive ni BT Epic bloqué.
+    - Preuve fin de match, rehost et rechargement : à `GetEndGame`, une ligne
+      de rendu `(endgame)` par bot puis `CustomBots: match summary: ...` ; un
+      nouveau match/rehost réarme le pont proprement ; `reloadbotsconfig` avec
+      `enabled: false` rend la main au BT Epic et arrête le tick, puis un
+      rechargement avec `enabled: true` relance le tick et reprend les bots au
+      sol ; aucun bot ne reste sans directive après rechargement.
+    - À noter si ça rate : toute ligne `takes over`/`hands ... back` répétée ou
+      absente, bot figé ou muet, double mouvement, téléportation, nombre de
+      bots différent, équipe incorrecte, crash ou boucle d'avertissements.

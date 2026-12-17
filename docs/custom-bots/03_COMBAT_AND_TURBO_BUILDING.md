@@ -18,16 +18,29 @@ CustomBots ne sont plus réservées aux bots Core : le wrapper
 `FCoreAthenaBotController` du contrôleur natif `AFortAthenaAIBotController`
 (`bNativeBridge`) reçoit le même `SetCustomBotsDirective` toutes les 0,20 s et
 applique le même cerveau au pawn Phoebe. Le BT Epic reste actif pour
-l'échauffement, le bus, le skydive et l'atterrissage ; au premier sol stable,
-`StopNativeBrain()` l'arrête et CustomBots pilote le pawn avec son inventaire
-natif importé (mêmes GUIDs). Toutes les règles de ce document s'appliquent
+l'échauffement, le bus, le skydive et l'atterrissage ; au premier sol stable
+(pawn en `MoveWalking`, hors avion et hors skydive/parachute), le tick du
+manager suivant `OnNativeConfigured` appelle `StopNativeBrain()`, qui coupe le
+mouvement du contrôleur, arrête le BT (`StopLogic`) et vérifie qu'il ne tourne
+plus ; si le BT résiste, le pont attend (avertissement unique) au lieu de
+piloter en double. CustomBots pilote alors le pawn avec son inventaire natif
+importé avec les GUIDs du jeu (pioche, armes, soins, utilitaires, pièges,
+munitions, matériaux : aucun item natif supprimé ni recréé). Un saut, une
+chute ou un véhicule ne relâche pas le pawn déjà pris en relais ; le pont
+relâche sur skydive/parachute, échauffement, avion, surplus, CustomBots
+désactivé, mort/disparition du contrôleur ou fin de match, avec une seule
+ligne de journal par prise/rendu. Toutes les règles de ce document s'appliquent
 alors en 1:1 : ciblage joueurs et autres bots, poursuite, réaction rapide
 plafonnée à 0,50 s, sauts en fight, strafe, mur au premier tir, build fight,
 retraite 40/0, soins à couvert, tempête, sortie de véhicule, rechargement et
 bilan de fin de match. Les tirs et dégâts passent par le flux natif du jeu
-(`UsesGameDamage` vrai sur ces builds), sans téléportation ni protection
-artificielle ; à la mort, le jeu natif garde le drop, le respawn et le
-comptage. Si CustomBots est désactivé, le wrapper relance le BT Epic.
+(`UsesGameDamage` vrai sur ces builds) et le bruit par les délégués natifs
+(`OnWeaponEquippedDelegate`, `OnLocalAmmoChanged`) avec le balayage des
+munitions en repli et un seul avertissement si un délégué manque ; sans
+téléportation ni protection artificielle. À la mort, le jeu natif garde le
+drop, le respawn et le comptage ; `CheckForBotBrainActivation` ignore les pawns
+déjà pilotés par le pont. Si CustomBots est désactivé, le wrapper relance le
+BT Epic (`StartNativeBrain`, avertissement unique si le redémarrage échoue).
 
 ## 1. Cône de vision
 

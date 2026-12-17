@@ -204,8 +204,8 @@ Référence technique : `docs/custom-bots/01_BRAIN_AND_STATES.md` à
   `TestBot` appelle `SpawnBot` puis `GivePhoebeTestBotLoadout` : armes natives
   remplacées par le fusil et la pompe (`SwapGrantedItems`), 300 munitions par
   arme, 3 Medkits, 6 Bandages et 500 bois/pierre/métal dans l'`AFortInventory`
-  du bot Phoebe ; message explicite sans inventaire. Vérifié statiquement
-  seulement.
+  du bot Phoebe ; message explicite sans inventaire. Compilé par la CI
+  Windows ; non vérifié en boot 12.x ici.
 - **Non vérifié ici** : boots headless et tests en jeu (environnement Linux
   sans MSVC/jeu). La compilation `Release | x64` est vérifiée par la CI
   GitHub Actions. Voir `CHANGELOG.md`.

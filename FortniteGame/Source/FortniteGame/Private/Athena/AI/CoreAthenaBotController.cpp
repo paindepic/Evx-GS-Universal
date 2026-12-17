@@ -2454,6 +2454,9 @@ void FCoreAthenaBotController::ResetNativeForNewPawn()
 {
     bNativeGone = false;
     bNativeTakenOver = false;
+    bNativeSkillsInitialized = false;
+    bWarnedNativeStopFailed = false;
+    bWarnedNativeStartFailed = false;
     State = ECoreAthenaBotState::Warmup;
     PlayerBotPawn = nullptr;
     EquippedWeapon = nullptr;
@@ -2463,7 +2466,14 @@ void FCoreAthenaBotController::ResetNativeForNewPawn()
     bHasMoveGoal = false;
     bHasSteerTarget = false;
     bTargeting = false;
+    bWantsTargeting = false;
     bFiring = false;
+    bHasVisualLineOfSightOnTarget = false;
+    CurrentTarget = nullptr;
+    TrackedTarget = nullptr;
+    LastSeenTarget = nullptr;
+    ReloadIndex = -1;
+    ReloadUntil = 0.0f;
     HealingItem = nullptr;
     HealUntil = 0.0f;
     ClearInventory();
@@ -2478,14 +2488,16 @@ void FCoreAthenaBotController::OnNativeConfigured()
     }
     if (bNativeTakenOver)
     {
-        ReleaseNative();
+        ReleaseNative(L"reconfigured");
     }
     ResetNativeForNewPawn();
-    RefreshNative(LastTickTime);
+    // The configure step is still running here (it starts the native tree after SetStartupInventory): the next
+    // manager tick takes the pawn over once Epic's configure is done.
+    RefreshNative(LastTickTime, false);
 #endif
 }
 
-void FCoreAthenaBotController::RefreshNative(float Now)
+void FCoreAthenaBotController::RefreshNative(float Now, bool bAllowTakeOver)
 {
 #if WITH_SERVER_CODE
     AFortAthenaAIBotController* Native = NativeController.Get();
@@ -2532,35 +2544,48 @@ void FCoreAthenaBotController::RefreshNative(float Now)
     if (bNativeTakenOver && !CustomBots::IsEnabled())
     {
         // CustomBots was turned off mid-match: hand the pawn back to the Epic behavior tree.
-        ReleaseNative();
+        ReleaseNative(L"CustomBots disabled");
     }
     const uint8_t Phase = GameState ? GameState->GamePhase : 0;
     if (Phase <= EAthenaGamePhase::GetWarmup())
     {
         if (bNativeTakenOver)
         {
-            ReleaseNative();
+            ReleaseNative(L"warmup");
         }
         State = ECoreAthenaBotState::Warmup;
         return;
     }
-    if (Pawn->bIsSkydiving || Pawn->bIsParachuteOpen)
+    if (Phase == EAthenaGamePhase::GetEndGame())
     {
-        State = ECoreAthenaBotState::Skydiving;
+        if (bNativeTakenOver)
+        {
+            ReleaseNative(L"endgame");
+        }
+        return;
+    }
+    const bool bInAircraft = Native->IsInAircraft();
+    if (bInAircraft || Pawn->bIsSkydiving || Pawn->bIsParachuteOpen)
+    {
+        if (bNativeTakenOver)
+        {
+            ReleaseNative(L"flight");
+        }
+        State = (Pawn->bIsSkydiving || Pawn->bIsParachuteOpen) ? ECoreAthenaBotState::Skydiving : ECoreAthenaBotState::InAircraft;
         return;
     }
     UCharacterMovementComponent* Movement = static_cast<ACharacter*>(reinterpret_cast<APawn*>(Pawn))->CharacterMovement;
     if (Movement && Movement->MovementMode != MoveWalking)
     {
-        if (bNativeTakenOver)
+        // A jump, a fall or a vehicle: the bridge keeps the pawn if it has it, and does not take it over mid-air.
+        if (!bNativeTakenOver)
         {
-            ReleaseNative();
+            State = ECoreAthenaBotState::InAircraft;
         }
-        State = ECoreAthenaBotState::InAircraft;
         return;
     }
     State = ECoreAthenaBotState::Landed;
-    if (!bNativeTakenOver && !bNativeSurplus && !bNativeGone && CustomBots::IsEnabled())
+    if (bAllowTakeOver && !bNativeTakenOver && !bNativeSurplus && !bNativeGone && CustomBots::IsEnabled())
     {
         TakeOverNative(Now);
     }
@@ -2593,7 +2618,12 @@ bool FCoreAthenaBotController::TakeOverNative(float Now)
     }
     if (!Native->StopNativeBrain())
     {
-        UE_LOG(LogAthenaBots, Warning, TEXT("CustomBots: %s's native behavior tree didn't stop; CustomBots drives it anyway"), *BotName);
+        if (!bWarnedNativeStopFailed)
+        {
+            bWarnedNativeStopFailed = true;
+            UE_LOG(LogAthenaBots, Warning, TEXT("CustomBots: %s's native behavior tree didn't stop; the bridge waits for it before taking %s"), *BotName, *Native->GetName());
+        }
+        return false;
     }
     ClearInventory();
     bNativeTakenOver = true;
@@ -2641,6 +2671,14 @@ bool FCoreAthenaBotController::TakeOverNative(float Now)
     bFiring = false;
     bTargeting = false;
     bWantsTargeting = false;
+    bHasVisualLineOfSightOnTarget = false;
+    CurrentTarget = nullptr;
+    TrackedTarget = nullptr;
+    LastSeenTarget = nullptr;
+    ReloadIndex = -1;
+    ReloadUntil = 0.0f;
+    HealingItem = nullptr;
+    HealUntil = 0.0f;
     NextTargetingUpdateTime = 0.0f;
     NextDoorProbe = 0.0f;
     NextLowObstacleProbe = 0.0f;
@@ -2660,7 +2698,7 @@ bool FCoreAthenaBotController::TakeOverNative(float Now)
 #endif
 }
 
-void FCoreAthenaBotController::ReleaseNative()
+void FCoreAthenaBotController::ReleaseNative(const wchar_t* Reason)
 {
 #if WITH_SERVER_CODE
     if (!bNativeBridge || !bNativeTakenOver)
@@ -2668,9 +2706,14 @@ void FCoreAthenaBotController::ReleaseNative()
         return;
     }
     bNativeTakenOver = false;
+    bNativeSkillsInitialized = false;
+    AFortAthenaAIBotController* Native = NativeController.Get();
     StopFiring();
     StopMoving();
-    if (AFortPlayerPawnAthena* Pawn = GetPawn(); Pawn && !Pawn->bIsDying && !Pawn->IsDead())
+    bHasSteerTarget = false;
+    AFortPlayerPawnAthena* Pawn = GetPawn();
+    const bool bPawnAlive = Pawn && !Pawn->bIsDying && !Pawn->IsDead();
+    if (bPawnAlive)
     {
         CancelHeal();
     }
@@ -2679,15 +2722,27 @@ void FCoreAthenaBotController::ReleaseNative()
         HealingItem = nullptr;
         HealUntil = 0.0f;
     }
+    bTargeting = false;
+    bWantsTargeting = false;
+    bHasVisualLineOfSightOnTarget = false;
+    CurrentTarget = nullptr;
+    TrackedTarget = nullptr;
+    LastSeenTarget = nullptr;
+    ReloadIndex = -1;
+    ReloadUntil = 0.0f;
     ClearInventory();
-    AFortPlayerPawnAthena* Pawn = GetPawn();
-    if (Pawn && !Pawn->bIsDying && !Pawn->IsDead())
+    if (bPawnAlive && Native)
     {
-        if (AFortAthenaAIBotController* Native = NativeController.Get())
+        if (!Native->StartNativeBrain() && !bWarnedNativeStartFailed)
         {
-            Native->StartNativeBrain();
+            bWarnedNativeStartFailed = true;
+            UE_LOG(LogAthenaBots, Warning, TEXT("CustomBots: %s's native behavior tree didn't start when handed back (%s)"), *BotName, *Native->GetName());
         }
     }
+    UE_LOG(LogAthenaBots, Log, TEXT("CustomBots: %s hands the native bot %s back to Epic's behavior tree (%s)"),
+        *BotName, Native ? *Native->GetName() : L"none", Reason ? Reason : L"released");
+#else
+    (void)Reason;
 #endif
 }
 
@@ -2703,10 +2758,23 @@ void FCoreAthenaBotController::OnNativePawnLost(AFortPlayerPawnAthena* DeadPawn)
     HealUntil = 0.0f;
     if (bNativeTakenOver)
     {
+        AFortAthenaAIBotController* Native = NativeController.Get();
         bNativeTakenOver = false;
+        bNativeSkillsInitialized = false;
         StopFiring();
         StopMoving();
+        bHasSteerTarget = false;
+        bTargeting = false;
+        bWantsTargeting = false;
+        bHasVisualLineOfSightOnTarget = false;
+        CurrentTarget = nullptr;
+        TrackedTarget = nullptr;
+        LastSeenTarget = nullptr;
+        ReloadIndex = -1;
+        ReloadUntil = 0.0f;
         ClearInventory();
+        UE_LOG(LogAthenaBots, Log, TEXT("CustomBots: %s hands the native bot %s back to Epic's behavior tree (pawn lost)"),
+            *BotName, Native ? *Native->GetName() : L"none");
         // The native controller's own death handler stops its behavior tree and restarts it for the next pawn
         // (OnBotConfigured): don't run the Epic BT on the dead pawn.
     }
@@ -2717,8 +2785,32 @@ void FCoreAthenaBotController::OnNativePawnLost(AFortPlayerPawnAthena* DeadPawn)
 
 void FCoreAthenaBotController::MarkNativeGone()
 {
+    if (bNativeGone)
+    {
+        return;
+    }
+    if (bNativeBridge && bNativeTakenOver)
+    {
+        AFortAthenaAIBotController* Native = NativeController.Get();
+        bNativeTakenOver = false;
+        StopFiring();
+        StopMoving();
+        ClearInventory();
+        UE_LOG(LogAthenaBots, Log, TEXT("CustomBots: %s hands the native bot %s back to Epic's behavior tree (controller gone)"),
+            *BotName, Native ? *Native->GetName() : L"none");
+    }
     bNativeGone = true;
     bNativeTakenOver = false;
+    bNativeSkillsInitialized = false;
+    bHasSteerTarget = false;
+    bTargeting = false;
+    bWantsTargeting = false;
+    bHasVisualLineOfSightOnTarget = false;
+    CurrentTarget = nullptr;
+    TrackedTarget = nullptr;
+    LastSeenTarget = nullptr;
+    ReloadIndex = -1;
+    ReloadUntil = 0.0f;
     State = ECoreAthenaBotState::Dead;
     PlayerBotPawn = nullptr;
 }
@@ -2742,8 +2834,7 @@ bool FCoreAthenaBotController::ImportNativeInventory()
     }
     UFortWeaponItemDefinition* const PickaxeWeapon = GetPickaxeWeapon();
     static UClass* const MeleeClass = FindObject<UClass>(nullptr, L"/Script/FortniteGame.FortWeaponMeleeItemDefinition");
-    bool bPickaxeRemoved = false;
-    TArray<UFortWorldItem*> ToRemove;
+    bool bPickaxeCaptured = false;
     for (UFortWorldItem* Item : NativeInventory->Inventory.ItemInstances)
     {
         if (!Item)
@@ -2759,22 +2850,27 @@ bool FCoreAthenaBotController::ImportNativeInventory()
             continue;
         }
         UFortWeaponItemDefinition* const WeaponDefinition = Cast<UFortWeaponItemDefinition>(reinterpret_cast<UObject*>(Definition));
-        if (WeaponDefinition && !bPickaxeRemoved && (Definition == PickaxeWeapon || (MeleeClass && reinterpret_cast<UObject*>(Definition)->IsA(MeleeClass))))
+        if (WeaponDefinition && !bPickaxeCaptured && (Definition == PickaxeWeapon || (MeleeClass && reinterpret_cast<UObject*>(Definition)->IsA(MeleeClass))))
         {
-            bPickaxeRemoved = true;
-            ToRemove.Add(Item);
+            // Keep the game's own pickaxe in its inventory, with the same GUID the bridge equips it by.
+            bPickaxeCaptured = true;
+            SpectatorPickaxeGuid = Guid;
+            SpectatorItems.Add({ Definition, Guid, 1, 0 });
             continue;
         }
         if (const ECustomBotsCarriedKind Carried = CustomBotsCarriedKindOf(Definition); Carried != ECustomBotsCarriedKind::None)
         {
             TMap<UFortItemDefinition*, int32_t>& Bag = Carried == ECustomBotsCarriedKind::Trap ? Traps : Utilities;
+            TMap<UFortItemDefinition*, FGuid>& Guids = Carried == ECustomBotsCarriedKind::Trap ? SpectatorTrapGuids : SpectatorUtilityGuids;
             HeldCount(Bag, Definition) += Count;
+            Guids.Add(Definition, Guid);
             SpectatorItems.Add({ Definition, Guid, Count, 0 });
             continue;
         }
         if (const FCoreAthenaBotConsumable* Consumable = GetConsumableInfo(Definition))
         {
             HeldCount(Consumables, Definition) += Count;
+            SpectatorConsumableGuids.Add(Definition, Guid);
             SpectatorItems.Add({ Definition, Guid, Count, 0 });
             continue;
         }
@@ -2805,10 +2901,6 @@ bool FCoreAthenaBotController::ImportNativeInventory()
             continue;
         }
     }
-    for (UFortWorldItem* Item : ToRemove)
-    {
-        NativeInventory->RemoveWorldItem(Item);
-    }
     return true;
 #else
     return false;
@@ -2822,7 +2914,17 @@ void FCoreAthenaBotController::SyncNativeBotInventory()
     {
         return;
     }
+    StopFiring();
+    StopMoving();
     ClearInventory();
+    bTargeting = false;
+    bWantsTargeting = false;
+    bHasVisualLineOfSightOnTarget = false;
+    CurrentTarget = nullptr;
+    TrackedTarget = nullptr;
+    LastSeenTarget = nullptr;
+    ReloadIndex = -1;
+    ReloadUntil = 0.0f;
     EquippedIndex = -1;
     EquippedWeapon = nullptr;
     bPickaxeEquipped = false;
@@ -3571,7 +3673,7 @@ void FCoreAthenaBotController::Destroy()
 {
     if (bNativeBridge)
     {
-        ReleaseNative();
+        ReleaseNative(L"destroyed");
         MarkNativeGone();
         return;
     }
@@ -3791,6 +3893,12 @@ void FCoreAthenaBotController::SyncSpectatorInventory()
     for (int32_t Index = 0; Index < SpectatorItems.Num();)
     {
         const FGuid Guid = SpectatorItems[Index].Guid;
+        if (bNativeBridge && SpectatorPickaxeGuid.IsValid() && Guid == SpectatorPickaxeGuid)
+        {
+            // The game's pickaxe stays in its inventory even when GetPickaxeWeapon() cannot name it.
+            ++Index;
+            continue;
+        }
         bool bKept = false;
         for (const FCoreAthenaBotSpectatorItem& Item : Wanted)
         {
@@ -14810,7 +14918,13 @@ bool FCoreAthenaBotController::Heal(float Now)
     // The item in the bot's hands while it uses it, as players see a player's.
     if (UFortWeaponItemDefinition* ItemWeapon = Cast<UFortWeaponItemDefinition>(Best))
     {
-        if (AFortWeapon* Held = TimedStep(*this, L"equip", ItemWeapon, [&] { return Pawn->EquipWeaponDefinition(ItemWeapon, FGuid::NewGuid()); }))
+        FGuid& HealGuidRef = SpectatorConsumableGuids.FindOrAdd(ItemWeapon);
+        if (!HealGuidRef.IsValid())
+        {
+            HealGuidRef = FGuid::NewGuid();
+        }
+        const FGuid HealGuid = HealGuidRef;
+        if (AFortWeapon* Held = TimedStep(*this, L"equip", ItemWeapon, [&] { return Pawn->EquipWeaponDefinition(ItemWeapon, HealGuid); }))
         {
             EquippedWeapon = Held;
             EquippedIndex = -1;

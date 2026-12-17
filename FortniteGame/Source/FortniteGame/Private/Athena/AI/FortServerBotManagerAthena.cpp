@@ -134,6 +134,7 @@ void UFortServerBotManagerAthena::CheckForBotBrainActivation()
     }
     *(reinterpret_cast<uint8_t*>(this) + Offset) = 1;
     UProperty* const BrainProperty = AAIController::StaticClass() ? AAIController::StaticClass()->FindPropertyByName(FName(L"BrainComponent", FNAME_Find)) : nullptr;
+    FCoreAthenaBotManager* const CoreBots = FCoreAthenaBotManager::Get();
     int32_t Bots = 0;
     int32_t Running = 0;
     for (AActor* Actor : UGameplayStatics::GetAllActorsOfClass(reinterpret_cast<UObject*>(this), BotControllerClass))
@@ -143,8 +144,14 @@ void UFortServerBotManagerAthena::CheckForBotBrainActivation()
         {
             continue;
         }
+        AFortAthenaAIBotController* const BotController = reinterpret_cast<AFortAthenaAIBotController*>(Actor);
+        if (CoreBots && CoreBots->IsNativeBotTakenOver(BotController))
+        {
+            // CustomBots drives this pawn: its Epic behavior tree stays stopped.
+            continue;
+        }
         ++Bots;
-        reinterpret_cast<AFortAthenaAIBotController*>(Actor)->RunBehaviorTree(nullptr);
+        BotController->RunBehaviorTree(nullptr);
         UObject* const Brain = BrainProperty ? *reinterpret_cast<UObject**>(reinterpret_cast<uint8_t*>(Actor) + BrainProperty->GetOffset_ForInternal()) : nullptr;
         UFunction* const IsRunning = Brain ? Brain->FindFunction(FName(L"IsRunning")) : nullptr;
         Reflection::FParams Params(IsRunning, true);

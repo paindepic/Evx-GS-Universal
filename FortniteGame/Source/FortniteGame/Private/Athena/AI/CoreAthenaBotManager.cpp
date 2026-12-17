@@ -643,6 +643,11 @@ void FCoreAthenaBotManager::Create(AFortGameModeAthena* GameMode)
     UAthenaNavSystem::ResetForNewMatch();
     FCoreAthenaBotController::ResetForNewMatch();
     CustomBots::OnMatchInit(GameMode);
+    if (HasNativePlayerBots())
+    {
+        UE_LOG(LogAthenaBots, Log, TEXT("CustomBots: native bridge armed for Epic's Phoebe bots (%s)"),
+            CustomBots::IsEnabled() ? TEXT("active: Epic keeps warmup, bus and flight; CustomBots takes over on landing") : TEXT("idle: CustomBots disabled, Epic's bots keep their behavior tree"));
+    }
     if (HasNativePlayerBots() && CustomBots::IsEnabled())
     {
         Instance->SetTickEnabled(true);
@@ -1352,7 +1357,10 @@ void FCoreAthenaBotManager::GetAllBots(TArray<FCoreAthenaBotController*>& OutBot
     }
     for (const auto& Bot : NativeBots)
     {
-        OutBots.Add(Bot.Get());
+        if (!Bot->IsNativeGone() && !Bot->IsNativeSurplus())
+        {
+            OutBots.Add(Bot.Get());
+        }
     }
 }
 
@@ -1371,6 +1379,26 @@ FCoreAthenaBotController* FCoreAthenaBotManager::FindNativeBotByController(const
         }
     }
     return nullptr;
+}
+
+bool FCoreAthenaBotManager::IsNativeBotTakenOver(const AFortAthenaAIBotController* Bot) const
+{
+    const FCoreAthenaBotController* Wrapper = FindNativeBotByController(Bot);
+    return Wrapper && Wrapper->IsNativeTakenOver();
+}
+
+int32_t FCoreAthenaBotManager::DesiredNativeBotCount() const
+{
+    if (!CustomBots::IsEnabled())
+    {
+        return 0;
+    }
+    const int32_t Configured = CustomBots::GetConfiguredBotCount();
+    if (Configured > 0)
+    {
+        return Configured;
+    }
+    return Settings.Count > 0 ? FMath::Min(Settings.Count, 100) : 0;
 }
 
 FString FCoreAthenaBotManager::PickNativeBotName()
@@ -1411,7 +1439,7 @@ void FCoreAthenaBotManager::ApplyNativeBotCountToMutator(AFortAthenaMutator_Bots
     {
         return;
     }
-    const int32_t Wanted = CustomBots::GetConfiguredBotCount();
+    const int32_t Wanted = DesiredNativeBotCount();
     if (Wanted <= 0)
     {
         return;
@@ -1554,8 +1582,9 @@ void FCoreAthenaBotManager::EnforceNativeBotLimit()
     {
         return;
     }
-    const int32_t Wanted = CustomBots::IsEnabled() ? CustomBots::GetConfiguredBotCount() : 0;
+    const int32_t Wanted = DesiredNativeBotCount();
     int32_t Active = 0;
+    int32_t NewlySurplus = 0;
     for (const auto& Bot : NativeBots)
     {
         if (Bot->IsNativeGone())
@@ -1573,9 +1602,15 @@ void FCoreAthenaBotManager::EnforceNativeBotLimit()
             Bot->SetNativeSurplus(bSurplus);
             if (bSurplus)
             {
-                Bot->ReleaseNative();
+                ++NewlySurplus;
+                Bot->ReleaseNative(L"surplus");
             }
         }
+    }
+    if (NewlySurplus > 0)
+    {
+        UE_LOG(LogAthenaBots, Log, TEXT("CustomBots: %d native bot(s) over the configured count (%d) are surplus; Epic's behavior tree drives them"),
+            NewlySurplus, Wanted);
     }
 #endif
 }
@@ -1589,7 +1624,7 @@ void FCoreAthenaBotManager::ApplyNativeBotCount()
     {
         return;
     }
-    const int32_t Wanted = CustomBots::GetConfiguredBotCount();
+    const int32_t Wanted = DesiredNativeBotCount();
     if (Wanted <= 0)
     {
         return;
@@ -2244,6 +2279,11 @@ void FCoreAthenaBotManager::Tick()
     {
         return;
     }
+    if (bMatchEnded)
+    {
+        SetTickEnabled(false);
+        return;
+    }
     const float DeltaSeconds = LastTickTime < 0.0f ? 0.0f : FMath::Max(Now - LastTickTime, 0.0f);
     LastTickTime = Now;
     SpawnsThisTick = 0;
@@ -2319,11 +2359,21 @@ void FCoreAthenaBotManager::Tick()
         }
         if (Phase == EAthenaGamePhase::GetEndGame())
         {
-            // The match is over and the bots stand still (the winners' screen is up): their update stops after this
-            // frame's.
+            // The match is over and the bots stand still (the winners' screen is up): hand the native bots back before
+            // their update stops after this frame's.
             bMatchEnded = true;
-            SetTickEnabled(false);
+            if (HasNativePlayerBots())
+            {
+                for (const auto& Bot : NativeBots)
+                {
+                    if (!Bot->IsNativeGone())
+                    {
+                        Bot->ReleaseNative(L"endgame");
+                    }
+                }
+            }
             CustomBots::OnMatchEnded();
+            SetTickEnabled(false);
         }
     }
     if (Phase == EAthenaGamePhase::GetWarmup() && !HasNativePlayerBots())
@@ -2336,7 +2386,7 @@ void FCoreAthenaBotManager::Tick()
     {
         UAthenaNavSystem::Tick(World);
     }
-    if (HasNativePlayerBots())
+    if (HasNativePlayerBots() && !bMatchEnded)
     {
         if (Now >= NextNativeScan)
         {

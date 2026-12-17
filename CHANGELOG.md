@@ -2,6 +2,56 @@
 
 > **Projet en alpha — en construction et en test. Rien n'est garanti.**
 
+## [v1.12.1] — 17 décembre 2026
+
+### CustomBots — Audit du pont natif Phoebe avant test C2S2
+
+- **Conflit de contrôle** : `StopNativeBrain()` coupe aussi le mouvement du
+  contrôleur (`StopMovement`) et vérifie que le BT Epic est réellement arrêté
+  (`IsRunning`) ; s'il résiste, `TakeOverNative` attend et n'avertit qu'une
+  fois au lieu de piloter en double. `OnNativeConfigured` ne prend plus le
+  relais pendant `SetStartupInventory` : la prise en main est faite au tick du
+  manager suivant, une fois la configuration native terminée.
+  `CheckForBotBrainActivation` ignore les pawns déjà pilotés par le pont.
+- **Bus, vol et rendu de main** : prise en main uniquement au sol en
+  `MoveWalking`, hors avion (`UFortControllerComponent_Aircraft::IsInAircraft`),
+  hors skydive/parachute ; rendu de main sur échauffement, vol/parachute,
+  avion, CustomBots désactivé, surplus, mort du pawn, contrôleur disparu ou
+  fin de match. Un saut, une chute ou un véhicule ne relâche plus le pawn déjà
+  pris en relais (pas de double cerveau ni de BT Epic relancé en plein combat).
+  À `GetEndGame`, tous les wrappers natifs sont rendus au BT Epic avant l'arrêt
+  du tick ; un rechargement après la fin de match ne relance rien.
+- **Inventaire natif** : la pioche native n'est plus retirée ni recréée ; les
+  GUIDs natifs de la pioche, des armes, soins, utilitaires, pièges, munitions
+  et matériaux sont conservés dans le miroir du cerveau, ce qui supprime le
+  churn d'items natifs à la prise en main et à la synchronisation. Le soin
+  équipé utilise le GUID natif de son item au lieu d'un nouveau GUID.
+- **Comptage, équipes et `maxBots`** : le nombre demandé utilise
+  `bots.count` sinon le nombre du panneau (plafonné à 100), sans doublon avec
+  le mutateur ; les wrappers en surplus ou disparus ne reçoivent plus de
+  directive et ne comptent plus dans `maxBots`. Le passage en surplus est
+  journalisé une fois. `team.teamSize` regroupe les bots natifs par
+  `PlaceBotOnTeam`.
+- **Bruit, cibles et état par bot** : `CustomBotsRuntime` ne stocke plus le
+  wrapper non-UObject dans un `TWeakObjectPtr` (qui le rendait invisible aux
+  bruits et aux dégâts) mais un pointeur brut vérifié via la liste active du
+  manager ; les bots natifs entendent donc les tirs et les pas. Les doublons
+  de bruit d'un même tir (délégué munitions + dégâts) sont dédupliqués.
+  Cibles, ligne de vue, rechargement et état de visée sont remis à zéro à la
+  prise en main, au rendu et à la mort.
+- **Logs** : une ligne lisible à l'armement du pont, une ligne à la première
+  inscription, une ligne par prise en main et une ligne par rendu avec la
+  raison ; aucun log par tick.
+- **Docs** : checklist `TEST_VENDREDI.md` complétée par le match Chapitre 2
+  Saison 2 (12.x) avec bots natifs Phoebe (pont, nombre, équipes, noms,
+  testbot, combat, mort, fin de match, rechargement, crash) ; docs 01/03/05,
+  README et plan alignés.
+- **Vérification** : tests portables et JSON verts, CI MSBuild Windows verte,
+  release v1.12.1 avec `Core.dll`, `CoreClient.dll` et `CoreRedirect.dll`.
+  Comportement en match 12.x non vérifié dans cet environnement.
+
+Evx ❤️
+
 ## [v1.12.0] — 17 décembre 2026
 
 ### CustomBots — Pont aux bots natifs Phoebe, combat réactif et sauts

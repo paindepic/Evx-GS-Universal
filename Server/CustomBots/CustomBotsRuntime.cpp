@@ -40,7 +40,8 @@ namespace
     struct FBotRuntime
     {
         TWeakObjectPtr<AFortPawn> Pawn;
-        TWeakObjectPtr<FCoreAthenaBotController> Bot;
+        // Owned by FCoreAthenaBotManager for the whole match (wrappers are never freed mid-match): this is not a UObject.
+        FCoreAthenaBotController* Bot = nullptr;
         CustomBots::FBrainMemory Brain;
         CustomBots::FCombatMemory Combat;
         FString DebugLabel;
@@ -58,6 +59,9 @@ namespace
     };
 
     FRuntimeState GRuntime;
+    const AFortPawn* GLastGunfireShooter = nullptr;
+    float GLastGunfireTime = -1000.0f;
+    FVector GLastGunfireLocation;
 
     float Dist2D(const FVector& A, const FVector& B)
     {
@@ -87,7 +91,7 @@ namespace
         }
         for (FBotRuntime& Runtime : GRuntime.Bots)
         {
-            if (Runtime.Bot.Get() == Bot)
+            if (Runtime.Bot == Bot)
             {
                 return &Runtime;
             }
@@ -103,25 +107,39 @@ namespace
         {
             return;
         }
+        if (bGunfire)
+        {
+            // A shot can arrive through both the ammo delegate and the hit's damage callback: one noise per shot.
+            const FVector Delta = NoiseLocation - GLastGunfireLocation;
+            if (GLastGunfireShooter == Source && Now >= GLastGunfireTime && Now - GLastGunfireTime < 0.05f && Delta.SizeSquared() <= 8100.0f)
+            {
+                return;
+            }
+            GLastGunfireShooter = Source;
+            GLastGunfireTime = Now;
+            GLastGunfireLocation = NoiseLocation;
+        }
         const uint8_t SourceTeam = Manager.TeamOfPawn(Source);
         AFortPawn* const Shooter = const_cast<AFortPawn*>(Source);
         const float ReactionRadius = bGunfire ? CustomBots::GetConfig().ShotReactionRadius : 0.0f;
-        for (FBotRuntime& Runtime : GRuntime.Bots)
+        TArray<FCoreAthenaBotController*> Bots;
+        Manager.GetAllBots(Bots);
+        for (FCoreAthenaBotController* const ListenerBot : Bots)
         {
-            FCoreAthenaBotController* const ListenerBot = Runtime.Bot.Get();
+            FBotRuntime* const Runtime = FindRuntime(ListenerBot);
             AFortPlayerPawnAthena* const ListenerPawn = ListenerBot ? ListenerBot->GetPawn() : nullptr;
-            if (!ListenerBot || !ListenerPawn || reinterpret_cast<const AFortPawn*>(ListenerPawn) == Source || ListenerPawn->IsPendingKill() || ListenerBot->GetTeam() == SourceTeam)
+            if (!ListenerBot || !Runtime || !ListenerPawn || reinterpret_cast<const AFortPawn*>(ListenerPawn) == Source || ListenerPawn->IsPendingKill() || ListenerBot->GetTeam() == SourceTeam)
             {
                 continue;
             }
             const FVector ListenerLocation = LocationOf(ListenerPawn);
             if (bGunfire)
             {
-                CustomBots::NoteGunfireNoise(Runtime.Combat, ListenerLocation, Shooter, NoiseLocation, Now, NoiseRadius, ReactionRadius);
+                CustomBots::NoteGunfireNoise(Runtime->Combat, ListenerLocation, Shooter, NoiseLocation, Now, NoiseRadius, ReactionRadius);
             }
             else
             {
-                CustomBots::NoteAudioNoise(Runtime.Combat, ListenerLocation, NoiseLocation, Now, NoiseRadius);
+                CustomBots::NoteAudioNoise(Runtime->Combat, ListenerLocation, NoiseLocation, Now, NoiseRadius);
             }
         }
     }
@@ -465,6 +483,9 @@ namespace
         GRuntime.Bots.Reset();
         GPawnWatches.Reset();
         GLastNoiseHash = 0;
+        GLastGunfireShooter = nullptr;
+        GLastGunfireTime = -1000.0f;
+        GLastGunfireLocation = FVector();
     }
 
     void RunBotThink(FCoreAthenaBotManager& Manager, FCoreAthenaBotController& Bot, const CustomBots::FConfig& Config, float Now, FBotRuntime& Runtime)
@@ -865,7 +886,7 @@ namespace CustomBots
                 continue;
             }
             FBotRuntime& Runtime = GRuntime.Bots[Index];
-            Runtime.Bot = TWeakObjectPtr<FCoreAthenaBotController>(Bot);
+            Runtime.Bot = Bot;
             if (!Runtime.bInitialized)
             {
                 Runtime.bInitialized = true;

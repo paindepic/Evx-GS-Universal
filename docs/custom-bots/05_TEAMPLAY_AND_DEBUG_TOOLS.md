@@ -48,8 +48,11 @@ suivis par `TakeTeamScore`, `AddBotKill` et `AddTeamKillScore`.
 `bots_config.example.json`. `ReadPlaylistTeams` l'applique quand la playlist
 ne fournit pas de taille d'équipe (match bots seuls sans playlist) ou en match
 `-CoreBotMatch` ; une playlist Solo, Duos ou Escouades normale garde sa propre
-taille. Valeurs : 1 = solo, 2 = duos, 4 = escouades, 0 = playlist seule.
-`-CoreBotTeamSize` reste prioritaire en test.
+taille pour les bots Core (10.40). Sur les bots natifs Phoebe (Chapitre 2),
+`ApplyNativeTeamSize` regroupe les bots en équipes de `team.teamSize` par
+`PlaceBotOnTeam` quand cette taille diffère de celle de la playlist (par
+exemple `teamSize` 2 sur une playlist Escouades). Valeurs : 1 = solo, 2 = duos,
+4 = escouades, 0 = playlist seule. `-CoreBotTeamSize` reste prioritaire en test.
 
 ## 2. Réanimation après nettoyage (rayon 50 m)
 
@@ -172,7 +175,14 @@ Comportement :
   configuration kept` (ou `is not valid JSON`).
 
 Le rechargement est immédiat mais ne recrée pas les bots déjà en jeu ; les
-prochains ticks cérébraux et événements utilisent les nouveaux réglages.
+prochains ticks cérébraux et événements utilisent les nouveaux réglages. Sur
+les bots natifs Phoebe, `reloadbotsconfig`/`reloadbots` réactive le tick du
+manager s'il était arrêté : passer `enabled` à `false` rend la main au BT Epic
+(ligne `hands the native bot ... back ... (CustomBots disabled)`) et arrête le
+tick ; repasser à `true` relance le tick et le pont reprend les pawns au sol
+au tick suivant (ligne `takes over ...`). Un changement de `bots.count` ou de
+`team.teamSize` est réappliqué par le tick (comptage avant le bus, marquage
+surplus ou regroupement d'équipes ensuite), sans redémarrer le serveur.
 
 ## 5. Mode debug et libellé `[STATE] Nom` au-dessus de la tête
 
@@ -230,7 +240,7 @@ uu: no active target -> hunt` ou `target <cible> (active, kept)`.
 | --- | --- | --- |
 | `debug` | `false` | Mode debug global : journal des transitions + libellés au-dessus de la tête (prioritaire sur les anciennes clés). |
 | `debugLog` | `false` | Ancien alias : journal seul, utilisé si `debug` est absent. |
-| `team.teamSize` | `2` | taille d'équipe des bots quand la playlist n'en fournit pas ou en `-CoreBotMatch` (2 = duos par défaut ; 1 solo, 4 escouades, 0 playlist seule). |
+| `team.teamSize` | `2` | taille d'équipe des bots quand la playlist n'en fournit pas, en `-CoreBotMatch`, et pour les bots natifs Phoebe via `PlaceBotOnTeam` (2 = duos par défaut ; 1 solo, 4 escouades, 0 playlist seule). |
 | `team.testBotCommandEnabled` | `true` | autorise la commande `testbot`. |
 | `team.debugOverheadLabels` | `false` | Ancien alias : libellés seuls, utilisé si `debug` est absent. |
 | `team.regroupRadius` | `2500.0` | distance (uu) au-delà de laquelle l'escouade est séparée. |
@@ -324,5 +334,6 @@ d'équipe et de bot (`TakeTeamScore`, `AddBotKill`, `AddTeamKillScore`), skins
 par défaut ou aléatoires.
 
 Reste : le loadout Chapitre 2 de `testbot` (`GivePhoebeTestBotLoadout`) et
-son câblage au pont (`MarkNativeTestBot`, `SyncNativeBotInventory`) n'ont été
-vérifiés que statiquement : ni un boot sur un build 12.x n'a été réalisé ici.
+son câblage au pont (`MarkNativeTestBot`, `SyncNativeBotInventory`) sont
+compilés par la CI Windows mais n'ont pas été vérifiés en boot sur un build
+12.x ici ; la checklist C2S2 de `TEST_VENDREDI.md` couvre ce point en jeu.

@@ -101,6 +101,8 @@ public:
     bool StopNativeBrain();
     bool StartNativeBrain();
     bool IsNativeBrainRunning() const;
+    // Whether the controller's aircraft component still has it on the bus (UFortControllerComponent_Aircraft).
+    bool IsInAircraft() const;
     // A Core backport bot's controller hears its pawn's OnFortPlayerDied (FCoreAthenaBotController::OnFortPlayerDied).
     // Bound before anything else on the new pawn, so it runs first in the broadcast. False where it can't be bound.
     static bool BindCoreBotFortPlayerDied(AController* Controller, AFortPlayerPawnAthena* Pawn);

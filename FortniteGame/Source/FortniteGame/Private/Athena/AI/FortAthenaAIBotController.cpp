@@ -440,6 +440,12 @@ bool AFortAthenaAIBotController::StopNativeBrain()
 {
 #if WITH_SERVER_CODE
     AActor* const Self = reinterpret_cast<AActor*>(this);
+    // The controller's path following stops even when the tree is already stopped: the bridge owns the pawn now.
+    static_cast<AAIController*>(this)->StopMovement();
+    if (!IsBrainRunning(Self))
+    {
+        return true;
+    }
     UObject* const Brain = BrainOf(Self);
     UFunction* const StopLogic = Brain ? Brain->FindFunction(FName(L"StopLogic")) : nullptr;
     if (!StopLogic)
@@ -447,7 +453,8 @@ bool AFortAthenaAIBotController::StopNativeBrain()
         return false;
     }
     Reflection::FParams StopParams(StopLogic, true);
-    return StopParams.Call(Brain);
+    StopParams.Call(Brain);
+    return !IsBrainRunning(Self);
 #else
     return false;
 #endif
@@ -471,6 +478,22 @@ bool AFortAthenaAIBotController::IsNativeBrainRunning() const
 {
 #if WITH_SERVER_CODE
     return IsBrainRunning(reinterpret_cast<AActor*>(const_cast<AFortAthenaAIBotController*>(this)));
+#else
+    return false;
+#endif
+}
+
+bool AFortAthenaAIBotController::IsInAircraft() const
+{
+#if WITH_SERVER_CODE
+    UClass* const AircraftClass = UFortControllerComponent_Aircraft::StaticClass();
+    AActor* const Self = reinterpret_cast<AActor*>(const_cast<AFortAthenaAIBotController*>(this));
+    if (!AircraftClass || !Self)
+    {
+        return false;
+    }
+    const TArray<UActorComponent*> Components = Self->GetComponentsByClass(AircraftClass);
+    return Components.Num() > 0 && reinterpret_cast<UFortControllerComponent_Aircraft*>(Components[0])->IsInAircraft();
 #else
     return false;
 #endif
