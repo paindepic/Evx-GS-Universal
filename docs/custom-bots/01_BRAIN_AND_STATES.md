@@ -297,14 +297,22 @@ de 0,20 s), le dégât est ignoré jusqu'à sa première pensée.
 
 ### 2.4 Ancre 4 — Fin de match
 
-À l'entrée dans la phase `GetEndGame`, `OnMatchEnded` journalise le bilan
-complet du match puis remet le runtime à zéro :
+À l'entrée dans la phase `GetEndGame`, le manager rend tous les wrappers
+natifs (`ReleaseNative("endgame")`, sans relancer le BT Epic), appelle
+`OnMatchEnded` puis arrête le tick et sort du `Tick` courant. `OnMatchEnded`
+journalise le bilan complet du match puis remet le runtime à zéro :
 `FMatchSummary` compte les bots créés, les entrées dans chaque état
 (`RecordMatchState`, `FormatMatchStates`), les mises à jour du cerveau, le
-temps moyen (`MatchSummaryAverageMs`) et maximum, et les reports pour budget.
-La ligne produite est
+temps moyen (`MatchSummaryAverageMs`) et maximum, les reports pour budget et
+les compteurs d'événements plafonnés (`FormatMatchCounters` : rotations et
+dégâts de tempête, dégâts, bruit/écartés, accesseurs usages/avertissements,
+surplus, échecs BT démarrage/arrêt, dépassements de budget). La ligne
+produite est
 `CustomBots: match summary: N bots, states [LOOT 2, HUNT 5], M brain updates,
-avg ... ms, max ... ms, D deferred reports`.
+avg ... ms, max ... ms, D deferred reports; counters: storm 0/0, damage 0, noise 0/0 clamped, accessors 0/0 warns, surplus 0, bt 0/0, budget 0`.
+Un match sans activité CustomBots (désactivé dès le départ) ne produit ni
+lignes de tick ni bilan. Les délégués sont désabonnés au reset (pawns et
+armes), et `InitDelegateNatives` n'est appelé qu'au premier tick actif.
 
 ### 2.5 Budget CPU : < 15 ms/frame pour 100 bots, max 4 spawns/tick
 
@@ -313,12 +321,28 @@ avg ... ms, max ... ms, D deferred reports`.
   borné 0-100 (`0` = panneau/backend, `> 0` = nombre imposé).
 - **Cadence** : 0,20 s par bot, étalée en 8 tranches de 25 ms. À 100 bots,
   cela fait environ 500 mises à jour/s, soit ~16,7 cerveaux par frame à 30 Hz.
-- **Budget strict par frame** : en début de boucle, `FrameStartMs =
-  FPlatformTime::Seconds() * 1000`. Avant chaque bot dû, si
+- **Budget strict par frame et garde-fou** : en début de boucle,
+  `FrameStartMs = FPlatformTime::Seconds() * 1000`. Avant chaque bot dû, si
   `FPlatformTime::Seconds() * 1000 - FrameStartMs >= brain.frameBudgetMs`
   (défaut `15.0 ms`), le bot est **reporté** (`Deferred++`) et reste dû pour la
-  frame suivante (son `NextThinkAt` n'avance pas). Le budget est donc respecté
-  frame par frame, quelle que soit la machine.
+  frame suivante (son `NextThinkAt` n'avance pas). Si un seul cerveau dépasse
+  le budget (`ThinkMs > FrameBudgetMs`), `BudgetOverruns++`, les autres bots
+  dus sont reportés, la boucle s'arrête pour cette frame et un avertissement
+  unique par match est écrit (`a brain thought took ... over the ... ms frame
+  budget`).
+- **Pas d'allocation dans la boucle** : les contextes `FBotRuntime` sont
+  persistants et mis à jour en place (plus de reconstruction de `Bots` ni de
+  copie de `FString` par frame) ; les tableaux de coéquipiers et de candidats
+  sont des buffers scratch réutilisés ; `EnforceNativeBotLimit` fait deux
+  passes sans allocation ; `NoteNoiseForBots` itère directement les contextes
+  (pas de `GetAllBots` ni de `FindRuntime` linéaire par auditeur).
+- **Pas de recherche O(n²) coûteuse** : `RefreshEnemies` remplit
+  `EnemyPawnBots` en parallèle de `EnemyPawns` ; `UpdateCurrentTarget` lit le
+  wrapper propriétaire en O(1) par ennemi au lieu d'un `FindBot` linéaire
+  (O(n²) par bot pour 100 bots) ; le tri des candidats utilise `Algo::Sort`
+  (sans allocation) et un seul scan des ennemis pour l'attaquant. La file de
+  bruit est plafonnée à 32 entrées par scan et 100 auditeurs par événement
+  (les surplus sont comptés dans `NoiseClamped`).
 - **Max 4 spawns par tick** : le manager tient `SpawnsThisTick`, remis à zéro
   au début de chaque `Tick()`. `RegisterBot` et `SpawnTestBot` refusent tout
   nouveau spawn si `SpawnsThisTick >= CustomBots::GetMaxSpawnsPerTick()`
@@ -327,9 +351,17 @@ avg ... ms, max ... ms, D deferred reports`.
   frames.
 - **Coût du snapshot** : un seul `LineTraceSingle` par ennemi éligible dans le
   cône de vision, aucune allocation dans `ChooseState`, pas de trace pour les
-  ennemis hors cône ou hors portée.
-- **Mesure** : `OnMatchEnded` affiche moyenne, maximum et nombre de reports ;
-  un budget < 15 ms/frame pour 100 bots est l'objectif de référence.
+  ennemis hors cône ou hors portée. Estimation à 30 Hz pour 100 bots :
+  ~16,7 cerveaux par frame ; chaque cerveau parcourt ~100 ennemis (la plupart
+  éliminés par portée/cône avant trace), un petit nombre de traces et les
+  listes locales de loot/conteneurs. Coût typique attendu : quelques ms par
+  frame au plus, plafonné à 15 ms par le budget.
+- **Mesure** : le test portable `TestLoad99Bots` (99 bots, 1800 ticks,
+  178 200 mises à jour, mesure hors moteur) donne un cerveau ~0,000 ms/bot,
+  un tick moyen de 0,0046 ms et un pire tick de 1,5845 ms pour 0 report ; la
+  mesure réelle en jeu figure dans `avg`/`max`/`deferred reports` et
+  `budget` du bilan `OnMatchEnded`. Un budget < 15 ms/frame pour 100 bots est
+  l'objectif de référence.
 
 ## 3. Machine à 9 états
 
@@ -701,7 +733,9 @@ Avec `"debug": true`, chaque changement d'état :
 CustomBots: WANDER -> LOOT ([LOOT] BotName)
 ```
 
-Réaction à un tir proche (throttlée à 2 s par source) :
+Réaction à un tir proche : **aucune ligne en match normal** (les logs par
+tick sont supprimés) ; avec `debug`/`debugLog` actif seulement, une ligne au
+plus toutes les 2 s par source :
 
 ```text
 CustomBots: Lucas hears gunfire from Player_1 (player) at 1420 uu: no active target -> hunt
@@ -709,7 +743,7 @@ CustomBots: Lucas hears gunfire from Emma (bot) at 900 uu: target Noah (active, 
 ```
 
 À la fin du match :
-`CustomBots: match summary: N bots, states [LOOT 2, HUNT 5], M brain updates, avg ... ms, max ... ms, D deferred reports`.
+`CustomBots: match summary: N bots, states [LOOT 2, HUNT 5], M brain updates, avg ... ms, max ... ms, D deferred reports; counters: ...`.
 
 Critères d'acceptation :
 

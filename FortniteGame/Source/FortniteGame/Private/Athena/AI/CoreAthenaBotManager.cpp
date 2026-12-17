@@ -1558,7 +1558,7 @@ void FCoreAthenaBotManager::ApplyNativeBotCountToMutator(AFortAthenaMutator_Bots
 void FCoreAthenaBotManager::RegisterNativeBot(AFortAthenaAIBotController* Bot, bool bAsTestBot)
 {
 #if WITH_SERVER_CODE
-    if (!Bot || Bot->IsPendingKill() || !HasNativePlayerBots() || !Bot->IsAnAthenaGameParticipant())
+    if (!Bot || Bot->IsPendingKill() || !HasNativePlayerBots() || !CustomBots::IsEnabled() || !Bot->IsAnAthenaGameParticipant())
     {
         return;
     }
@@ -1655,25 +1655,10 @@ void FCoreAthenaBotManager::EnforceNativeBotLimit()
     }
     // Testbots keep their slot first and count against the cap like every other bot; regular bots beyond the cap
     // move to surplus, so the custom brain never runs out of context and every pawn stays on one of the two brains.
-    TArray<FCoreAthenaBotController*> Ordered;
-    Ordered.Reserve(NativeBots.Num());
-    for (const auto& Bot : NativeBots)
-    {
-        if (!Bot->IsNativeGone() && Bot->IsTestBot())
-        {
-            Ordered.Add(Bot.Get());
-        }
-    }
-    for (const auto& Bot : NativeBots)
-    {
-        if (!Bot->IsNativeGone() && !Bot->IsTestBot())
-        {
-            Ordered.Add(Bot.Get());
-        }
-    }
+    // Two allocation-free passes over NativeBots (this runs every frame): testbots first, then the regular bots.
     int32_t Active = 0;
     int32_t NewlySurplus = 0;
-    for (FCoreAthenaBotController* const Bot : Ordered)
+    const auto ApplySlot = [&](FCoreAthenaBotController* const Bot)
     {
         const bool bSurplus = Active >= Cap;
         if (!bSurplus)
@@ -1689,9 +1674,21 @@ void FCoreAthenaBotManager::EnforceNativeBotLimit()
                 Bot->ReleaseNative(L"surplus");
             }
         }
+    };
+    for (int32_t Pass = 0; Pass < 2; ++Pass)
+    {
+        for (const auto& Bot : NativeBots)
+        {
+            if (Bot->IsNativeGone() || (Pass == 0) != Bot->IsTestBot())
+            {
+                continue;
+            }
+            ApplySlot(Bot.Get());
+        }
     }
     if (NewlySurplus > 0)
     {
+        CustomBots::NoteSurplusBots(NewlySurplus);
         UE_LOG(LogAthenaBots, Log, TEXT("CustomBots: %d native bot(s) over the active limit (%d) are surplus; Epic's behavior tree drives them"),
             NewlySurplus, Cap);
     }
@@ -2458,6 +2455,7 @@ void FCoreAthenaBotManager::Tick()
             }
             CustomBots::OnMatchEnded();
             SetTickEnabled(false);
+            return;
         }
     }
     if (Phase == EAthenaGamePhase::GetWarmup() && !HasNativePlayerBots())
@@ -4524,48 +4522,68 @@ void FCoreAthenaBotManager::NoteBotHit(FCoreAthenaBotController* Attacker, AFort
     BotHits.Add({ TWeakObjectPtr<AFortPawn>(Victim), TWeakObjectPtr<AFortPlayerStateAthena>(Attacker->GetPlayerState()), Now });
 }
 
-TArray<FCoreAthenaBotController*> FCoreAthenaBotManager::TeammatesOf(const FCoreAthenaBotController* Bot) const
+void FCoreAthenaBotManager::TeammatesOf(const FCoreAthenaBotController* Bot, TArray<FCoreAthenaBotController*>& Out) const
 {
+    Out.Reset();
+    if (!Bot)
+    {
+        return;
+    }
     // In a large team game a bot's squad: the rest of its team of 20 isn't who it lands, regroups and revives with.
-    TArray<FCoreAthenaBotController*> Teammates;
     for (const auto& Other : PlayerBots)
     {
         if (Other.Get() != Bot && Other->IsAlive() && SquadKeyOf(Other.Get()) == SquadKeyOf(Bot))
         {
-            Teammates.Add(Other.Get());
+            Out.Add(Other.Get());
         }
     }
     for (const auto& Other : NativeBots)
     {
         if (!Other->IsNativeGone() && Other.Get() != Bot && Other->IsAlive() && SquadKeyOf(Other.Get()) == SquadKeyOf(Bot))
         {
-            Teammates.Add(Other.Get());
+            Out.Add(Other.Get());
         }
     }
+}
+
+TArray<FCoreAthenaBotController*> FCoreAthenaBotManager::TeammatesOf(const FCoreAthenaBotController* Bot) const
+{
+    TArray<FCoreAthenaBotController*> Teammates;
+    TeammatesOf(Bot, Teammates);
     return Teammates;
 }
 
-TArray<AFortPlayerPawnAthena*> FCoreAthenaBotManager::PlayerTeammatesOf(const FCoreAthenaBotController* Bot) const
+void FCoreAthenaBotManager::PlayerTeammatesOf(const FCoreAthenaBotController* Bot, TArray<AFortPlayerPawnAthena*>& Out) const
 {
-    TArray<AFortPlayerPawnAthena*> Teammates;
+    Out.Reset();
     AFortGameModeAthena* Athena = GetGameMode();
-    if (!Athena || !Bot->IsOnPlayersTeam())
+    if (!Athena || !Bot || !Bot->IsOnPlayersTeam())
     {
-        return Teammates;
+        return;
     }
     const bool bSquads = HasSquadsInTeams() && AFortPlayerStateAthena::HasSquadId();
     const TArray<AFortPlayerControllerAthena*>& Alive = Athena->AlivePlayers;
     for (int32_t Index = 0; Index < Alive.Num(); ++Index)
     {
         AFortPlayerControllerAthena* Player = Alive[Index];
+        if (!Player || Player->IsPendingKill())
+        {
+            continue;
+        }
         AFortPlayerStateAthena* State = AthenaStateOf(reinterpret_cast<AController*>(Player));
         AFortPlayerPawnAthena* Pawn = State && static_cast<uint8_t>(State->TeamIndex) == Bot->GetTeam() && (!bSquads || static_cast<uint8_t>(State->SquadId) == Bot->GetSquad())
             ? Cast<AFortPlayerPawnAthena>(reinterpret_cast<UObject*>(Player->GetPawn())) : nullptr;
-        if (Pawn && !Pawn->bIsDying && !Pawn->IsPendingKill())
+        if (Pawn && !Pawn->bIsDying && !Pawn->IsPendingKill() && !Pawn->IsDead())
         {
-            Teammates.Add(Pawn);
+            Out.Add(Pawn);
         }
     }
+}
+
+TArray<AFortPlayerPawnAthena*> FCoreAthenaBotManager::PlayerTeammatesOf(const FCoreAthenaBotController* Bot) const
+{
+    TArray<AFortPlayerPawnAthena*> Teammates;
+    PlayerTeammatesOf(Bot, Teammates);
     return Teammates;
 }
 
@@ -5100,7 +5118,8 @@ static bool IsBossOrHenchmanPawn(const AFortPawn* Pawn)
 
 void FCoreAthenaBotManager::RefreshEnemies(float Now)
 {
-    EnemyPawns.Empty();
+    EnemyPawns.Reset();
+    EnemyPawnBots.Reset();
     AFortGameModeAthena* Athena = GetGameMode();
     if (!Athena)
     {
@@ -5108,16 +5127,20 @@ void FCoreAthenaBotManager::RefreshEnemies(float Now)
     }
     for (const auto& Bot : PlayerBots)
     {
-        if (Bot->IsAlive() && Bot->GetPawn())
+        AFortPlayerPawnAthena* const Pawn = Bot->GetPawn();
+        if (Bot->IsAlive() && Pawn && !Pawn->IsPendingKill())
         {
-            EnemyPawns.Emplace(reinterpret_cast<AFortPawn*>(Bot->GetPawn()));
+            EnemyPawns.Emplace(reinterpret_cast<AFortPawn*>(Pawn));
+            EnemyPawnBots.Add(Bot.Get());
         }
     }
     for (const auto& Bot : NativeBots)
     {
-        if (!Bot->IsNativeGone() && Bot->IsAlive() && Bot->GetPawn())
+        AFortPlayerPawnAthena* const Pawn = Bot->GetPawn();
+        if (!Bot->IsNativeGone() && Bot->IsAlive() && Pawn && !Pawn->IsPendingKill())
         {
-            EnemyPawns.Emplace(reinterpret_cast<AFortPawn*>(Bot->GetPawn()));
+            EnemyPawns.Emplace(reinterpret_cast<AFortPawn*>(Pawn));
+            EnemyPawnBots.Add(Bot.Get());
         }
     }
     const TArray<AFortPlayerControllerAthena*>& Alive = Athena->AlivePlayers;
@@ -5125,9 +5148,10 @@ void FCoreAthenaBotManager::RefreshEnemies(float Now)
     {
         AFortPlayerControllerAthena* Player = Alive[Index];
         AFortPawn* Pawn = Player ? Cast<AFortPawn>(reinterpret_cast<UObject*>(Player->GetPawn())) : nullptr;
-        if (Pawn)
+        if (Pawn && !Pawn->IsPendingKill() && !Pawn->bIsDying && !Pawn->IsDead())
         {
             EnemyPawns.Emplace(Pawn);
+            EnemyPawnBots.Add(nullptr);
         }
     }
     // The AI pawns (CoreV2 #446: bots took the Cube Monsters' hits and never fought back). AFortAIPawn is every build's

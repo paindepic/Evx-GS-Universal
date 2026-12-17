@@ -353,8 +353,20 @@ static void CombineServerConfig()
 
 void Boot::Initialize()
 {
+    // Pin our module for the life of the process before any hook, vtable slot or UFunction native is installed: the game
+    // or a loader may call FreeLibrary on the injected DLL mid-match. Detours and natives point into this image, so an
+    // unload would leave the engine jumping into unmapped memory. GET_MODULE_HANDLE_EX_FLAG_PIN makes FreeLibrary a
+    // no-op and keeps the DLL mapped until process exit; the bridge and its hooks stay valid for the whole match.
+    HMODULE PinnedModule = nullptr;
+    const BOOL bPinned = GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_PIN,
+        reinterpret_cast<LPCWSTR>(&Boot::Initialize), &PinnedModule);
+    const DWORD PinError = bPinned ? 0 : GetLastError();
     Configuration::Load();
     Log::Initialize(L"Server");
+    if (!bPinned)
+    {
+        Log::Warning(L"Core: GetModuleHandleExW pin failed (error {}); unloading the DLL mid-match would crash the server", PinError);
+    }
     Log::KeepFromChildProcesses();
     // Which build this is, so a reporter's Server_log says whether a fix was in it: the release workflow passes the run
     // number (the release's build-N tag) and the commit (its first seven hex digits) to the compiler. A local build has

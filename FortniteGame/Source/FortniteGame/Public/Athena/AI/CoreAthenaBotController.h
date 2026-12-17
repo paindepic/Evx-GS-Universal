@@ -1162,8 +1162,6 @@ private:
     // CustomBots utilities: cooldown between two uses, and trap placement cooldown.
     float NextCustomUtilityAt = 0.0f;
     float NextCustomTrapAt = 0.0f;
-    // Short storm rotation log throttle (one line every 5 s per bot).
-    float NextCustomStormLogAt = 0.0f;
     // CustomBots build fight: seed fixed at creation, active pattern, step, target, rush timers and
     // the bot's resolved skill level.
     TWeakObjectPtr<AFortPawn> CustomBuildFightTarget;
@@ -1224,6 +1222,9 @@ private:
     float ReviveDoneAt = 0.0f;
     // The downed pawn whose "being revived" state the bot's revive started (BeginReviveInteraction).
     TWeakObjectPtr<AFortPlayerPawnAthena> ReviveInteractionPawn;
+    // Reused perception scratch buffers (no per-perception allocation once their capacity is big enough).
+    TArray<FCoreAthenaBotController*> ScratchTeammates;
+    TArray<AFortPlayerPawnAthena*> ScratchPlayerTeammates;
     // The bot's pawn shows the revive's interaction animation (AFortPlayerPawn::StartItemInteractionAbility), which
     // EndReviveInteraction stops.
     bool bReviveInteractionAbility = false;
@@ -1255,8 +1256,6 @@ private:
     // The pawn has the game's storm (the game mode's GE_OutsideSafeZone on its ability system, from its possession): the
     // game hurts it outside the circle as it does a player, and TakeStormDamage stands aside.
     bool bGameStormDamage = false;
-    // The last circle whose storm the log says hurt the bot (TakeStormDamage).
-    int32_t LoggedStormPhase = -1;
     float NextLootSearch = 0.0f;
     float NextWanderTime = 0.0f;
     float NextShotTime = 0.0f;

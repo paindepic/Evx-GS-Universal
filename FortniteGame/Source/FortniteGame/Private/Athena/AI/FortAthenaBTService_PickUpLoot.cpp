@@ -132,14 +132,15 @@ uint8_t UFortAthenaBTService_PickUpLoot::OnInteractionExecutionStatusChanged(UAc
     constexpr uint8_t ContinueObserving = 1;
 #if WITH_SERVER_CODE
     static const uint8_t ExecutionSuccess = EExecutionStatus::GetExecutionSuccess();
-    if (!Blackboard || !FCoreAthenaBotManager::HasNativePlayerBots() || BlackboardEnum(reinterpret_cast<UObject*>(Blackboard), InteractionExecutionStatusName) != ExecutionSuccess)
+    if (!Blackboard || Blackboard->IsPendingKill() || !FCoreAthenaBotManager::HasNativePlayerBots()
+        || BlackboardEnum(reinterpret_cast<UObject*>(Blackboard), InteractionExecutionStatusName) != ExecutionSuccess)
     {
         return ContinueObserving;
     }
     AFortAthenaAIBotController* const Bot = Cast<AFortAthenaAIBotController>(reinterpret_cast<UObject*>(Blackboard->GetOwner()));
     AActor* const Target = Bot ? ReceivingActorOf(Bot->InteractContextInfo) : nullptr;
     AFortPawn* const BotPawn = Bot ? Cast<AFortPawn>(reinterpret_cast<UObject*>(static_cast<APawn*>(Bot->Pawn))) : nullptr;
-    if (!Target || !BotPawn || Target->IsPendingKill())
+    if (!Bot || Bot->IsPendingKill() || !Target || Target->IsPendingKill() || !BotPawn || BotPawn->IsPendingKill() || BotPawn->bIsDying)
     {
         return ContinueObserving;
     }
@@ -195,6 +196,10 @@ uint8_t UFortAthenaBTService_PickUpLoot::OnInteractionExecutionStatusChanged(UAc
 
 uint8_t UFortAthenaBTService_PickUpLoot::OnInteractionExecutionStatusChangedThunk(UFortAthenaBTService_PickUpLoot* This, UActorComponent* Blackboard, uint8_t ChangedKeyID, UObject* OwnerComp)
 {
+    if (!This || reinterpret_cast<UObject*>(This)->IsPendingKill())
+    {
+        return 1;
+    }
     return This->OnInteractionExecutionStatusChanged(Blackboard, OwnerComp);
 }
 

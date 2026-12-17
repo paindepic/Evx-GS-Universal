@@ -34,7 +34,17 @@ static void CombineVoiceConfig()
 
 void Boot::Initialize()
 {
+    // Pin the module for the whole process: hooks and vtable slots point into this image, so FreeLibrary mid-match would
+    // leave the engine calling unmapped code (see Server/Boot.cpp).
+    HMODULE PinnedModule = nullptr;
+    const BOOL bPinned = GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_PIN,
+        reinterpret_cast<LPCWSTR>(&Boot::Initialize), &PinnedModule);
+    const DWORD PinError = bPinned ? 0 : GetLastError();
     Log::Initialize(L"Client");
+    if (!bPinned)
+    {
+        Log::Warning(L"Core Client: GetModuleHandleExW pin failed (error {}); unloading the DLL mid-match would crash the game", PinError);
+    }
     Log::Info(L"Core Client starting");
 
     // On a packed build the image is still ciphertext at this point and the stub would overwrite anything patched

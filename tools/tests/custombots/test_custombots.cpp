@@ -1043,6 +1043,41 @@ namespace
         Summary.Deferred = 2;
         Check(Near(static_cast<float>(MatchSummaryAverageMs(Summary)), 2.5f, 0.0001f), "summary average brain time", __LINE__);
         Check(Summary.BotsCreated == 3 && Summary.Deferred == 2 && Near(static_cast<float>(Summary.MaxMs), 4.2f), "summary fields kept", __LINE__);
+
+        // Capped-event counters: all fields are formatted, including zeros, for the end-of-match summary.
+        FMatchSummary Counters;
+        Check(FormatMatchCounters(Counters).ToStdString() == std::wstring(L"storm 0/0, damage 0, noise 0/0 clamped, accessors 0/0 warns, surplus 0, bt 0/0, budget 0"),
+            "counters format empty", __LINE__);
+        Counters.StormRotations = 1;
+        Counters.StormDamageTicks = 2;
+        Counters.DamageEvents = 3;
+        Counters.NoiseEvents = 4;
+        Counters.NoiseClamped = 5;
+        Counters.MissingAccessorUses = 6;
+        Counters.MissingAccessorWarnings = 7;
+        Counters.SurplusBots = 8;
+        Counters.BTStartFailures = 9;
+        Counters.BTStopFailures = 10;
+        Counters.BudgetOverruns = 11;
+        Check(FormatMatchCounters(Counters).ToStdString() == std::wstring(L"storm 1/2, damage 3, noise 4/5 clamped, accessors 6/7 warns, surplus 8, bt 9/10, budget 11"),
+            "counters format all fields", __LINE__);
+
+        // Moving-circle storm target: recomputed from the live circles (not a fixed cached point).
+        const FVector CurrentCenter(0.0f, 0.0f, 0.0f);
+        const FVector NextCenter(1500.0f, 0.0f, 0.0f);
+        const FVector OutsideCurrent(950.0f, 0.0f, 100.0f);
+        const FVector InwardCurrent = StormMoveTarget(OutsideCurrent, CurrentCenter, 1000.0f, NextCenter, 500.0f, true, true);
+        Check(Near(InwardCurrent.X, 550.0f) && Near(InwardCurrent.Y, 0.0f) && Near(InwardCurrent.Z, 100.0f), "storm heads into current circle first", __LINE__);
+        const FVector InsideCurrent(1400.0f, 0.0f, 0.0f);
+        const FVector NextTarget = StormMoveTarget(InsideCurrent, FVector(0.0f, 0.0f, 0.0f), 2000.0f, NextCenter, 500.0f, true, true);
+        Check(Near(NextTarget.X, 1300.0f) && Near(NextTarget.Y, 0.0f), "storm heads into next circle on its side", __LINE__);
+        const FVector MovedNextCenter(1600.0f, 0.0f, 0.0f);
+        const FVector MovedTarget = StormMoveTarget(InsideCurrent, FVector(0.0f, 0.0f, 0.0f), 2000.0f, MovedNextCenter, 500.0f, true, true);
+        Check(Near(MovedTarget.X, 1400.0f) && !Near(MovedTarget.X, NextTarget.X), "storm target moves with the circle", __LINE__);
+        const FVector NoRealZone = StormMoveTarget(InsideCurrent, CurrentCenter, 1000.0f, NextCenter, 500.0f, false, false);
+        Check(Near(NoRealZone.X, InsideCurrent.X) && Near(NoRealZone.Y, InsideCurrent.Y), "storm keeps location without a circle", __LINE__);
+        const FVector CurrentOnly = StormMoveTarget(OutsideCurrent, CurrentCenter, 1000.0f, NextCenter, 0.0f, true, false);
+        Check(Near(CurrentOnly.X, 550.0f) && Near(CurrentOnly.Y, 0.0f), "storm uses current circle without next circle", __LINE__);
     }
 }
 

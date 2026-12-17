@@ -210,6 +210,44 @@ visible, ce qui était attendu et la ligne de journal correspondante.
       bots Core), confirmer les mêmes timings, strafes (0,45–1,05 s),
       réactions (somme brute hors plafond natif), sauts et décisions qu'en
       v1.12.2 ; aucune nouvelle ligne d'avertissement d'accesseur native.
+    - **v1.12.4 — validité et changement de pawn** : laisser un bot mourir,
+      réapparaître ou être remplacé en pleine manche ; aucun RPC, tir ou
+      mouvement ne part sur l'ancien pawn, le wrapper repart proprement
+      (`takes over` sur le nouveau pawn au sol, `hands ... back (pawn
+      changed)` sur l'ancien), aucune ligne de crash/GC. Vérifier aussi un
+      contrôleur natif détruit et une cible tuée pendant la perception
+      (`UpdateCurrentTarget`, réanimation, tempête).
+    - **v1.12.4 — hooks neutres** : lancer un match 12.x avec
+      `enabled: false` (ou recharger `enabled: false` en match) : aucun bot
+      piloté par CustomBots, aucun `takes over`, aucun délégué CustomBots actif,
+      comportement Epic inchangé (noms, inventaire, largage à mort, warmup)
+      sans erreur ni spam ; puis `enabled: true` reprend les bots au sol en
+      ≤ 1 s. Vérifier les logs de hooks manquants : gardes null/offset, aucun
+      crash si un accesseur ou délégué manque.
+    - **v1.12.4 — charge 100 bots** : match réel à 100 bots Phoebe (tick 0,20 s,
+      `brain.frameBudgetMs` 15 ms). Surveiller le bilan final : `avg`, `max`,
+      `deferred reports` et `budget 0` ; aucun dépassement durable, pas de
+      frame figée, pas de recherche de cible O(n²) (ciblage fluide même quand
+      les 100 bots se voient), aucune avalanche de logs par tick (seulement
+      transitions debug si `debug`, résumé 15 s éventuel, bilan final).
+      Vérifier `counters` : `storm`, `damage`, `noise ... clamped`,
+      `accessors ... warns`, `surplus`, `bt` cohérents ; si `budget > 0`,
+      une seule ligne d'avertissement de budget par match.
+    - **v1.12.4 — tempête mobile et endgame** : observer la fermeture des
+      cercles (déplacement + rétrécissement) : les bots en tempête courent vers
+      le cercle vivant, ne restent pas bloqués sur un point fixe dépassé,
+      entrent dans le cercle courant puis visent le cercle suivant côté bot ;
+      pas de ligne de tempête par bot. À `GetEndGame` : tous les wrappers sont
+      rendus (`endgame`), le bilan complet avec `counters` est écrit, le tick
+      s'arrête et rien ne bouge/tire après ; rehost/rechargement repart
+      proprement.
+    - **v1.12.4 — déchargement DLL** : si un chargeur ou `FreeLibrary` tente de
+      décharger Core, CoreClient ou CoreRedirect en pleine manche, le module
+      reste épinglé (avertissement unique dans le log du module si l'épinglage
+      échoue au boot) : ni le serveur ni le client ne doivent sauter dans du
+      code démonté ; vérifier les logs de boot et l'absence de crash après
+      tentative de déchargement.
     - À noter si ça rate : toute ligne `takes over`/`hands ... back` répétée ou
       absente, bot figé ou muet, double mouvement, téléportation, nombre de
-      bots différent, équipe incorrecte, crash ou boucle d'avertissements.
+      bots différent, équipe incorrecte, crash, boucle d'avertissements, log
+      par tick, dépassement de budget durable ou point de tempête figé.

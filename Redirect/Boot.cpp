@@ -27,8 +27,18 @@ static bool HasRedirectAddresses()
 
 void Boot::Initialize()
 {
+    // Pin the module for the whole process: hooks and vtable slots point into this image, so FreeLibrary mid-match would
+    // leave the engine calling unmapped code (see Server/Boot.cpp).
+    HMODULE PinnedModule = nullptr;
+    const BOOL bPinned = GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_PIN,
+        reinterpret_cast<LPCWSTR>(&Boot::Initialize), &PinnedModule);
+    const DWORD PinError = bPinned ? 0 : GetLastError();
     Configuration::Load();
     Log::Initialize(L"Redirect");
+    if (!bPinned)
+    {
+        Log::Warning(L"Core Redirect: GetModuleHandleExW pin failed (error {}); unloading the DLL mid-match would crash the game", PinError);
+    }
     // A crashed server's crash reporter could hold this log too, and the launcher moves it before the server's (CoreV2 #352).
     Log::KeepFromChildProcesses();
     Log::Info(L"Core Redirect starting");

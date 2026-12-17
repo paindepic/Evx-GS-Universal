@@ -8,6 +8,18 @@ Référence technique : `docs/custom-bots/01_BRAIN_AND_STATES.md` à
 
 ## 0. Statut d'intégration (mis à jour)
 
+- **Robustesse et charge du pont Phoebe (v1.12.4)** : validité entre ticks
+  (délégués, pawn/contrôleur/cibles, changement de pawn, `ReviveTarget`),
+  hooks natifs bornés et neutres CustomBots désactivé, module épinglé
+  (`GetModuleHandleExW` PIN) contre un déchargement en pleine manche ;
+  contextes runtime persistants sans allocation par frame, `EnemyPawnBots`
+  parallèle (ciblage O(n) par bot), buffers scratch, plafonds bruit
+  (32 entrées/scan), garde-fou de dépassement du budget 15 ms (report +
+  avertissement unique) ; logs par tick supprimés et compteurs plafonnés
+  dans `FormatMatchCounters` au bilan ; `StormMoveTarget` dynamique et
+  `GetEndGame` qui rend tout, écrit le bilan, arrête le tick et sort ;
+  test portable unique étendu (tempête mobile, compteurs) vert. Comportement
+  réel à 100 bots sur 12.x non vérifié sans run jeu.
 - **Nettoyage et préparation du test (v1.11.1)** : suppression des helpers
   jamais appelés en production (`IsUrgentState`, `DifficultyName`,
   `WeaponClassFromName`, `BuildPieceKindName`, `BuildGrammarCombinationCount`,

@@ -2,6 +2,70 @@
 
 > **Projet en alpha — en construction et en test. Rien n'est garanti.**
 
+## [v1.12.4] — 17 décembre 2026
+
+### CustomBots — Robustesse et charge du pont Phoebe pour 100 bots
+
+- **Validité entre deux ticks** : chaque handler de délégué vérifie
+  `bMatchActive`, `IsPendingKill`, `bIsDying`/mort avant usage ; les pawns,
+  contrôleurs et cibles sont revalidés en début de `Tick` et dans
+  `UpdateCurrentTarget`, `Storm`, `TakeStormDamage`, `ReviveTeammate` et
+  `OnBotDamaged` ; `RefreshNative` détecte un changement de pawn, rend
+  l'ancien au BT Epic puis réinitialise le wrapper (aucun pilotage d'un
+  wrapper dont le pawn a changé) ; `ReviveTarget` vérifie `IsNativeGone` et
+  le pawn ; `ReleaseNative` ne relance pas le BT Epic en fin de match ou
+  sur contrôleur détruit ; les pointeurs nus restants (shooteur de bruit
+  dédupliqué) passent en faible.
+- **Hooks natifs 12.x relus et bornés** : gardes null/`This`/`IsPendingKill`
+  et bornes d'offset sur `RemoveInventoryItemHK`, `ExitAircraftCall`,
+  `SetStartupInventoryCall`, `DropItemsOnDeathCall`, `NameBot`/
+  `GetBotNameCall`, `GetOverrideCosmeticLoadoutCall`, `OnAllBotsSpawnedHK`,
+  `UnpauseWarmupFailSafeHK`, `OnCeaseRelevantHK`,
+  `OnInteractionExecutionStatusChangedThunk`, `OnBotConfigured` ; arguments,
+  valeurs de retour et enchaînement normal conservés ; les réparations
+  natives Core restent neutres côté pont et `RegisterNativeBot` est gaté
+  `CustomBots::IsEnabled()` ; les délégués ne s'installent qu'au premier tick
+  actif et leurs handlers sortent immédiatement CustomBots désactivé.
+- **Charge 100 bots (tick cerveau 0,20 s)** : contextes persistants mis à
+  jour en place (plus de reconstruction de `Bots` ni de copies par frame),
+  tableaux scratch réutilisés pour coéquipiers et candidats, `EnemyPawnBots`
+  parallèle à `EnemyPawns` (plus de `FindBot` linéaire par ennemi, ciblage
+  O(n) par bot), `NoteNoiseForBots` itère directement les contextes avec
+  plafond de 32 événements de file et 100 auditeurs par scan, tri des
+  candidats sans allocation, `EnforceNativeBotLimit` sans allocation.
+  Garde-fou : un cerveau qui dépasse `brain.frameBudgetMs` incrémente
+  `BudgetOverruns`, reporte les bots dus restants (`Deferred`) et n'avertit
+  qu'une fois par match. Mesure portable de référence (99 bots, 1800 ticks,
+  178 200 mises à jour) : cerveau ~0,000 ms/bot, tick moyen 0,0046 ms, pire
+  tick 1,5845 ms, 0 report ; estimation en jeu à 30 Hz : ~16,7 cerveaux/frame,
+  budget strict 15 ms/frame, coût typique attendu inférieur à quelques ms
+  (snapshot + 1 trace par ennemi éligible dans le cône), maximum réel au
+  bilan de fin de match.
+- **Logs sans bruit par tick, compteurs plafonnés** : plus de log de
+  tempête par bot/phase ni de log de bruit en match normal (`hears gunfire`
+  réservé au mode debug, 1 ligne max/2 s/source) ; compteurs de synthèse
+  `storm <rotations>/<dégâts>`, `damage`, `noise <événements>/<écartés>`,
+  `accessors <usages>/<avertissements>`, `surplus`, `bt <démarrages/arrêts>`,
+  `budget` affichés dans le bilan final (`FormatMatchCounters`) ;
+  avertissements d'accesseurs et de BT toujours limités à une fois par
+  processus.
+- **Tempête mobile et fin de partie 12.x** : `StormMoveTarget` recalcule la
+  cible à chaque appel depuis les cercles vivants (cercle courant d'abord si
+  le bot est dehors ou proche du bord, puis point intérieur du cercle suivant
+  côté bot) : plus de point fixe pendant que la zone bouge ; `GetEndGame`
+  rend tous les bots (`endgame`, sans relance du BT), écrit le bilan complet
+  puis arrête le tick et sort du `Tick` courant (aucun rafraîchissement ni
+  tick de wrapper après la fin).
+- **Déchargement DLL** : les trois modules (Core, CoreClient, CoreRedirect)
+  sont épinglés au démarrage
+  (`GetModuleHandleExW(... GET_MODULE_HANDLE_EX_FLAG_PIN ...)`) : un
+  `FreeLibrary` en pleine manche ne peut plus démonter les détours, natives
+  et pointeurs de code ; échec signalé par un avertissement unique au boot.
+- **Test portable** : ciblage météo mobile et format des compteurs ajoutés
+  au test unique ; `bash tools/tests/custombots/run_tests.sh` vert
+  (compile g++ + JSON). Comportement réel à 100 bots sur 12.x non vérifié
+  dans cet environnement (pas de SDK ni de run jeu).
+
 ## [v1.12.3] — 17 décembre 2026
 
 ### CustomBots — Bots Phoebe jamais passifs et pont sans supposition

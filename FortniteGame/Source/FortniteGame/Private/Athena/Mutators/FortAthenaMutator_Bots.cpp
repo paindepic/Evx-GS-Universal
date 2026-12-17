@@ -525,9 +525,21 @@ void AFortAthenaMutator_Bots::HookWarmupUnpause()
 
 void AFortAthenaMutator_Bots::OnAllBotsSpawnedHK(AFortAthenaMutator_Bots* This)
 {
-    OnAllBotsSpawnedOG(This);
+    if (!This || This->IsPendingKill())
+    {
+        return;
+    }
+    if (OnAllBotsSpawnedOG)
+    {
+        OnAllBotsSpawnedOG(This);
+    }
 #if WITH_SERVER_CODE
-    const bool bAllSpawned = *(reinterpret_cast<const uint8_t*>(This) + Natives::AFortAthenaMutator_Bots_AllBotsSpawnedOffset) != 0;
+    const ptrdiff_t AllBotsSpawnedOffset = Natives::AFortAthenaMutator_Bots_AllBotsSpawnedOffset;
+    if (AllBotsSpawnedOffset < 0)
+    {
+        return;
+    }
+    const bool bAllSpawned = *(reinterpret_cast<const uint8_t*>(This) + AllBotsSpawnedOffset) != 0;
     UWorld* World = bAllSpawned ? This->GetWorld() : nullptr;
     if (AFortGameModeAthena* GameMode = World ? Cast<AFortGameModeAthena>(reinterpret_cast<UObject*>(World->GetAuthGameMode())) : nullptr)
     {
@@ -540,15 +552,23 @@ void AFortAthenaMutator_Bots::OnAllBotsSpawnedHK(AFortAthenaMutator_Bots* This)
 
 void AFortAthenaMutator_Bots::UnpauseWarmupFailSafeHK(AFortAthenaMutator_Bots* This)
 {
+    if (!This || This->IsPendingKill())
+    {
+        return;
+    }
     // Best guess: once OnAllBotsSpawned has marked the spawning done the fail safe has nothing left to do, as if its timer
     // had been cleared there (21.40 keeps UnpauseWarmupFailSafeTimerHandle beside OnAllBotsSpawned; 11.00 clears it
     // nowhere). Clearing the handle (+0x560) from OnAllBotsSpawned was tried: it was already 0 there and the timer still
     // fired 60 s after the warmup began, so the done flag is asked here instead.
-    if (*(reinterpret_cast<const uint8_t*>(This) + Natives::AFortAthenaMutator_Bots_AllBotsSpawnedOffset) != 0)
+    const ptrdiff_t AllBotsSpawnedOffset = Natives::AFortAthenaMutator_Bots_AllBotsSpawnedOffset;
+    if (AllBotsSpawnedOffset < 0 || *(reinterpret_cast<const uint8_t*>(This) + AllBotsSpawnedOffset) != 0)
     {
         return;
     }
-    Natives::AFortAthenaMutator_Bots_UnpauseWarmupFailSafe(This);
+    if (Natives::AFortAthenaMutator_Bots_UnpauseWarmupFailSafe)
+    {
+        Natives::AFortAthenaMutator_Bots_UnpauseWarmupFailSafe(This);
+    }
 #if WITH_SERVER_CODE
     UWorld* World = This->GetWorld();
     if (AFortGameModeAthena* GameMode = World ? Cast<AFortGameModeAthena>(reinterpret_cast<UObject*>(World->GetAuthGameMode())) : nullptr)

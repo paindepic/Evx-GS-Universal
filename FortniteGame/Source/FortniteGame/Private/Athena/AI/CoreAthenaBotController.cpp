@@ -142,9 +142,12 @@ namespace
         const uint64_t Bit = uint64_t{ 1 } << static_cast<uint32_t>(Which);
         if ((Warned & Bit) != 0)
         {
+            // Fallback still used: count the use without repeating the warning.
+            CustomBots::NoteMissingAccessor(false);
             return;
         }
         Warned |= Bit;
+        CustomBots::NoteMissingAccessor(true);
         UE_LOG(LogAthenaBots, Warning, TEXT("CustomBots: %s"), Message);
     }
 }
@@ -2686,6 +2689,16 @@ void FCoreAthenaBotController::ResetNativeForNewPawn()
     ReloadUntil = 0.0f;
     HealingItem = nullptr;
     HealUntil = 0.0f;
+    ReviveTarget = nullptr;
+    RevivePlayer = nullptr;
+    ReviveInteractionPawn = nullptr;
+    bReviveInteractionAbility = false;
+    NextStormTick = 0.0f;
+    LastStormHealth = -1.0f;
+    bGameStormDamage = false;
+    bHeadingForSafeZone = false;
+    ScratchTeammates.Reset();
+    ScratchPlayerTeammates.Reset();
     ClearInventory();
 }
 
@@ -2720,7 +2733,18 @@ void FCoreAthenaBotController::RefreshNative(float Now, bool bAllowTakeOver)
     {
         return;
     }
-    AFortPlayerPawnAthena* Pawn = AFortAthenaAIBotController::HasPlayerBotPawn() ? Native->PlayerBotPawn : nullptr;
+    AFortPlayerPawnAthena* const OldPawn = PlayerBotPawn.Get();
+    AFortPlayerPawnAthena* const Pawn = AFortAthenaAIBotController::HasPlayerBotPawn() ? Native->PlayerBotPawn : nullptr;
+    if (Pawn != OldPawn)
+    {
+        // A different pawn (respawn, possession swap, or the old pawn destroyed): never drive a wrapper whose pawn
+        // changed. Hand the old pawn back if taken over, then start this pawn from a clean wrapper state.
+        if (bNativeTakenOver)
+        {
+            ReleaseNative(L"pawn changed");
+        }
+        ResetNativeForNewPawn();
+    }
     PlayerBotPawn = Pawn;
     if (AFortPlayerStateAthena* PS = GetPlayerState())
     {
@@ -2741,6 +2765,8 @@ void FCoreAthenaBotController::RefreshNative(float Now, bool bAllowTakeOver)
         NativeStopAttempts = 0;
         NextNativeTakeOverAt = 0.0f;
         NextNativeStartAt = 0.0f;
+        NextStormTick = 0.0f;
+        LastStormHealth = -1.0f;
         if (bNativeTakenOver)
         {
             OnNativePawnLost(Pawn);
@@ -2811,6 +2837,7 @@ void FCoreAthenaBotController::RefreshNative(float Now, bool bAllowTakeOver)
             if (!Native->StartNativeBrain())
             {
                 NextNativeStartAt = Now + 2.0f;
+                CustomBots::NoteBTFailure(true);
                 if (!bWarnedNativeStartFailed)
                 {
                     bWarnedNativeStartFailed = true;
@@ -2864,6 +2891,7 @@ bool FCoreAthenaBotController::TakeOverNative(float Now)
     {
         ++NativeStopAttempts;
         NextNativeTakeOverAt = Now + 2.0f;
+        CustomBots::NoteBTFailure(false);
         if (NativeStopAttempts >= 2 && !bWarnedNativeStopFailed)
         {
             bWarnedNativeStopFailed = true;
@@ -2970,7 +2998,7 @@ void FCoreAthenaBotController::ReleaseNative(const wchar_t* Reason)
     StopMoving();
     bHasSteerTarget = false;
     AFortPlayerPawnAthena* Pawn = GetPawn();
-    const bool bPawnAlive = Pawn && !Pawn->bIsDying && !Pawn->IsDead();
+    const bool bPawnAlive = Pawn && !Pawn->IsPendingKill() && !Pawn->bIsDying && !Pawn->IsDead();
     if (bPawnAlive)
     {
         CancelHeal();
@@ -2980,6 +3008,10 @@ void FCoreAthenaBotController::ReleaseNative(const wchar_t* Reason)
         HealingItem = nullptr;
         HealUntil = 0.0f;
     }
+    ReviveTarget = nullptr;
+    RevivePlayer = nullptr;
+    ReviveInteractionPawn = nullptr;
+    bReviveInteractionAbility = false;
     bTargeting = false;
     bWantsTargeting = false;
     bHasVisualLineOfSightOnTarget = false;
@@ -2989,12 +3021,19 @@ void FCoreAthenaBotController::ReleaseNative(const wchar_t* Reason)
     ReloadIndex = -1;
     ReloadUntil = 0.0f;
     ClearInventory();
-    if (bPawnAlive && Native)
+    // Endgame/destroyed: the match or controller is gone, do not restart Epic's tree on a finished pawn.
+    const bool bRestartNative = bPawnAlive && Native
+        && (!Reason || (FCString::Strcmp(Reason, L"endgame") != 0 && FCString::Strcmp(Reason, L"destroyed") != 0));
+    if (bRestartNative)
     {
-        if (!Native->StartNativeBrain() && !bWarnedNativeStartFailed)
+        if (!Native->StartNativeBrain())
         {
-            bWarnedNativeStartFailed = true;
-            UE_LOG(LogAthenaBots, Warning, TEXT("CustomBots: %s's native behavior tree didn't start when handed back (%s)"), *BotName, *Native->GetName());
+            CustomBots::NoteBTFailure(true);
+            if (!bWarnedNativeStartFailed)
+            {
+                bWarnedNativeStartFailed = true;
+                UE_LOG(LogAthenaBots, Warning, TEXT("CustomBots: %s's native behavior tree didn't start when handed back (%s)"), *BotName, *Native->GetName());
+            }
         }
     }
     UE_LOG(LogAthenaBots, Log, TEXT("CustomBots: %s hands the native bot %s back to Epic's behavior tree (%s)"),
@@ -3014,6 +3053,13 @@ void FCoreAthenaBotController::OnNativePawnLost(AFortPlayerPawnAthena* DeadPawn)
     State = ECoreAthenaBotState::Dead;
     HealingItem = nullptr;
     HealUntil = 0.0f;
+    ReviveTarget = nullptr;
+    RevivePlayer = nullptr;
+    ReviveInteractionPawn = nullptr;
+    bReviveInteractionAbility = false;
+    NextStormTick = 0.0f;
+    LastStormHealth = -1.0f;
+    bHeadingForSafeZone = false;
     if (bNativeTakenOver)
     {
         AFortAthenaAIBotController* Native = NativeController.Get();
@@ -3070,8 +3116,16 @@ void FCoreAthenaBotController::MarkNativeGone()
     CurrentTarget = nullptr;
     TrackedTarget = nullptr;
     LastSeenTarget = nullptr;
+    ReviveTarget = nullptr;
+    RevivePlayer = nullptr;
+    ReviveInteractionPawn = nullptr;
+    bReviveInteractionAbility = false;
     ReloadIndex = -1;
     ReloadUntil = 0.0f;
+    NextStormTick = 0.0f;
+    LastStormHealth = -1.0f;
+    bGameStormDamage = false;
+    bHeadingForSafeZone = false;
     State = ECoreAthenaBotState::Dead;
     PlayerBotPawn = nullptr;
 }
@@ -4869,9 +4923,25 @@ void FCoreAthenaBotController::Tick(float Now, float DeltaSeconds)
 {
 #if WITH_SERVER_CODE
     LastTickTime = Now;
-    if (bNativeBridge && (!bNativeTakenOver || bNativeGone))
+    if (bNativeBridge)
     {
-        return;
+        // Revalidate the native controller and its pawn between ticks: a controller destroyed or a pawn swapped since
+        // the last frame must never be driven by this wrapper.
+        AFortAthenaAIBotController* const Native = NativeController.Get();
+        if (!Native || Native->IsPendingKill())
+        {
+            MarkNativeGone();
+            return;
+        }
+        AFortPlayerPawnAthena* const NativePawn = AFortAthenaAIBotController::HasPlayerBotPawn() ? Native->PlayerBotPawn : nullptr;
+        if (NativePawn != GetPawn() || (NativePawn && NativePawn->IsPendingKill()))
+        {
+            RefreshNative(Now, true);
+        }
+        if (!bNativeTakenOver || bNativeGone)
+        {
+            return;
+        }
     }
     if (!CustomBots::IsEnabled())
     {
@@ -5794,6 +5864,15 @@ void FCoreAthenaBotController::UpdateCurrentTarget(float Now)
     // 8.30's perception (OnPerceptionSensed, an EAlertLevel state machine over sight, hearing and damage), cheaply: the
     // nearest enemies in sight range, the nearest one in line of sight first; one that hurt the bot is its target too.
     AFortPlayerPawnAthena* Pawn = GetPawn();
+    if (!Pawn || Pawn->IsPendingKill() || Pawn->bIsDying || (!Pawn->bIsDBNO && Pawn->IsDead()))
+    {
+        CurrentTarget = nullptr;
+        TrackedTarget = nullptr;
+        LastSeenTarget = nullptr;
+        bHasVisualLineOfSightOnTarget = false;
+        CurrentAlertLevel = ECoreAlertLevel::Unaware;
+        return;
+    }
     const FVector Location = LocationOf(Pawn);
     LastKnownPosition = Location;
     struct FCandidate
@@ -5802,9 +5881,16 @@ void FCoreAthenaBotController::UpdateCurrentTarget(float Now)
         float Distance;
         bool bDowned;
     };
-    TArray<FCandidate> Candidates;
+    // Reused across perceptions (single game thread): no array allocation once its capacity reaches the enemy count.
+    static TArray<FCandidate> Candidates;
+    Candidates.Reset();
     bool bHasStandingCandidate = false;
     AFortPawn* Previous = CurrentTarget.Get();
+    if (Previous && Previous->IsPendingKill())
+    {
+        CurrentTarget = nullptr;
+        Previous = nullptr;
+    }
     // The sight config of its alert level (UFortAthenaAIBotAlertLevelConfig: Unaware, or AlertedAndUp once it is fighting
     // or was just hurt): an enemy comes into view within SightRadius and stays in view out to LoseSightRadius.
     const FCoreAthenaBotPerceptionSkills& Perception = AIBotSkills.Perception;
@@ -5823,18 +5909,23 @@ void FCoreAthenaBotController::UpdateCurrentTarget(float Now)
     bool bTeammateDown = false;
     if (Manager->GetTeamSize() > 1 && State != ECoreAthenaBotState::Warmup)
     {
-        for (FCoreAthenaBotController* Teammate : Manager->TeammatesOf(this))
+        Manager->TeammatesOf(this, ScratchTeammates);
+        for (FCoreAthenaBotController* Teammate : ScratchTeammates)
         {
-            bTeammateDown = bTeammateDown || (Teammate->IsDBNO() && Teammate->GetPawn());
+            bTeammateDown = bTeammateDown || (Teammate && !Teammate->IsNativeGone() && Teammate->IsDBNO() && Teammate->GetPawn());
         }
-        for (AFortPlayerPawnAthena* Player : Manager->PlayerTeammatesOf(this))
+        Manager->PlayerTeammatesOf(this, ScratchPlayerTeammates);
+        for (AFortPlayerPawnAthena* Player : ScratchPlayerTeammates)
         {
-            bTeammateDown = bTeammateDown || (Player && Player->bIsDBNO);
+            bTeammateDown = bTeammateDown || (Player && !Player->IsPendingKill() && Player->bIsDBNO);
         }
     }
-    for (const TWeakObjectPtr<AFortPawn>& Weak : Manager->GetEnemyPawns())
+    const TArray<TWeakObjectPtr<AFortPawn>>& EnemyPawns = Manager->GetEnemyPawns();
+    const TArray<FCoreAthenaBotController*>& EnemyPawnBots = Manager->GetEnemyPawnBots();
+    const bool bEnemyBotsParallel = EnemyPawnBots.Num() == EnemyPawns.Num();
+    for (int32_t EnemyIndex = 0; EnemyIndex < EnemyPawns.Num(); ++EnemyIndex)
     {
-        AFortPawn* Other = Weak.Get();
+        AFortPawn* Other = EnemyPawns[EnemyIndex].Get();
         if (!Other || reinterpret_cast<AFortPlayerPawnAthena*>(Other) == Pawn || Other->bIsDying || Other->IsPendingKill() || (bNativeCustom && IsKilledTarget(Other)) || Manager->TeamOfPawn(Other) == Team)
         {
             continue;
@@ -5863,7 +5954,17 @@ void FCoreAthenaBotController::UpdateCurrentTarget(float Now)
         }
         // Players come first: after the bus, a bot is passed by unless it is after this one (or the roll says fight), and
         // sorted 15 m farther than a player (on the warmup island every bot is fair game and players are left out, #452).
-        FCoreAthenaBotController* OtherBot = State != ECoreAthenaBotState::Warmup ? Manager->FindBot(reinterpret_cast<UObject*>(Other)) : nullptr;
+        // The parallel EnemyPawnBots array gives the owning wrapper in O(1); no O(bots) FindBot scan per enemy.
+        FCoreAthenaBotController* OtherBot = State != ECoreAthenaBotState::Warmup
+            ? (EnemyIndex < EnemyPawnBots.Num() ? EnemyPawnBots[EnemyIndex] : nullptr) : nullptr;
+        if (OtherBot && OtherBot->IsNativeGone())
+        {
+            OtherBot = nullptr;
+        }
+        if (State != ECoreAthenaBotState::Warmup && !OtherBot && !bEnemyBotsParallel)
+        {
+            OtherBot = Manager->FindBot(reinterpret_cast<UObject*>(Other));
+        }
         const bool bUnarmedDuel = CustomBots::IsEnabled() && OtherBot
             && CustomBots::ShouldEngageUnarmedDuel(bSelfArmed, OtherBot->HasUsableWeapon(), Distance, CustomBots::GetConfig().UnarmedMeleeRange);
         if (OtherBot && Other != Previous && !(bTeammateDown && Distance < ReviveEngageRange) && !bUnarmedDuel && !WillEngageBot(OtherBot, Now))
@@ -5947,21 +6048,30 @@ void FCoreAthenaBotController::UpdateCurrentTarget(float Now)
     {
         Candidates.RemoveAll([this, Now](const FCandidate& Candidate) { return Candidate.bDowned && ShouldDeferThirst(Candidate.Pawn, Now); });
     }
-    Algo::StableSort(Candidates, [](const FCandidate& A, const FCandidate& B) { return A.Distance < B.Distance; });
+    Algo::Sort(Candidates, [](const FCandidate& A, const FCandidate& B)
+    {
+        return A.Distance != B.Distance ? A.Distance < B.Distance : A.Pawn < B.Pawn;
+    });
 
     // Damage: the newest damager is an enemy pawn within an alerted bot's LoseSightRadius (a bot only while it is still
     // hurting this one: one that shot it a minute ago isn't hunted down across the map).
     AFortPlayerStateAthena* Attacker = KillerOf(Pawn);
     AFortPawn* AttackerPawn = nullptr;
-    for (const TWeakObjectPtr<AFortPawn>& Weak : Manager->GetEnemyPawns())
+    for (int32_t EnemyIndex = 0; EnemyIndex < EnemyPawns.Num(); ++EnemyIndex)
     {
-        AFortPawn* Other = Weak.Get();
+        AFortPawn* Other = EnemyPawns[EnemyIndex].Get();
+        if (!Other || Other->IsPendingKill() || Other->bIsDying)
+        {
+            continue;
+        }
         if (bWarmup && !FCoreAthenaBotManager::IsBotPawn(reinterpret_cast<const UObject*>(Other)))
         {
             continue;
         }
-        if (Attacker && Other && reinterpret_cast<UObject*>(static_cast<APlayerState*>(Other->PlayerState)) == reinterpret_cast<UObject*>(Attacker) && Manager->TeamOfPawn(Other) != Team
-            && (Now - LastHurtTime < 10.0f || !Manager->FindBot(reinterpret_cast<UObject*>(Other))))
+        FCoreAthenaBotController* const OtherBot = EnemyIndex < EnemyPawnBots.Num() ? EnemyPawnBots[EnemyIndex] : nullptr;
+        const bool bOtherIsBot = OtherBot && !OtherBot->IsNativeGone();
+        if (Attacker && reinterpret_cast<UObject*>(static_cast<APlayerState*>(Other->PlayerState)) == reinterpret_cast<UObject*>(Attacker) && Manager->TeamOfPawn(Other) != Team
+            && (Now - LastHurtTime < 10.0f || !bOtherIsBot))
         {
             AttackerPawn = Other;
         }
@@ -5971,7 +6081,8 @@ void FCoreAthenaBotController::UpdateCurrentTarget(float Now)
         for (const TWeakObjectPtr<AFortPawn>& Weak : Manager->GetBossPawns())
         {
             AFortPawn* Guard = Weak.Get();
-            if (Guard && reinterpret_cast<UObject*>(static_cast<APlayerState*>(Guard->PlayerState)) == reinterpret_cast<UObject*>(Attacker))
+            if (Guard && !Guard->IsPendingKill() && !Guard->bIsDying
+                && reinterpret_cast<UObject*>(static_cast<APlayerState*>(Guard->PlayerState)) == reinterpret_cast<UObject*>(Attacker))
             {
                 AttackerPawn = Guard;
             }
@@ -6037,7 +6148,7 @@ void FCoreAthenaBotController::UpdateCurrentTarget(float Now)
         }
     }
 
-    if (bNativeCustom && NewTarget && IsKilledTarget(NewTarget))
+    if (NewTarget && (NewTarget->IsPendingKill() || NewTarget->bIsDying || (!NewTarget->bIsDBNO && NewTarget->IsDead()) || (bNativeCustom && IsKilledTarget(NewTarget))))
     {
         // Killed since the last perception (or picked from damage memory): drop it so the bot re-targets or moves on.
         NewTarget = nullptr;
@@ -9081,34 +9192,37 @@ void FCoreAthenaBotController::ApplyLoadoutGadgets(const TArray<const FItemAndCo
 
 bool FCoreAthenaBotController::Storm(float Now)
 {
-    // 8.30's _Storm: the safe zone's phase and state feed the behaviour tree, which heads for the next circle.
-    FVector Center;
-    float Radius = 0.0f;
-    if (!Manager->GetSafeZone(Center, Radius))
+    // 8.30's _Storm: the safe zone's phase and state feed the behaviour tree, which heads for the next circle. The
+    // pressure and the next circle both move while the storm closes: recompute the target from the live circles on
+    // every call (StormMoveTarget) instead of caching a fixed point that the zone has already left.
+    AFortPlayerPawnAthena* const Pawn = GetPawn();
+    if (!Pawn || Pawn->IsPendingKill() || Pawn->bIsDying || (!Pawn->bIsDBNO && Pawn->IsDead()))
     {
         return false;
     }
-    const FVector Location = LocationOf(GetPawn());
-    // Once on its way in, it goes well inside (it stopped at the edge, wandered out and turned back in). On the native
-    // bridge, a bot already heading for the safe zone uses the same 0.75 threshold as Goal Storm, so it keeps running
-    // while outside 75% of the next circle instead of stopping inside the storm.
+    FVector NextCenter;
+    float NextRadius = 0.0f;
+    const bool bHasNextZone = Manager->GetSafeZone(NextCenter, NextRadius);
+    FVector CurrentCenter;
+    float CurrentRadius = 0.0f;
+    const bool bHasCurrentZone = Manager->GetCurrentSafeZone(CurrentCenter, CurrentRadius);
+    if (!bHasNextZone && !bHasCurrentZone)
+    {
+        return false;
+    }
+    const FVector Location = LocationOf(Pawn);
 #if WITH_SERVER_CODE
     const bool bNativeHeading = bNativeBridge && CustomBots::IsEnabled() && bHeadingForSafeZone;
 #else
     const bool bNativeHeading = false;
 #endif
-    if (Dist2D(Location, Center) <= Radius * ((Goal == ECoreAthenaBotGoal::Storm || bNativeHeading) ? 0.75f : 0.95f))
+    const float Threshold = (Goal == ECoreAthenaBotGoal::Storm || bNativeHeading) ? 0.75f : 0.95f;
+    const bool bOutsideCurrent = bHasCurrentZone && Dist2D(Location, CurrentCenter) > CurrentRadius * 0.97f;
+    const bool bOutsideNext = bHasNextZone && Dist2D(Location, NextCenter) > NextRadius * Threshold;
+    if (!bOutsideCurrent && !bOutsideNext)
     {
         return false;
     }
-#if WITH_SERVER_CODE
-    if (CustomBots::IsEnabled() && Now >= NextCustomStormLogAt)
-    {
-        NextCustomStormLogAt = Now + 5.0f;
-        const float DistanceToCircle = FMath::Max(Dist2D(Location, Center) - Radius, 0.0f);
-        UE_LOG(LogAthenaBots, Log, TEXT("Battle Royale bots: %s runs to the safe zone (%.0f m to the circle)"), *BotName, DistanceToCircle / 100.0f);
-    }
-#endif
     // Given up on the way in (TryToUnstuck's GiveUp: held in one place, no nearer in 15 s), it walks the detour first, as
     // ChooseGoal has it walk one for any other goal. Storm ran ahead of ChooseGoal and set the same goal again, so
     // the give-up did nothing: whole squads ran the same path round a basement or a pit until the storm took them
@@ -9116,12 +9230,30 @@ bool FCoreAthenaBotController::Storm(float Now)
     if (Now < DetourUntil && bHasWanderGoal)
     {
         MoveTowards(WanderGoal, Now, 100.0f);
+#if WITH_SERVER_CODE
+        if (CustomBots::IsEnabled())
+        {
+            CustomBots::NoteStormRotation();
+        }
+#endif
         return true;
     }
-    // A point well inside the circle on the bot's side of it.
+    // Recomputed each call: inside the current circle first, then an inner point of the next circle on the bot's side.
+#if WITH_SERVER_CODE
+    const FVector GoalLocation = CustomBots::StormMoveTarget(Location, CurrentCenter, CurrentRadius, NextCenter, NextRadius, bHasCurrentZone, bHasNextZone);
+#else
+    const FVector Center = bHasNextZone ? NextCenter : CurrentCenter;
+    const float Radius = bHasNextZone ? NextRadius : CurrentRadius;
     const FVector Inward = Direction2D(Center, Location);
-    const FVector Goal(Center.X + Inward.X * Radius * 0.4f, Center.Y + Inward.Y * Radius * 0.4f, Location.Z);
-    MoveTowards(Goal, Now, 300.0f);
+    const FVector GoalLocation(Center.X + Inward.X * Radius * 0.4f, Center.Y + Inward.Y * Radius * 0.4f, Location.Z);
+#endif
+    MoveTowards(GoalLocation, Now, 300.0f);
+#if WITH_SERVER_CODE
+    if (CustomBots::IsEnabled())
+    {
+        CustomBots::NoteStormRotation();
+    }
+#endif
     return true;
 }
 
@@ -14588,7 +14720,8 @@ bool FCoreAthenaBotController::ReviveTeammate(float Now)
     const float SafeEnemyDistance = CustomBots::IsEnabled() ? FMath::Clamp(CustomBots::GetConfig().ReviveSafeEnemyDistance, 500.0f, 15000.0f) : 5000.0f;
     const bool bEnemyNear = !CustomBots::IsReviveSafeFromEnemies(Manager->NearestEnemyDistance(Pawn, Team), SafeEnemyDistance);
     const bool bThreat = IsUnderThreat(Now) || (CurrentTarget.Get() && bHasVisualLineOfSightOnTarget) || bEnemyNear || InStorm(Pawn) || InStorm(TargetPawn());
-    const bool bTargetValid = Target ? Target->IsAlive() && Target->IsDBNO() && Target->GetPawn()
+    const bool bTargetValid = Target ? !Target->IsNativeGone() && Target != this && Target->IsAlive() && Target->IsDBNO() && Target->GetPawn()
+            && !Target->GetPawn()->IsPendingKill() && !Target->GetPawn()->bIsDying
         : PlayerTarget && PlayerTarget->bIsDBNO && !PlayerTarget->bIsDying && !PlayerTarget->IsPendingKill();
     if (!bTargetValid || bThreat)
     {
@@ -14612,12 +14745,14 @@ bool FCoreAthenaBotController::ReviveTeammate(float Now)
     {
         const float ReviveRadius = CustomBots::IsEnabled() ? FMath::Clamp(CustomBots::GetConfig().ReviveSearchRadius, 200.0f, 15000.0f) : 6000.0f;
         float Best = ReviveRadius;
-        for (FCoreAthenaBotController* Teammate : Manager->TeammatesOf(this))
+        Manager->TeammatesOf(this, ScratchTeammates);
+        for (FCoreAthenaBotController* Teammate : ScratchTeammates)
         {
             float Distance = 1e9f;
-            if (Teammate->IsDBNO() && Teammate->GetPawn() && !InStorm(Teammate->GetPawn()))
+            AFortPlayerPawnAthena* const TeammatePawn = Teammate && Teammate != this && !Teammate->IsNativeGone() && Teammate->IsDBNO() ? Teammate->GetPawn() : nullptr;
+            if (TeammatePawn && !TeammatePawn->IsPendingKill() && !TeammatePawn->bIsDying && !InStorm(TeammatePawn))
             {
-                const FVector DownedLocation = LocationOf(Teammate->GetPawn());
+                const FVector DownedLocation = LocationOf(TeammatePawn);
                 if (!CustomBots::IsEnabled() || CustomBots::IsReviveCandidateInRange(Location, DownedLocation, ReviveRadius))
                 {
                     Distance = Dist2D(DownedLocation, Location);
@@ -14630,8 +14765,13 @@ bool FCoreAthenaBotController::ReviveTeammate(float Now)
             }
         }
         // A bot on a player's team revives its downed player teammates too.
-        for (AFortPlayerPawnAthena* Player : Manager->PlayerTeammatesOf(this))
+        Manager->PlayerTeammatesOf(this, ScratchPlayerTeammates);
+        for (AFortPlayerPawnAthena* Player : ScratchPlayerTeammates)
         {
+            if (!Player || Player->IsPendingKill() || Player->bIsDying)
+            {
+                continue;
+            }
             float Distance = 1e9f;
             if (Player->bIsDBNO && !InStorm(Player))
             {
@@ -14657,6 +14797,14 @@ bool FCoreAthenaBotController::ReviveTeammate(float Now)
         ReviveDoneAt = 0.0f;
     }
     AFortPlayerPawnAthena* Downed = TargetPawn();
+    if (!Downed || Downed->IsPendingKill() || Downed->bIsDying)
+    {
+        EndReviveInteraction();
+        ReviveTarget = nullptr;
+        RevivePlayer = nullptr;
+        ReviveDoneAt = 0.0f;
+        return false;
+    }
     const FVector DownedLocation = LocationOf(Downed);
     // The interaction's reach counts height too: a teammate downed 60 m below at the foot of a drop (10.40's Pressure
     // Plant pit, CoreV2 #815) was within 180 uu across of the bots on the catwalk above it, and they revived it from
@@ -15191,7 +15339,7 @@ void FCoreAthenaBotController::TakeStormDamage(float Now)
     AFortPlayerPawnAthena* Pawn = GetPawn();
     FVector Center;
     float Radius = 0.0f;
-    if (!Pawn || !Pawn->bCanBeDamaged || !Manager->GetCurrentSafeZone(Center, Radius))
+    if (!Pawn || Pawn->IsPendingKill() || Pawn->bIsDying || !Pawn->bCanBeDamaged || !Manager->GetCurrentSafeZone(Center, Radius))
     {
         LastStormHealth = -1.0f;
         return;
@@ -15207,25 +15355,22 @@ void FCoreAthenaBotController::TakeStormDamage(float Now)
     // whose game mode has no such effect, or one whose possession didn't put it on.
     if (bGameStormDamage)
     {
-        AFortGameModeAthena* GameMode = Manager->GetGameMode();
-        const int32_t Phase = GameMode ? static_cast<int32_t>(GameMode->SafeZonePhase) : 0;
-        if (LastStormHealth >= 0.0f && Health < LastStormHealth - 0.1f && LoggedStormPhase != Phase)
+        if (LastStormHealth >= 0.0f && Health < LastStormHealth - 0.1f)
         {
-            LoggedStormPhase = Phase;
-            UE_LOG(LogAthenaBots, Log, TEXT("Battle Royale bots: the storm of circle %d hurts %s %.0f m outside it (%.0f health, %.0f in the last second%s)"), Phase, *BotName,
-                (Dist2D(LocationOf(Pawn), Center) - Radius) / 100.0f, Health, LastStormHealth - Health, State == ECoreAthenaBotState::Skydiving ? L", skydiving" : L"");
+            // Counted, never logged per bot/circle: the summary carries the total.
+            CustomBots::NoteStormDamage();
         }
         LastStormHealth = Health;
         return;
     }
     // Outside: the game's own storm took some since the last second, or Core takes it.
     const bool bGameHurts = LastStormHealth >= 0.0f && Health < LastStormHealth - 0.1f;
+    CustomBots::NoteStormDamage();
     if (!bGameHurts)
     {
         const float NewHealth = Health - Manager->GetStormDamagePerSecond(Pawn);
         if (NewHealth <= 0.5f)
         {
-            UE_LOG(LogAthenaBots, Log, TEXT("Battle Royale bots: the storm takes %s"), *BotName);
             Pawn->SetHealth(1.0f);
             Pawn->ForceKillWithReason(FGameplayTag{ FName(L"Gameplay.Damage.OutsideSafeZone", FNAME_Find) }, nullptr, nullptr);
             return;

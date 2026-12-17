@@ -46,6 +46,7 @@ namespace
         CustomBots::FCombatMemory Combat;
         FString DebugLabel;
         bool bInitialized = false;
+        bool bActive = false;
         float LastReactionLogAt = -1000.0f;
         TWeakObjectPtr<AFortPawn> LastReactionLogSource;
     };
@@ -53,15 +54,24 @@ namespace
     struct FRuntimeState
     {
         bool bMatchActive = false;
+        bool bBudgetWarned = false;
         CustomBots::FMatchSummary Summary;
         float NextSummaryAt = 0.0f;
+        // Persistent per-bot contexts, synced in place every frame (no per-frame copy or allocation).
         TArray<FBotRuntime> Bots;
+        // Reused scratch arrays: capacity is kept across frames and bots.
+        TArray<FCoreAthenaBotController*> FrameBots;
+        TArray<FCoreAthenaBotController*> ScratchTeammates;
+        TArray<AFortPlayerPawnAthena*> ScratchPlayerTeammates;
     };
 
     FRuntimeState GRuntime;
-    const AFortPawn* GLastGunfireShooter = nullptr;
+    TWeakObjectPtr<AFortPawn> GLastGunfireShooter;
     float GLastGunfireTime = -1000.0f;
     FVector GLastGunfireLocation;
+    // One noise queue scan forwards at most this many entries; the rest is counted as clamped.
+    constexpr int32_t MaxNoiseEventsPerScan = 32;
+    constexpr int32_t MaxNoiseListeners = 100;
 
     float Dist2D(const FVector& A, const FVector& B)
     {
@@ -99,11 +109,28 @@ namespace
         return nullptr;
     }
 
+    int32_t FindRuntimeIndex(const FCoreAthenaBotController* Bot)
+    {
+        if (!Bot)
+        {
+            return -1;
+        }
+        for (int32_t Index = 0; Index < GRuntime.Bots.Num(); ++Index)
+        {
+            if (GRuntime.Bots[Index].Bot == Bot)
+            {
+                return Index;
+            }
+        }
+        return -1;
+    }
+
     // Notes a noise for every bot of another team than Source, except Source's own pawn. A gunfire noise also
     // records Source as the reaction target when the listener is inside shotReactionRadius (2500 uu by default).
+    // Iterates the persistent contexts directly: no temporary bot list and no linear runtime lookup per listener.
     void NoteNoiseForBots(FCoreAthenaBotManager& Manager, const AFortPawn* Source, const FVector& NoiseLocation, float Now, float NoiseRadius, bool bGunfire)
     {
-        if (!Source)
+        if (!Source || !GRuntime.bMatchActive || Source->IsPendingKill() || Source->bIsDying || Source->IsDead())
         {
             return;
         }
@@ -111,42 +138,53 @@ namespace
         {
             // A shot can arrive through both the ammo delegate and the hit's damage callback: one noise per shot.
             const FVector Delta = NoiseLocation - GLastGunfireLocation;
-            if (GLastGunfireShooter == Source && Now >= GLastGunfireTime && Now - GLastGunfireTime < 0.05f && Delta.SizeSquared() <= 8100.0f)
+            if (GLastGunfireShooter.Get() == Source && Now >= GLastGunfireTime && Now - GLastGunfireTime < 0.05f && Delta.SizeSquared() <= 8100.0f)
             {
                 return;
             }
-            GLastGunfireShooter = Source;
+            GLastGunfireShooter = const_cast<AFortPawn*>(Source);
             GLastGunfireTime = Now;
             GLastGunfireLocation = NoiseLocation;
         }
         const uint8_t SourceTeam = Manager.TeamOfPawn(Source);
         AFortPawn* const Shooter = const_cast<AFortPawn*>(Source);
         const float ReactionRadius = bGunfire ? CustomBots::GetConfig().ShotReactionRadius : 0.0f;
-        TArray<FCoreAthenaBotController*> Bots;
-        Manager.GetAllBots(Bots);
-        for (FCoreAthenaBotController* const ListenerBot : Bots)
+        int32_t Listeners = 0;
+        for (FBotRuntime& Runtime : GRuntime.Bots)
         {
-            FBotRuntime* const Runtime = FindRuntime(ListenerBot);
-            AFortPlayerPawnAthena* const ListenerPawn = ListenerBot ? ListenerBot->GetPawn() : nullptr;
-            if (!ListenerBot || !Runtime || !ListenerPawn || reinterpret_cast<const AFortPawn*>(ListenerPawn) == Source || ListenerPawn->IsPendingKill() || ListenerBot->GetTeam() == SourceTeam)
+            FCoreAthenaBotController* const ListenerBot = Runtime.Bot;
+            if (!Runtime.bActive || !ListenerBot)
             {
                 continue;
             }
+            AFortPlayerPawnAthena* const ListenerPawn = ListenerBot->GetPawn();
+            if (!ListenerPawn || ListenerPawn->IsPendingKill() || ListenerPawn->bIsDying || ListenerPawn->IsDead()
+                || reinterpret_cast<const AFortPawn*>(ListenerPawn) == Source || ListenerBot->GetTeam() == SourceTeam)
+            {
+                continue;
+            }
+            if (Listeners >= MaxNoiseListeners)
+            {
+                ++GRuntime.Summary.NoiseClamped;
+                break;
+            }
+            ++Listeners;
             const FVector ListenerLocation = LocationOf(ListenerPawn);
             if (bGunfire)
             {
-                CustomBots::NoteGunfireNoise(Runtime->Combat, ListenerLocation, Shooter, NoiseLocation, Now, NoiseRadius, ReactionRadius);
+                CustomBots::NoteGunfireNoise(Runtime.Combat, ListenerLocation, Shooter, NoiseLocation, Now, NoiseRadius, ReactionRadius);
             }
             else
             {
-                CustomBots::NoteAudioNoise(Runtime->Combat, ListenerLocation, NoiseLocation, Now, NoiseRadius);
+                CustomBots::NoteAudioNoise(Runtime.Combat, ListenerLocation, NoiseLocation, Now, NoiseRadius);
             }
         }
+        ++GRuntime.Summary.NoiseEvents;
     }
 
     void NotifyGunfire(const AFortPawn* Shooter)
     {
-        if (!Shooter || !CustomBots::GetConfig().bEnabled)
+        if (!Shooter || !CustomBots::GetConfig().bEnabled || !GRuntime.bMatchActive || Shooter->IsPendingKill() || Shooter->bIsDying || Shooter->IsDead())
         {
             return;
         }
@@ -206,13 +244,34 @@ namespace
     {
         if (AFortWeapon* const Old = Watch.Weapon.Get())
         {
-            if (GAmmoChangedHandler)
+            if (GAmmoChangedHandler && !Old->IsPendingKill())
             {
                 Old->OnLocalAmmoChanged.RemoveDynamic(Old, GAmmoChangedHandler->GetFName());
             }
         }
         Watch.Weapon = nullptr;
         Watch.LastAmmo = 0;
+    }
+
+    void UnbindWatchPawn(FPawnWatch& Watch)
+    {
+        if (Watch.bPawnBound)
+        {
+            if (AFortPawn* const Pawn = Watch.Pawn.Get())
+            {
+                if (GWeaponEquippedHandler && !Pawn->IsPendingKill())
+                {
+                    Pawn->OnWeaponEquippedDelegate.RemoveDynamic(Pawn, GWeaponEquippedHandler->GetFName());
+                }
+            }
+        }
+        Watch.bPawnBound = false;
+    }
+
+    void UnbindWatch(FPawnWatch& Watch)
+    {
+        UnbindWatchWeapon(Watch);
+        UnbindWatchPawn(Watch);
     }
 
     void WatchPawnWeapon(AFortPawn* Pawn)
@@ -268,7 +327,7 @@ namespace
             {
                 return false;
             }
-            UnbindWatchWeapon(Watch);
+            UnbindWatch(Watch);
             return true;
         });
     }
@@ -276,7 +335,7 @@ namespace
     void NoteWatchAmmoDrop(FPawnWatch& Watch)
     {
         AFortWeapon* const Weapon = Watch.Weapon.Get();
-        if (!Weapon)
+        if (!Weapon || Weapon->IsPendingKill())
         {
             return;
         }
@@ -296,11 +355,11 @@ namespace
         if (Ammo < Watch.LastAmmo)
         {
             AFortPawn* Shooter = Watch.Pawn.Get();
-            if (!Shooter)
+            if (!Shooter || Shooter->IsPendingKill())
             {
                 Shooter = Cast<AFortPawn>(static_cast<AActor*>(Weapon->Instigator));
             }
-            if (Shooter)
+            if (Shooter && !Shooter->IsPendingKill() && !Shooter->bIsDying && !Shooter->IsDead())
             {
                 NotifyGunfire(Shooter);
             }
@@ -390,7 +449,12 @@ namespace
                 continue;
             }
             GLastNoiseHash = Hash;
-            for (int32_t Index = 0; Index < Num; ++Index)
+            const int32_t StartIndex = Num > MaxNoiseEventsPerScan ? Num - MaxNoiseEventsPerScan : 0;
+            if (StartIndex > 0)
+            {
+                GRuntime.Summary.NoiseClamped += StartIndex;
+            }
+            for (int32_t Index = StartIndex; Index < Num; ++Index)
             {
                 const uint8_t* const Entry = Data + static_cast<size_t>(Index) * static_cast<size_t>(EntryStride);
                 UObject* const Instigator = *InstigatorProperty->ContainerPtrToValuePtr<UObject*>(Entry);
@@ -445,7 +509,19 @@ namespace
         P_NATIVE_END;
     }
 
+    void InitDelegateNativesImpl();
+
     void InitDelegateNatives()
+    {
+        static bool bNativesTried = false;
+        if (!bNativesTried)
+        {
+            bNativesTried = true;
+            InitDelegateNativesImpl();
+        }
+    }
+
+    void InitDelegateNativesImpl()
     {
         if (!GWeaponEquippedHandler)
         {
@@ -457,12 +533,16 @@ namespace
         }
         // One warning at most, never per tick: the ammo scan in OnManagerTick covers a missing delegate.
         static bool bWarnedMissingDelegate = false;
-        if (!bWarnedMissingDelegate && (!GWeaponEquippedHandler || !GAmmoChangedHandler))
+        if (!GWeaponEquippedHandler || !GAmmoChangedHandler)
         {
-            bWarnedMissingDelegate = true;
-            Log::Warning(L"CustomBots: gunfire delegate missing ({}); the ammo scanning fallback is in use",
-                !GWeaponEquippedHandler && !GAmmoChangedHandler ? L"weapon equipped and ammo changed"
-                    : !GWeaponEquippedHandler ? L"weapon equipped" : L"ammo changed");
+            if (!bWarnedMissingDelegate)
+            {
+                bWarnedMissingDelegate = true;
+                CustomBots::NoteMissingAccessor(true);
+                Log::Warning(L"CustomBots: gunfire delegate missing ({}); the ammo scanning fallback is in use",
+                    !GWeaponEquippedHandler && !GAmmoChangedHandler ? L"weapon equipped and ammo changed"
+                        : !GWeaponEquippedHandler ? L"weapon equipped" : L"ammo changed");
+            }
         }
     }
 
@@ -490,9 +570,18 @@ namespace
     void ResetRuntime()
     {
         GRuntime.bMatchActive = false;
+        GRuntime.bBudgetWarned = false;
         GRuntime.Summary = CustomBots::FMatchSummary();
         GRuntime.NextSummaryAt = 0.0f;
         GRuntime.Bots.Reset();
+        GRuntime.FrameBots.Reset();
+        GRuntime.ScratchTeammates.Reset();
+        GRuntime.ScratchPlayerTeammates.Reset();
+        // Unbind both delegates before dropping the watches (a reset can happen while a pawn or weapon is still alive).
+        for (FPawnWatch& Watch : GPawnWatches)
+        {
+            UnbindWatch(Watch);
+        }
         GPawnWatches.Reset();
         GLastNoiseHash = 0;
         GLastGunfireShooter = nullptr;
@@ -525,7 +614,8 @@ namespace
         const bool bHasNextZone = Manager.GetSafeZone(NextCenter, NextRadius);
         FVector CurrentCenter;
         float CurrentRadius = 0.0f;
-        if (Manager.GetCurrentSafeZone(CurrentCenter, CurrentRadius))
+        const bool bHasCurrentZone = Manager.GetCurrentSafeZone(CurrentCenter, CurrentRadius);
+        if (bHasCurrentZone)
         {
             Snapshot.bInStorm = Dist2D(Location, CurrentCenter) > CurrentRadius;
         }
@@ -616,7 +706,8 @@ namespace
         const bool bReactToGunfire = !Snapshot.bEnemyVisible
             && CustomBots::ShouldReactToGunfire(Runtime.Combat, Now, Config.TargetMemorySeconds, Config.ShotReactionRadius, bHasActiveTarget);
         AFortPawn* const GunfireSource = Runtime.Combat.LastGunfireSource.Get();
-        if (bHeardGunfire && (GunfireSource != Runtime.LastReactionLogSource.Get() || Now - Runtime.LastReactionLogAt >= 2.0f))
+        // No log per thought in a normal match: only the opt-in debug log names gunfire reactions, max once per 2 s per source.
+        if (Config.bDebugLog && bHeardGunfire && (GunfireSource != Runtime.LastReactionLogSource.Get() || Now - Runtime.LastReactionLogAt >= 2.0f))
         {
             Runtime.LastReactionLogAt = Now;
             Runtime.LastReactionLogSource = TWeakObjectPtr<AFortPawn>(GunfireSource);
@@ -706,14 +797,15 @@ namespace
                 Snapshot.RegroupLocation = MateLocation;
             }
         };
-        for (FCoreAthenaBotController* Teammate : Manager.TeammatesOf(&Bot))
+        Manager.TeammatesOf(&Bot, GRuntime.ScratchTeammates);
+        for (FCoreAthenaBotController* Teammate : GRuntime.ScratchTeammates)
         {
             if (!Teammate || Teammate == &Bot)
             {
                 continue;
             }
             const AFortPlayerPawnAthena* const MatePawn = Teammate->GetPawn();
-            if (!MatePawn)
+            if (!MatePawn || MatePawn->IsPendingKill() || MatePawn->bIsDying || MatePawn->IsDead())
             {
                 continue;
             }
@@ -731,9 +823,10 @@ namespace
                 Snapshot.bSquadSeparated = true;
             }
         }
-        for (AFortPlayerPawnAthena* PlayerMate : Manager.PlayerTeammatesOf(&Bot))
+        Manager.PlayerTeammatesOf(&Bot, GRuntime.ScratchPlayerTeammates);
+        for (AFortPlayerPawnAthena* PlayerMate : GRuntime.ScratchPlayerTeammates)
         {
-            if (!PlayerMate)
+            if (!PlayerMate || PlayerMate->IsPendingKill() || PlayerMate->bIsDying || PlayerMate->IsDead())
             {
                 continue;
             }
@@ -792,9 +885,10 @@ namespace
         switch (Next)
         {
         case CustomBots::EBrainState::Storm:
-            if (bHasNextZone)
+            if (bHasNextZone || (bHasCurrentZone && Snapshot.bInStorm))
             {
-                FocusLocation = NextCenter;
+                // Recomputed from the live zones on every thought: follows a moving/shrinking circle instead of a fixed center.
+                FocusLocation = CustomBots::StormMoveTarget(Location, CurrentCenter, CurrentRadius, NextCenter, NextRadius, bHasCurrentZone, bHasNextZone);
                 bHasFocus = true;
             }
             break;
@@ -857,8 +951,11 @@ namespace CustomBots
         (void)GameMode;
         const FConfig& Config = GetConfig();
         ResetRuntime();
-        InitDelegateNatives();
         GRuntime.bMatchActive = true;
+        if (Config.bEnabled)
+        {
+            InitDelegateNatives();
+        }
         Log::Info(L"CustomBots: match init (enabled {}, think {} s, budget {} ms, max bots {}, difficulty mix {}/{}/{} % at levels {}/{}/{})",
             Config.bEnabled, Config.ThinkIntervalSeconds, Config.FrameBudgetMs, Config.MaxBots,
             Config.MediumPercent, Config.GoodPercent, Config.ElitePercent, Config.MediumSkillLevel, Config.GoodSkillLevel, Config.EliteSkillLevel);
@@ -878,27 +975,36 @@ namespace CustomBots
         {
             return;
         }
+        const double FrameStartMs = FPlatformTime::Seconds() * 1000.0;
+        // The delegates are added at the first active tick so a match started with CustomBots off never touches the classes.
+        InitDelegateNatives();
         ScanGameNoiseQueue(*Manager, Now);
         RefreshWeaponWatchers(*Manager);
         PollWeaponWatchers();
-        TArray<FCoreAthenaBotController*> Bots;
-        Manager->GetAllBots(Bots);
-        const int32_t Count = FMath::Min(Bots.Num(), Config.MaxBots);
-        // Bind runtimes by wrapper pointer, never by array index: surplus changes, a testbot taking the last slot or
-        // a scan reordering the manager's list must not give a bot another bot's memory (or no memory at all).
-        TArray<FBotRuntime> Bound;
-        Bound.Reserve(Count);
+        Manager->GetAllBots(GRuntime.FrameBots);
+        const int32_t Count = FMath::Min(GRuntime.FrameBots.Num(), Config.MaxBots);
+        // Bind runtimes by wrapper pointer, in place: no per-frame array rebuild, FString copy or allocation. Surplus
+        // changes, a testbot taking the last slot or a scan reordering the manager's list never swap two bots' memory.
+        for (FBotRuntime& Runtime : GRuntime.Bots)
+        {
+            Runtime.bActive = false;
+        }
         for (int32_t Index = 0; Index < Count; ++Index)
         {
-            FCoreAthenaBotController* const Bot = Bots[Index];
+            FCoreAthenaBotController* const Bot = GRuntime.FrameBots[Index];
             if (!Bot)
             {
                 continue;
             }
-            FBotRuntime Runtime;
-            if (const FBotRuntime* const Old = FindRuntime(Bot))
+            int32_t RuntimeIndex = FindRuntimeIndex(Bot);
+            if (RuntimeIndex < 0)
             {
-                Runtime = *Old;
+                RuntimeIndex = GRuntime.Bots.Emplace();
+            }
+            FBotRuntime& Runtime = GRuntime.Bots[RuntimeIndex];
+            if (Runtime.bActive)
+            {
+                continue;
             }
             AFortPawn* const Pawn = reinterpret_cast<AFortPawn*>(Bot->GetPawn());
             if (Runtime.bInitialized && Runtime.Pawn.Get() != Pawn)
@@ -912,16 +1018,16 @@ namespace CustomBots
             }
             Runtime.Bot = Bot;
             Runtime.Pawn = Pawn;
-            Bound.Add(Runtime);
+            Runtime.bActive = true;
         }
-        GRuntime.Bots = Bound;
+        GRuntime.Bots.RemoveAll([](const FBotRuntime& Runtime) { return !Runtime.bActive; });
         const float Interval = FMath::Max(Config.ThinkIntervalSeconds, 0.01f);
-        const double FrameStartMs = FPlatformTime::Seconds() * 1000.0;
+        const double BudgetMs = FMath::Max(static_cast<double>(Config.FrameBudgetMs), 0.1);
         for (int32_t Index = 0; Index < GRuntime.Bots.Num(); ++Index)
         {
             FBotRuntime& Runtime = GRuntime.Bots[Index];
             FCoreAthenaBotController* const Bot = Runtime.Bot;
-            if (!Bot)
+            if (!Bot || !Runtime.bActive)
             {
                 continue;
             }
@@ -937,7 +1043,7 @@ namespace CustomBots
                 continue;
             }
             const double SpentMs = FPlatformTime::Seconds() * 1000.0 - FrameStartMs;
-            if (SpentMs >= Config.FrameBudgetMs)
+            if (SpentMs >= BudgetMs)
             {
                 // Budget spent: the rest of the due bots wait for the next frame.
                 ++GRuntime.Summary.Deferred;
@@ -950,6 +1056,27 @@ namespace CustomBots
             GRuntime.Summary.MaxMs = FMath::Max(GRuntime.Summary.MaxMs, ThinkMs);
             ++GRuntime.Summary.BrainUpdates;
             Runtime.Brain.NextThinkAt = Now + Interval;
+            if (ThinkMs > BudgetMs)
+            {
+                // A single thought overran the whole frame budget: put this bot back on its cadence, defer every other
+                // due bot to the next frame (the caller's loop stops here), and warn at most once per match.
+                ++GRuntime.Summary.BudgetOverruns;
+                Runtime.Brain.NextThinkAt = Now + Interval;
+                for (int32_t Rest = Index + 1; Rest < GRuntime.Bots.Num(); ++Rest)
+                {
+                    FBotRuntime& Other = GRuntime.Bots[Rest];
+                    if (Other.bActive && Other.bInitialized && Now >= Other.Brain.NextThinkAt)
+                    {
+                        ++GRuntime.Summary.Deferred;
+                    }
+                }
+                if (!GRuntime.bBudgetWarned)
+                {
+                    GRuntime.bBudgetWarned = true;
+                    Log::Warning(L"CustomBots: a brain thought took {:.2f} ms, over the {:.2f} ms frame budget; remaining due bots are deferred until the next frame", ThinkMs, BudgetMs);
+                }
+                break;
+            }
         }
         (void)DeltaSeconds;
 #endif
@@ -959,7 +1086,7 @@ namespace CustomBots
     {
 #if WITH_SERVER_CODE
         const FConfig& Config = GetConfig();
-        if (!Config.bEnabled || !Victim || Damage <= 0.0f)
+        if (!Config.bEnabled || !GRuntime.bMatchActive || !Victim || Damage <= 0.0f || Victim->IsPendingKill() || Victim->bIsDying || Victim->IsDead())
         {
             return;
         }
@@ -974,16 +1101,21 @@ namespace CustomBots
             return;
         }
         FBotRuntime* const Runtime = FindRuntime(Bot);
-        if (!Runtime)
+        if (!Runtime || !Runtime->bActive)
         {
             // Not bound yet: the next staggered think binds it (at most ThinkIntervalSeconds).
             return;
+        }
+        if (Attacker && (Attacker->IsPendingKill() || Attacker->bIsDying || Attacker->IsDead()))
+        {
+            Attacker = nullptr;
         }
         AFortGameModeAthena* const GameMode = Manager->GetGameMode();
         UWorld* const World = GameMode ? GameMode->GetWorld() : nullptr;
         const float Now = World ? World->GetTimeSeconds() : 0.0f;
         FCombatMemory& Memory = Runtime->Combat;
         NoteDamaged(Memory, Now);
+        ++GRuntime.Summary.DamageEvents;
         // The attacker's position is the gunfire heard on the hit (25 m reaction, 80 m hearing by default).
         if (Attacker)
         {
@@ -1004,7 +1136,7 @@ namespace CustomBots
     void OnPawnWeaponChanged(const AFortPawn* Pawn)
     {
 #if WITH_SERVER_CODE
-        if (!GetConfig().bEnabled || !Pawn)
+        if (!GetConfig().bEnabled || !GRuntime.bMatchActive || !Pawn || Pawn->IsPendingKill() || Pawn->bIsDying || Pawn->IsDead())
         {
             return;
         }
@@ -1015,7 +1147,7 @@ namespace CustomBots
     void OnWeaponAmmoChanged(const AFortWeapon* Weapon)
     {
 #if WITH_SERVER_CODE
-        if (!GetConfig().bEnabled || !Weapon)
+        if (!GetConfig().bEnabled || !GRuntime.bMatchActive || !Weapon || Weapon->IsPendingKill())
         {
             return;
         }
@@ -1034,7 +1166,7 @@ namespace CustomBots
     {
 #if WITH_SERVER_CODE
         const FConfig& Config = GetConfig();
-        if (!Config.bEnabled || !Source || NoiseRadius <= 0.0f)
+        if (!Config.bEnabled || !GRuntime.bMatchActive || !Source || Source->IsPendingKill() || Source->bIsDying || Source->IsDead() || NoiseRadius <= 0.0f)
         {
             return;
         }
@@ -1054,15 +1186,71 @@ namespace CustomBots
     {
 #if WITH_SERVER_CODE
         const FConfig& Config = GetConfig();
-        if (Config.bEnabled)
+        if (GRuntime.bMatchActive && (Config.bEnabled || GRuntime.Summary.BrainUpdates > 0))
         {
             const CustomBots::FMatchSummary& Summary = GRuntime.Summary;
             const FString States = CustomBots::FormatMatchStates(Summary);
+            const FString Counters = CustomBots::FormatMatchCounters(Summary);
             const double AverageMs = CustomBots::MatchSummaryAverageMs(Summary);
-            Log::Info(L"CustomBots: match summary: {} bots, states [{}], {} brain updates, avg {:.3f} ms, max {:.3f} ms, {} deferred reports",
-                Summary.BotsCreated, *States, Summary.BrainUpdates, AverageMs, Summary.MaxMs, Summary.Deferred);
+            Log::Info(L"CustomBots: match summary: {} bots, states [{}], {} brain updates, avg {:.3f} ms, max {:.3f} ms, {} deferred reports; counters: {}",
+                Summary.BotsCreated, *States, Summary.BrainUpdates, AverageMs, Summary.MaxMs, Summary.Deferred, *Counters);
         }
         ResetRuntime();
+#endif
+    }
+
+    void NoteMissingAccessor(bool bWarning)
+    {
+#if WITH_SERVER_CODE
+        if (bWarning)
+        {
+            ++GRuntime.Summary.MissingAccessorWarnings;
+        }
+        else
+        {
+            ++GRuntime.Summary.MissingAccessorUses;
+        }
+#else
+        (void)bWarning;
+#endif
+    }
+
+    void NoteBTFailure(bool bStart)
+    {
+#if WITH_SERVER_CODE
+        if (bStart)
+        {
+            ++GRuntime.Summary.BTStartFailures;
+        }
+        else
+        {
+            ++GRuntime.Summary.BTStopFailures;
+        }
+#else
+        (void)bStart;
+#endif
+    }
+
+    void NoteSurplusBots(int32_t Count)
+    {
+#if WITH_SERVER_CODE
+        GRuntime.Summary.SurplusBots += FMath::Max(Count, 0);
+#else
+        (void)Count;
+#endif
+    }
+
+    void NoteStormRotation()
+    {
+#if WITH_SERVER_CODE
+        ++GRuntime.Summary.StormRotations;
+#endif
+    }
+
+    void NoteStormDamage()
+    {
+#if WITH_SERVER_CODE
+        ++GRuntime.Summary.StormDamageTicks;
 #endif
     }
 

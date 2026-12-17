@@ -29,6 +29,13 @@ namespace CustomBots
     void OnNoise(const AFortPawn* Source, const FVector& NoiseLocation, float NoiseRadius);
     void OnMatchEnded();
 
+    // Counters of the capped bridge events, folded into the end-of-match summary (no per-event log line in a match).
+    void NoteMissingAccessor(bool bWarning);
+    void NoteBTFailure(bool bStart);
+    void NoteSurplusBots(int32_t Count);
+    void NoteStormRotation();
+    void NoteStormDamage();
+
     bool IsEnabled();
 
     // bots_config.json: wanted bot count for the match (0 = keep the admin panel/backend count).

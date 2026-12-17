@@ -38,7 +38,10 @@ namespace CustomBots
     };
 
     // End-of-match counters (one log line from CustomBotsRuntime::OnMatchEnded): bots tracked, entries into each
-    // state, brain updates, time spent in the brain and reports deferred by the frame budget.
+    // state, brain updates, time spent in the brain and reports deferred by the frame budget. The capped-event counters
+    // count what the bridge limited or repaired during the match (no per-event log line): storm rotations/damage ticks,
+    // damage callbacks, noise sources/clamped entries, missing accessors (uses/warnings), surplus native bots, native
+    // behavior-tree failures (start/stop) and brain budget overruns.
     struct FMatchSummary
     {
         int32_t BotsCreated = 0;
@@ -47,6 +50,17 @@ namespace CustomBots
         int32_t Deferred = 0;
         double TotalMs = 0.0;
         double MaxMs = 0.0;
+        int32_t StormRotations = 0;
+        int32_t StormDamageTicks = 0;
+        int32_t DamageEvents = 0;
+        int32_t NoiseEvents = 0;
+        int32_t NoiseClamped = 0;
+        int32_t MissingAccessorUses = 0;
+        int32_t MissingAccessorWarnings = 0;
+        int32_t SurplusBots = 0;
+        int32_t BTStartFailures = 0;
+        int32_t BTStopFailures = 0;
+        int32_t BudgetOverruns = 0;
     };
 
     // Counts one entry into State (None and out-of-range states are ignored).
@@ -57,6 +71,17 @@ namespace CustomBots
 
     // "HUNT 4, LOOT 2": the states reached with their entry counts, or "none".
     FString FormatMatchStates(const FMatchSummary& Summary);
+
+    // "storm 0, damage 0, noise 0/0, accessors 0/0, surplus 0, bt 0/0, budget 0": the capped-event counters, for the
+    // end-of-match summary (no per-event log line during the match).
+    FString FormatMatchCounters(const FMatchSummary& Summary);
+
+    // Moving-circle aware storm target: recomputed on every tick from the live zone and the bot's position, so a bot
+    // follows a moving/shrinking circle instead of running to a cached point. Outside the current circle it heads
+    // inward to the current circle first; inside it, it heads to an inner point of the next circle (40% of its radius
+    // on the bot's side). When the circles move, the returned point moves with them.
+    FVector StormMoveTarget(const FVector& Location, const FVector& CurrentCenter, float CurrentRadius,
+        const FVector& NextCenter, float NextRadius, bool bHasCurrentZone, bool bHasNextZone);
 
     // What the brain reads about one bot. Built by CustomBotsRuntime from the
     // live manager and controller; never from hard-coded transitions or offsets.

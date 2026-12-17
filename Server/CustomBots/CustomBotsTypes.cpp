@@ -2,6 +2,7 @@
 
 #include "CustomBots/CustomBotsTypes.h"
 
+#include <cmath>
 #include <string>
 
 namespace CustomBots
@@ -56,5 +57,66 @@ namespace CustomBots
             Text += std::to_wstring(Summary.StateEntries[Index]).c_str();
         }
         return Text.IsEmpty() ? FString(L"none") : Text;
+    }
+
+    FString FormatMatchCounters(const FMatchSummary& Summary)
+    {
+        FString Text;
+        Text += L"storm ";
+        Text += std::to_wstring(Summary.StormRotations).c_str();
+        Text += L"/";
+        Text += std::to_wstring(Summary.StormDamageTicks).c_str();
+        Text += L", damage ";
+        Text += std::to_wstring(Summary.DamageEvents).c_str();
+        Text += L", noise ";
+        Text += std::to_wstring(Summary.NoiseEvents).c_str();
+        Text += L"/";
+        Text += std::to_wstring(Summary.NoiseClamped).c_str();
+        Text += L" clamped, accessors ";
+        Text += std::to_wstring(Summary.MissingAccessorUses).c_str();
+        Text += L"/";
+        Text += std::to_wstring(Summary.MissingAccessorWarnings).c_str();
+        Text += L" warns, surplus ";
+        Text += std::to_wstring(Summary.SurplusBots).c_str();
+        Text += L", bt ";
+        Text += std::to_wstring(Summary.BTStartFailures).c_str();
+        Text += L"/";
+        Text += std::to_wstring(Summary.BTStopFailures).c_str();
+        Text += L", budget ";
+        Text += std::to_wstring(Summary.BudgetOverruns).c_str();
+        return Text;
+    }
+
+    FVector StormMoveTarget(const FVector& Location, const FVector& CurrentCenter, float CurrentRadius,
+        const FVector& NextCenter, float NextRadius, bool bHasCurrentZone, bool bHasNextZone)
+    {
+        const auto InwardPoint = [&Location](const FVector& Center, float Radius, float Fraction)
+        {
+            const float DX = Location.X - Center.X;
+            const float DY = Location.Y - Center.Y;
+            const float Distance = std::sqrt(DX * DX + DY * DY);
+            const float Inv = Distance > 1.0f ? 1.0f / Distance : 0.0f;
+            const float X = Distance > 1.0f ? DX * Inv : 1.0f;
+            const float Y = Distance > 1.0f ? DY * Inv : 0.0f;
+            return FVector(Center.X + X * Radius * Fraction, Center.Y + Y * Radius * Fraction, Location.Z);
+        };
+        if (bHasCurrentZone && CurrentRadius > 0.0f)
+        {
+            const float DX = Location.X - CurrentCenter.X;
+            const float DY = Location.Y - CurrentCenter.Y;
+            if (std::sqrt(DX * DX + DY * DY) > CurrentRadius * 0.90f)
+            {
+                return InwardPoint(CurrentCenter, CurrentRadius, 0.55f);
+            }
+        }
+        if (bHasNextZone && NextRadius > 0.0f)
+        {
+            return InwardPoint(NextCenter, NextRadius, 0.40f);
+        }
+        if (bHasCurrentZone && CurrentRadius > 0.0f)
+        {
+            return InwardPoint(CurrentCenter, CurrentRadius, 0.55f);
+        }
+        return Location;
     }
 }

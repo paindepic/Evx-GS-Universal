@@ -1585,7 +1585,15 @@ bool AFortAthenaAIBotController::RemoveInventoryItem(const FGuid& ItemGuid, int3
 
 bool AFortAthenaAIBotController::RemoveInventoryItemHK(void* InventoryOwner, const FGuid& ItemGuid, int32_t Count, bool bForceRemoveFromQuickBars, bool bForceRemoval)
 {
+    if (!InventoryOwner || InventoryOwnerInterfaceOffset < 0)
+    {
+        return false;
+    }
     AFortAthenaAIBotController* const Bot = reinterpret_cast<AFortAthenaAIBotController*>(static_cast<uint8_t*>(InventoryOwner) - InventoryOwnerInterfaceOffset);
+    if (!Bot || reinterpret_cast<UObject*>(Bot)->IsPendingKill())
+    {
+        return false;
+    }
     return Bot->RemoveInventoryItem(ItemGuid, Count, bForceRemoveFromQuickBars, bForceRemoval);
 }
 
@@ -1622,7 +1630,7 @@ void AFortAthenaAIBotController::HookInventoryOwner()
 
 void AFortAthenaAIBotController::DropItemsOnDeathCall(const TArray<UFortWorldItem*>* Items, AFortPawn* DeadPawn, AFortInventory* InInventory, int32_t Unused)
 {
-    if (Items)
+    if (Items && Items->Num() > 0 && DeadPawn && !DeadPawn->IsPendingKill() && InInventory && !InInventory->IsPendingKill())
     {
         DropItemsOnDeath(*Items, DeadPawn, InInventory);
     }
@@ -1695,6 +1703,10 @@ void AFortAthenaAIBotController::DropItemsOnDeath(const TArray<UFortWorldItem*>&
 
 bool AFortAthenaAIBotController::ExitAircraftCall(AFortAthenaAIBotController* This)
 {
+    if (!This || This->IsPendingKill())
+    {
+        return false;
+    }
     return This->ExitAircraft();
 }
 
@@ -1783,11 +1795,15 @@ void AFortAthenaAIBotController::HookCallSites()
 
 void AFortAthenaAIBotController::SetStartupInventoryCall(AFortAthenaAIBotController* This, UFortAthenaAIBotInventoryItems* InStartupInventory)
 {
+    if (!This || This->IsPendingKill())
+    {
+        return;
+    }
     if (HasStartupInventory())
     {
         This->SetStartupInventory(InStartupInventory);
     }
-    else
+    else if (SetStartupInventoryOG)
     {
         SetStartupInventoryOG(This, InStartupInventory);
     }

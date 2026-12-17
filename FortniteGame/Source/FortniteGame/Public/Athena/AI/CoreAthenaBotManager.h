@@ -190,9 +190,12 @@ public:
     // player's side empty) and "Fill players' teams with bots" gave the player's squad none: no bot teammates at all.
     bool HasSquadsInTeams() const { return GetTeamSize() > MaxSquadSize && PlaylistTeams >= 2; }
     TArray<FCoreAthenaBotController*> TeammatesOf(const FCoreAthenaBotController* Bot) const;
+    // Out-array forms for hot paths: reuse the caller's buffer (no allocation once its capacity is big enough).
+    void TeammatesOf(const FCoreAthenaBotController* Bot, TArray<FCoreAthenaBotController*>& Out) const;
     // A bot's teammates who are players (a bot on a player's team, "Fill players' teams with bots"; in a large team game,
     // in a player's squad): their pawns, of the ones still in the match.
     TArray<AFortPlayerPawnAthena*> PlayerTeammatesOf(const FCoreAthenaBotController* Bot) const;
+    void PlayerTeammatesOf(const FCoreAthenaBotController* Bot, TArray<AFortPlayerPawnAthena*>& Out) const;
     // The map marker a player teammate of the bot placed (AFortPlayerStateAthena::MapIndicatorPos, the squad's marker on
     // the map and compass: in a large team game, a player of the bot's squad), the one nearest the bot when several
     // have one: its world X and Y, and the player's name. False when none has one.
@@ -265,6 +268,9 @@ public:
 
     // Server: the enemies a bot can fight, and the loot it can take (shared by every bot each tick).
     const TArray<TWeakObjectPtr<AFortPawn>>& GetEnemyPawns() const { return EnemyPawns; }
+    // Parallel to GetEnemyPawns(): the wrapper owning that enemy pawn, or null for a player or a monster. Avoids an
+    // O(bots) FindBot scan inside every bot's target selection (O(n^2) for 100 native bots).
+    const TArray<FCoreAthenaBotController*>& GetEnemyPawnBots() const { return EnemyPawnBots; }
     // Server/CustomBots: the match's bot controllers, for the overlay brain (read-only).
     const TArray<TUniquePtr<FCoreAthenaBotController>>& GetBots() const { return PlayerBots; }
     // Core's bots and the wrappers around Epic's native bots, for CustomBots (the overlay brain).
@@ -577,6 +583,7 @@ private:
     bool bBotMatchStarted = false;
     bool bBotMatchAircraftStarted = false;
     TArray<TWeakObjectPtr<AFortPawn>> EnemyPawns;
+    TArray<FCoreAthenaBotController*> EnemyPawnBots;
     TArray<TWeakObjectPtr<AFortPawn>> MonsterPawns;
     TArray<TWeakObjectPtr<AFortPawn>> BossPawns;
     float NextMonsterRefresh = 0.0f;

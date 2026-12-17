@@ -588,7 +588,7 @@ void UFortServerBotManagerAthena::OnBotConfigured(AFortAthenaAIBotController* Bo
 {
 #if WITH_SERVER_CODE
     AFortGameModeAthena* const GameMode = Bot && IsAvailable() && FCoreAthenaBotManager::HasNativePlayerBots() ? static_cast<AFortGameModeAthena*>(CachedGameMode) : nullptr;
-    if (!GameMode)
+    if (!GameMode || !Bot || reinterpret_cast<UObject*>(Bot)->IsPendingKill())
     {
         return;
     }
@@ -665,12 +665,16 @@ void UFortServerBotManagerAthena::OnBotConfigured(AFortAthenaAIBotController* Bo
 
 static void NameBot(UFortServerBotManagerAthena* This, FString& OutName, FString& OutAccountId)
 {
+    if (!This || reinterpret_cast<UObject*>(This)->IsPendingKill())
+    {
+        return;
+    }
     This->GetBotName(OutName, OutAccountId);
     // The name step passes the bot's own BotPlayerName (lea rdx, [controller+BotPlayerName]; Finder::BotPlayerNameCall).
     static UClass* const BotControllerClass = FindObject<UClass>(nullptr, L"/Script/FortniteGame.FortAthenaAIBotController");
     UObject* const Bot = BotControllerClass && AFortAthenaAIBotController::HasBotPlayerName()
         ? reinterpret_cast<UObject*>(reinterpret_cast<uint8_t*>(&OutName) - AFortAthenaAIBotController::BotPlayerNameOffset()) : nullptr;
-    if (Bot && Bot->IsA(BotControllerClass))
+    if (Bot && !Bot->IsPendingKill() && Bot->IsA(BotControllerClass))
     {
         This->AssignBotUniqueId(reinterpret_cast<AFortAthenaAIBotController*>(Bot), OutName, OutAccountId);
     }
@@ -678,12 +682,20 @@ static void NameBot(UFortServerBotManagerAthena* This, FString& OutName, FString
 
 void UFortServerBotManagerAthena::GetBotNameCall(UFortServerBotManagerAthena* This, FString& OutName)
 {
+    if (!This || reinterpret_cast<UObject*>(This)->IsPendingKill())
+    {
+        return;
+    }
     FString AccountId;
     NameBot(This, OutName, AccountId);
 }
 
 void UFortServerBotManagerAthena::GetBotNameAndAccountIdCall(UFortServerBotManagerAthena* This, FString& OutName, FString& OutAccountId)
 {
+    if (!This || reinterpret_cast<UObject*>(This)->IsPendingKill())
+    {
+        return;
+    }
     NameBot(This, OutName, OutAccountId);
 }
 

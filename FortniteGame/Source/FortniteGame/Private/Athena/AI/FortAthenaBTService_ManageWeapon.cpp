@@ -49,10 +49,10 @@ void UFortAthenaBTService_ManageWeapon::OnCeaseRelevant(UObject* OwnerComp, uint
     const uint64_t Handle = NodeMemory ? *reinterpret_cast<const uint64_t*>(NodeMemory + 8) : 0;
     const UProperty* const OwnerProperty = Handle && OwnerComp ? OwnerComp->GetClass()->FindPropertyByName(FName(L"AIOwner", FNAME_Find)) : nullptr;
     UObject* const Owner = OwnerProperty ? *reinterpret_cast<UObject* const*>(reinterpret_cast<const uint8_t*>(OwnerComp) + OwnerProperty->GetOffset_ForInternal()) : nullptr;
-    AFortAthenaAIBotController* const Bot = Owner && AFortAthenaAIBotController::StaticClass() && Owner->IsA(AFortAthenaAIBotController::StaticClass())
+    AFortAthenaAIBotController* const Bot = Owner && !Owner->IsPendingKill() && AFortAthenaAIBotController::StaticClass() && Owner->IsA(AFortAthenaAIBotController::StaticClass())
         ? reinterpret_cast<AFortAthenaAIBotController*>(Owner) : nullptr;
     UObject* const Pawn = Bot ? reinterpret_cast<UObject*>(Bot->GetMember_PlayerBotPawn()) : nullptr;
-    if (Pawn && PawnDelegateOffset > 0)
+    if (Pawn && !Pawn->IsPendingKill() && PawnDelegateOffset > 0)
     {
         // TMulticastDelegateBase::RemoveDelegateInstance: the entry is unbound in place (FDelegateBase::Unbind), as during
         // a broadcast; the list compacts itself on its next add or broadcast.
@@ -75,11 +75,18 @@ void UFortAthenaBTService_ManageWeapon::OnCeaseRelevant(UObject* OwnerComp, uint
         }
     }
 #endif
-    OnCeaseRelevantOG(this, OwnerComp, NodeMemory);
+    if (OnCeaseRelevantOG)
+    {
+        OnCeaseRelevantOG(this, OwnerComp, NodeMemory);
+    }
 }
 
 void UFortAthenaBTService_ManageWeapon::OnCeaseRelevantHK(UFortAthenaBTService_ManageWeapon* This, UObject* OwnerComp, uint8_t* NodeMemory)
 {
+    if (!This || reinterpret_cast<UObject*>(This)->IsPendingKill())
+    {
+        return;
+    }
     This->OnCeaseRelevant(OwnerComp, NodeMemory);
 }
 

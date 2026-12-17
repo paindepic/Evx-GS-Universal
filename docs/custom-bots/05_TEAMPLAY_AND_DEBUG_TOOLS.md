@@ -229,7 +229,7 @@ surplus ou regroupement d'équipes ensuite), sans redémarrer le serveur.
 un bilan unique construit par `FMatchSummary` (`CustomBotsTypes.h/.cpp`) :
 
 ```text
-CustomBots: match summary: 12 bots, states [LOOT 4, HUNT 9, STORM 2], 320 brain updates, avg 0.412 ms, max 2.850 ms, 3 deferred reports
+CustomBots: match summary: 12 bots, states [LOOT 4, HUNT 9, STORM 2], 320 brain updates, avg 0.412 ms, max 2.850 ms, 3 deferred reports; counters: storm 14/9, damage 7, noise 31/0 clamped, accessors 0/0 warns, surplus 0, bt 1/0, budget 0
 ```
 
 - `BotsCreated` : contextes de bots créés et suivis pendant le match ;
@@ -238,12 +238,20 @@ CustomBots: match summary: 12 bots, states [LOOT 4, HUNT 9, STORM 2], 320 brain 
 - `brain updates`, `avg` (`MatchSummaryAverageMs`) et `max` : appels du
   cerveau et temps passé ;
 - `deferred reports` : bots dus reportés à la frame suivante par le budget
-  `brain.frameBudgetMs`.
+  `brain.frameBudgetMs` ;
+- `counters` (`FormatMatchCounters`) : `storm <rotations>/<dégâts>`,
+  `damage`, `noise <événements>/<écartés> clamped`, `accessors
+  <usages>/<avertissements> warns`, `surplus`, `bt <échecs
+  démarrage>/<échecs arrêt>`, `budget <dépassements>`.
 
-Pendant le match, un tir entendu à moins de `shotReactionRadius` (2500 uu)
-est journalisé au plus toutes les 2 s par source :
-`CustomBots: <bot> hears gunfire from <source> (player|bot) at <distance>
-uu: no active target -> hunt` ou `target <cible> (active, kept)`.
+Aucun log par tick n'est écrit en match normal : les rotations/dégâts de
+tempête, dégâts, bruit, accesseurs manquants, surplus, échecs de BT et
+dépassements de budget passent uniquement par ces compteurs. `hears gunfire`
+n'est écrit qu'avec `debug`/`debugLog` actif, au plus une ligne toutes les 2 s
+par source (`CustomBots: <bot> hears gunfire from <source> (player|bot) at
+<distance> uu: no active target -> hunt` ou `target <cible> (active, kept)`).
+Un avertissement répété (accesseur, délégué de tir, BT qui résiste, budget)
+reste limité à une fois.
 
 ## 6. Paramètres
 
@@ -350,7 +358,7 @@ compilés par la CI Windows mais n'ont pas été vérifiés en boot sur un build
 12.x ici ; la checklist C2S2 de `TEST_VENDREDI.md` couvre ce point en jeu.
 
 
-## Pont natif Phoebe — avertissements uniques (v1.12.3)
+## Pont natif Phoebe — avertissements uniques (v1.12.3, compteurs v1.12.4)
 
 Sur un pawn Phoebe sans composant/accesseur custom (variante 12.x), le pont
 vérifie chaque accesseur à la prise en main (`AuditNativePawnAccessors`) et à
@@ -358,4 +366,6 @@ l'usage. Chaque manque produit **une seule** ligne d'avertissement
 `CustomBots: ...` par processus (bitmask statique) puis un repli sûr : saut,
 strafe, path following, tir, ADS, rechargement, soin, pioche, pose/édition,
 sprint ou véhicule restent actifs ou laissent le bot en combat/déplacement.
-Voir `03_COMBAT_AND_TURBO_BUILDING.md` §0.4 et la checklist §13.
+Chaque utilisation du repli incrémente `MissingAccessorUses`, chaque
+avertissement unique `MissingAccessorWarnings` (bilan final) sans nouvelle
+ligne. Voir `03_COMBAT_AND_TURBO_BUILDING.md` §0.4 et la checklist §13.

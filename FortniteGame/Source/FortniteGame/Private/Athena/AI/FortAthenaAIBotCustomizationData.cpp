@@ -79,8 +79,12 @@ void UFortAthenaAIBotCustomizationData::GetOverrideCosmeticLoadout(APawn* BotPaw
 
 void UFortAthenaAIBotCustomizationData::GetOverrideCosmeticLoadoutCall(const UFortAthenaAIBotCustomizationData* This, APawn* BotPawn, FFortAthenaLoadout* OutLoadout, const void* RuntimeBotData)
 {
-    if (This && OutLoadout && reinterpret_cast<const UObject*>(This)->IsA(StaticClass()))
+    if (This && OutLoadout && !reinterpret_cast<const UObject*>(This)->IsPendingKill() && reinterpret_cast<const UObject*>(This)->IsA(StaticClass()))
     {
+        if (BotPawn && reinterpret_cast<UObject*>(BotPawn)->IsPendingKill())
+        {
+            BotPawn = nullptr;
+        }
         static const bool bHasRuntimeBotData = FFortAthenaAIBotRunTimeCustomizationData::StaticStruct() != nullptr;
         This->GetOverrideCosmeticLoadout(BotPawn, *OutLoadout, bHasRuntimeBotData ? static_cast<const FFortAthenaAIBotRunTimeCustomizationData*>(RuntimeBotData) : nullptr);
     }
