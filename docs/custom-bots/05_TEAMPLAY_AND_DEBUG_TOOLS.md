@@ -1,7 +1,7 @@
 # 05 — Escouade, commandes de debug et outils
 
 > [!WARNING]
-> **Projet en alpha — en construction et en test. Rien n'est garanti.** Les fonctionnalités décrites ici peuvent être incomplètes ou changer ; le comportement en jeu n'est pas garanti.
+> **Projet en bêta — en construction et en test. Rien n'est garanti.** Les fonctionnalités décrites ici peuvent être incomplètes ou changer ; le comportement en jeu n'est pas garanti.
 
 Code : `CustomBotsTeam.h/.cpp`, `CustomBotsRuntime.h/.cpp` et
 `UFortCheatManager::TestBot` (`FortCheatManager.cpp`). Paramètres : section
@@ -463,7 +463,7 @@ comportement en jeu non vérifié ici.
   (`World`) et routée par `CoreCommands` ; aucune ligne périodique n'est
   ajoutée et `debug` reste désactivé par défaut.
 - **Bilan de manche** : `OnMatchEnded` écrit une seule ligne
-  `CustomBots: match summary: v2.5.0, seed 0x..., duration ...s, N bots,
+  `CustomBots: match summary: v3.0.0-beta.1, seed 0x..., duration ...s, N bots,
   objectives X/Y [...], kills ..., builds ..., storm deaths ..., winner ...,
   states [...], ... brain updates, avg ... ms, max ... ms, ... overruns;
   counters: ...`.
@@ -507,9 +507,9 @@ comportement en jeu non vérifié ici.
 - **Preuves portables** : 120 000 protections d'équipier dans le test 100
   bots (30 000 `protect-mate`, 30 000 `cover-downed`, 30 000
   `cover-healing`, 30 000 `high-ground-spread`) et 60 000 casses de pièce
-  ennemie ; profils distincts : boîte 24/24, cône-édition 39/39, rush 37/37 ;
-  test portable final vert, tick moyen 0,0129 ms, p99 0,0180 ms, max 0,0651
-  ms, 0 report. Comportement en jeu non vérifié ici (aucun boot headless).
+  ennemie ; profils distincts : boîte 24/24, cône-édition 37/37, rush 39/39 ;
+  preuves portables à la v2.11.0 : tick moyen 0,0129 ms, p99 0,0180 ms, max
+  0,0651 ms, 0 report. Comportement en jeu non vérifié ici (aucun boot headless).
 
 ## 1.9 Bibliothèque étendue et contre-constructions (v2.12.0)
 
@@ -536,9 +536,9 @@ comportement en jeu non vérifié ici.
   existante. Aucune nouvelle API versionnée, tout sous `WITH_SERVER_CODE`.
 - **Preuves portables** : 28 patterns, 15 540 combinaisons ; test 100 bots :
   3 300 décisions de contre-construction sur 56 452 décisions engagées
-  (5,84 %), 3 814 constructions étendues, 13 177 sélections de
+  (5,84 %), 3 839 constructions étendues, 13 177 sélections de
   contre-construction et 617 de construction étendue dans la boucle ; places
   de patterns par rôle : boîte 359 (59 étendues, 26 contre-constructions),
-  cône-édition 588 (81, 55), rush 553 (72, 52) ; tick moyen 0,0308 ms, p99
-  0,0662 ms, max 0,0730 ms, 0 report. Comportement en jeu non vérifié ici
+  cône-édition 553 (72, 52), rush 588 (81, 55) ; tick moyen 0,0314 ms, p99
+  0,0667 ms, max 0,0992 ms, 0 report. Comportement en jeu non vérifié ici
   (aucun boot headless).

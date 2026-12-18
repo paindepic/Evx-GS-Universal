@@ -1,7 +1,7 @@
 # 02 — Saut du bus, chute et navigation
 
 > [!WARNING]
-> **Projet en alpha — en construction et en test. Rien n'est garanti.** Les fonctionnalités décrites ici peuvent être incomplètes ou changer ; le comportement en jeu n'est pas garanti.
+> **Projet en bêta — en construction et en test. Rien n'est garanti.** Les fonctionnalités décrites ici peuvent être incomplètes ou changer ; le comportement en jeu n'est pas garanti.
 
 Ce document spécifie le calcul du saut optimal du bus, la descente en piqué,
 la casse du toit à l'atterrissage, les déplacements humains et la récolte en

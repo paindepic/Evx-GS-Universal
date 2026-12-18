@@ -309,7 +309,87 @@ visible, ce qui était attendu et la ligne de journal correspondante.
 
 ---
 
-## Bêta v2.12.0 — protocole de test en jeu d'Orlan (dans l'ordre, court)
+## Bêta v3.0.0-beta.1 — protocole final de test en jeu d'Orlan (dans l'ordre, court)
+
+Builds exacts : **10.40**, **12.41**, **13.40**, **14.60**, puis **14.30**
+s'il est disponible. `bots_config.json` par défaut (`debug: false`), journal
+serveur ouvert. Objectif : **version finale bêta**, audit du build fight et
+du combat en construction (28 patterns, 15 540 combinaisons, 7 modes, 3 rôles
+et 5 commandes inchangés). Test portable final avant ces essais : 100 bots,
+1 800 ticks, 180 000 mises à jour cerveau, cerveau moyen 0,0003 ms/bot, tick
+moyen 0,0314 ms, p99 0,0667 ms, max 0,0992 ms, budget 15 ms, 0 report ;
+profils distincts : boîte 24/24, cône-édition 37/37, rush 39/39 ; 120 000
+protections d'équipier et 60 000 casses de pièce ennemie ; places de patterns
+par rôle : boîte 359 (59 constructions étendues, 26 contre-constructions),
+cône-édition 553 (72, 52), rush 588 (81, 55) ; 3 300 décisions de
+contre-construction sur 56 452 décisions engagées (5,84 %), 3 839 décisions
+de constructions étendues, 13 177 sélections de contre-construction et 617 de
+construction étendue dans la boucle.
+
+1. **Non-régression 10.40 / 12.41 / 13.40 / 14.60** — partie complète avec
+   bots actifs, combat, construction et tempête : aucun crash, aucun bot
+   figé, aucune boucle de pièces, budget respecté, pas d'avertissement
+   d'accesseur nouveau, version `3.0.0-beta.1` dans le bilan et
+   `cheat botsstatus`. À noter : style illisible, premier tir avant les pièces
+   du rôle, soin manquant à 40 PV, régression de performance ou plantage.
+2. **Combat en construction complet** — cône de contact avant le premier tir,
+   fenêtre éditée ouverte puis reposée après un seul tir (0,45 s au plus),
+   boîte et soin sous couvert, reprise du tir dès que la ligne revient, aucun
+   chargeur gaspillé dans un mur ou un allié, sortie propre en fin d'échange.
+   À noter : double tir dans la même fenêtre, pièce laissée ouverte, bot qui
+   reste en boîte ou fuit indéfiniment.
+3. **Rôles et variation par bot** — boîte prudente (défense préventive, 3–4
+   pièces avant tir), cône-édition équilibrée (contact à 700 uu), rush
+   agressif (hauteur puis pompe) ; deux bots du même rôle gardent des seuils
+   et profils différents mais stables toute la manche. À noter : bots
+   identiques ou valeurs hors bornes du rôle.
+4. **Sortie de boîte et `ExitCover`** — boîte fermée, santé revenue, hors soin
+   et hors critique : le mur avant s'ouvre (`EditWallWindow`) puis le bot
+   pousse pour sortir ; hors boîte fermée, `ExitCover` construit un mur devant
+   puis un mur latéral avec poussée. À noter : bot coincé, mur non ouvert ou
+   mur latéral posé en double.
+5. **Équipe et duo** — équipier à terre ou qui se soigne : boîte, mur ou cône
+   avant la réanimation ou le soin ; équipier en combat de construction : mur
+   côté menace ou cône sans couper la ligne ; pièce ennemie bloquante cassée
+   à la pioche ; deux bots en hauteur sur des bords opposés. À noter : bot
+   passif, mur dans la ligne de tir, pièce sur l'équipier ou file vidée en
+   boucle.
+6. **Murs latéraux et techniques avancées** — mur latéral au rechargement, au
+   soin et à découvert sans doublon sur les patterns qui en ont déjà un ;
+   tunnel, retake hauteur, cônes de protection, matériau tactique selon la
+   pression et les stocks réels. À noter : sur-construction, flanc nu,
+   matériau non payable choisi.
+7. **Constructions étendues** — double rampe en hauteur, rampe et mur latéral
+   au rush à découvert, cône-saut, coin de boîte en rechargement, surcroît de
+   hauteur au-dessus d'une rampe. À noter : pièce au mauvais niveau, rampe
+   avant le cône, plafond de 3 niveaux dépassé.
+8. **Contre-constructions et repli sans matériau** — anti-boîte à la pioche,
+   anti-tunnel, contre-rampe, anti-cône sur la pièce réelle ; sans matériau
+   payable, `CounterRamp` et `AntiTunnel` retombent sur les éditions gratuites
+   (`EnemyRampEdit`, `WallWindowEdit`) sans bloquer la file. À noter :
+   mauvaise pièce visée, pioche bloquée, arme perdue ou bot immobile sans
+   matériau.
+9. **Réparation et pièces ennemies** — réparation sous tir uniquement avec un
+   matériau payable, sans obstacle entre les yeux et la pièce ; édition ou
+   casse des seules pièces `bPlayerPlaced`, équipe conservée après édition.
+   À noter : réparation à travers un mur, pièce non joueur éditée ou équipe
+   perdue.
+10. **Commandes, logs et désactivation** — `cheat botsstatus` (et `<index>`
+    ou `<nom>`) montre rôle, portée, pièces avant tir, seuil de soin, mode,
+    support d'équipe et protections ; `reloadbotsconfig` et `reloadbots`
+    rechargent sans rebuild ; `cheat testbot` et `corecheats` listent les
+    commandes ; `enabled: false` ou fin de manche vide file, récolte forcée
+    et support d'équipe, et rend la main au BT Epic. À noter : champ manquant,
+    ligne à chaque tick, file ou mode resté actif après désactivation.
+11. **Points fragiles non branchés à noter** — carburant, pouvoirs Marvel,
+    pêche, drones et objectifs 12.x (capture, coffres à temps, zones
+    mutantes) restent non simulés ; l'édition de cône/rampe adverse, la
+    réparation et la détection intérieur/toit demandent une confirmation en
+    jeu réel.
+
+---
+
+## Historique — Bêta v2.12.0 — protocole de test en jeu d'Orlan (dans l'ordre, court)
 
 Builds exacts : **10.40**, **12.41**, **13.40**, **14.60**, puis **14.30**
 s'il est disponible. `bots_config.json` par défaut (`debug: false`), journal
@@ -317,11 +397,11 @@ serveur ouvert. Objectif : **bibliothèque de patterns étendue et
 contre-constructions** (28 patterns, 15 540 combinaisons, 7 modes et 3 rôles
 inchangés, mêmes file de poses et commandes). Test portable final avant ces
 essais : 100 bots, 1 800 ticks, 180 000 mises à jour cerveau, cerveau moyen
-0,0003 ms/bot, tick moyen 0,0308 ms, p99 0,0662 ms, max 0,0730 ms, budget
+0,0003 ms/bot, tick moyen 0,0314 ms, p99 0,0667 ms, max 0,0992 ms, budget
 15 ms, 0 report ; places de patterns dans les styles : boîte 359 (59
-constructions étendues, 26 contre-constructions), cône-édition 588 (81, 55),
-rush 553 (72, 52) ; 3 300 décisions de contre-construction sur 56 452
-décisions engagées (5,84 %), 3 814 décisions de constructions étendues,
+constructions étendues, 26 contre-constructions), cône-édition 553 (72, 52),
+rush 588 (81, 55) ; 3 300 décisions de contre-construction sur 56 452
+décisions engagées (5,84 %), 3 839 décisions de constructions étendues,
 13 177 sélections de contre-construction et 617 constructions étendues dans
 la boucle.
 
@@ -342,11 +422,11 @@ la boucle.
    deux murs perpendiculaires puis un toit au niveau 1 forment un coin
    protecteur sans boîte complète. À noter : murs parallèles, toit manquant
    ou pièce sur l'ennemi.
-5. **Couverture de sortie** — bot sous feu dans une boîte fermée : un mur
-   devant part, puis un mur latéral accompagne le retrait et la poussée hors
-   de la boîte ; le style sans `ExitCover` garde l'ouverture de mur
-   existante. À noter : bot coincé dans la boîte, mur non posé ou sortie sans
-   couverture.
+5. **Couverture de sortie** — bot sous feu dans une boîte fermée : le mur
+   avant s'ouvre (`EditWallWindow`) puis le bot pousse pour sortir ; hors
+   boîte fermée, `ExitCover` construit un mur devant puis un mur latéral avec
+   poussée ; le style sans `ExitCover` garde l'ouverture de mur existante.
+   À noter : bot coincé dans la boîte, mur non posé ou sortie sans couverture.
 6. **Surcroît de hauteur** — l'adversaire gagne du terrain au-dessus d'une
    rampe déjà posée : un cône part au-dessus de la rampe avant la suite de
    l'escalade. À noter : cône au mauvais niveau, rampe non prolongée ou bot
@@ -391,7 +471,7 @@ serveur ouvert. Objectif : **équipe, duo et identité de style par bot**
 mêmes commandes). Test portable final avant ces essais : 100 bots, 1 800
 ticks, 180 000 mises à jour cerveau, cerveau moyen 0,0001 ms/bot, tick moyen
 0,0129 ms, p99 0,0180 ms, max 0,0651 ms, 0 report ; profils distincts par
-rôle : boîte 24/24, cône-édition 39/39, rush 37/37 ; 120 000 protections
+rôle : boîte 24/24, cône-édition 37/37, rush 39/39 ; 120 000 protections
 d'équipier (30 000 `protect-mate`, 30 000 `cover-downed`, 30 000
 `cover-healing`, 30 000 `high-ground-spread`) et 60 000 casses de pièce
 ennemie.

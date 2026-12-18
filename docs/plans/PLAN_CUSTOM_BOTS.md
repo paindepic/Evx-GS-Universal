@@ -1,6 +1,6 @@
 # Plan — Création et mise en service des bots custom
 
-> **Projet en alpha — en cours de construction et de test. Rien n'est garanti.**
+> **Projet en bêta — en cours de construction et de test. Rien n'est garanti.**
 
 Document de planification. Aucun code C++ n'est modifié par ce plan.
 Référence technique : `docs/custom-bots/01_BRAIN_AND_STATES.md` à
@@ -8,13 +8,26 @@ Référence technique : `docs/custom-bots/01_BRAIN_AND_STATES.md` à
 
 ## 0. Statut d'intégration (mis à jour)
 
+- **Bêta v3.0.0-beta.1 — audit final et clôture de la journée build fight** :
+  audit complet du code v2.1.0 à v2.12.0 (construction, combat, équipe,
+  tests, documentation) ; corrections réelles (rôles des tests, mur latéral
+  sans doublon, sortie de boîte, repli sans matériau payable, réparation,
+  file d'équipe, pièces `bPlayerPlaced`, réinitialisation à la désactivation,
+  seuil de soin centralisé) ; suppression du code mort et des helpers
+  inutilisés (`CompatRules`, patterns) ; bibliothèque de 28 patterns et
+  15 540 combinaisons, 7 modes et 3 rôles inchangés ; test portable final :
+  100 bots, 1 800 ticks, 180 000 mises à jour cerveau, cerveau moyen
+  0,0003 ms/bot, tick moyen 0,0314 ms, p99 0,0667 ms, max 0,0992 ms, budget
+  15 ms, 0 report ; documentation alignée sur la bêta et release
+  `v3.0.0-beta.1` avec `Core.dll`, `CoreClient.dll` et `CoreRedirect.dll`.
+  Comportement en jeu non vérifié ici (aucun boot headless).
 - **Bêta v2.0.0-beta.1 — un seul cerveau, variété, bilan** : helpers
   `ShouldUseBaseDefensiveBuild`, `ShouldUseBaseOpportunisticLoot`,
-  `ShouldLogBotStatus`, `IsEpicNativeBrainAllowed`, `BridgeKeepsNativeFlight`
-  (`CompatRules.h`) ; sous CustomBots, plus de `DefensiveBuilding`/`Bunker` de
-  base (dégâts et `Heal`), plus de loot opportuniste du marqueur, plus de log
-  de statut par bot hors `debug` ; un pawn Phoebe pris en main remis en
-  chute/parachute reste piloté par le vol CustomBots ; graine de manche
+  `ShouldLogBotStatus`, `IsEpicNativeBrainAllowed` (`CompatRules.h`) ; sous
+  CustomBots, plus de `DefensiveBuilding`/`Bunker` de base (dégâts et `Heal`),
+  plus de loot opportuniste du marqueur, plus de log de statut par bot hors
+  `debug` ; un pawn Phoebe pris en main remis en chute/parachute reste piloté
+  par le vol CustomBots ; graine de manche
   (`GetMatchSeed`) pour varier patterns et engagements ; `FMatchSummary` +
   `FormatMatchCounters` avec vivants, kills, constructions et morts par
   tempête. Test portable étendu vert ; compilation MSVC (CI) et jeu non

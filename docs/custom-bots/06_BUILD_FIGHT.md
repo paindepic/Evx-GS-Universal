@@ -1,4 +1,4 @@
-# 06 — Build fight : bibliothèque de patterns et boucle de combat (v2.12.0)
+# 06 — Build fight : bibliothèque de patterns et boucle de combat (v3.0.0-beta.1)
 
 > [!WARNING]
 > **Projet en bêta — en construction et en test. Rien n'est garanti.** Les fonctionnalités décrites ici peuvent être incomplètes ou changer ; le comportement en jeu n'est pas garanti.
@@ -13,8 +13,8 @@ l'exécuteur `CustomBotsBuildFightTick` du contrôleur
 Chaque bot reçoit une **graine à sa création** (`BuildSeedForBot(BotIndex,
 BuildSeed)` : l'octet bas est l'emplacement du bot, le reste vient de la graine
 de manche). La bibliothèque définit **28 patterns** et **15 540 combinaisons**
-(28 types × 555 variantes) déterministes, réparties en **communes (environ
-70 %)**, **rares (environ 22 %)** et **épiques (environ 8 %)**. Une combinaison fixe le pattern, la face,
+(28 types × 555 variantes) déterministes, réparties en **communes (405/555,
+72,97 %)**, **rares (110/555, 19,82 %)** et **épiques (40/555, 7,21 %)**. Une combinaison fixe le pattern, la face,
 le côté, le niveau, l'ordre et le timing ; toutes les fonctions sont pures,
 sans allocation et sans appel moteur.
 
@@ -77,10 +77,11 @@ Ordre des tests :
 3. **actions et contre-constructions immédiates** : mur édité ouvert et bot
    touché ou critique → repose immédiate ; cône adverse à portée → `AntiCone`
    si le style l'a, sinon `EnemyConeEdit` ; rampe adverse → `CounterRamp` si
-   le style l'a, sinon `EnemyRampEdit` ; mur adverse → `AntiTunnel` si
-   l'ennemi rush dehors et que le style l'a, sinon `AntiBox` si l'ennemi ne
-   rush pas et que le style l'a, sinon `WallWindowEdit` ; pièce endommagée
-   proche et bot touché → réparation ;
+   le style l'a et qu'une pièce est payable, sinon `EnemyRampEdit` ; mur
+   adverse → `AntiTunnel` si l'ennemi rush dehors, que le style l'a et qu'une
+   pièce est payable, sinon `AntiBox` si l'ennemi ne rush pas et que le style
+   l'a, sinon `WallWindowEdit` ; pièce endommagée proche et bot touché →
+   réparation ;
 4. **boîte de retraite** à 40 PV ou moins, ou sans bouclier en combat ;
 5. **exposé sous feu ou en rechargement** (sans boîte, hors critique, PV au
    seuil de boîte) : `BoxCorner`, puis `ExitCover` ;
@@ -202,25 +203,31 @@ Ordre de priorité des modes :
 Rôles de style (`BuildStyleRole`, dérivé de la graine) et profil de combat
 (`FBuildStyleCombatProfile`) :
 
-- **`Box`** (prudent) : engage à 0,85 × la portée, pose 3 pièces avant son
-  premier tir, part de défense 0,70 et de soin 0,60 ; seuil de soin précoce
-  50 PV (en plus des 40 PV et du sans-bouclier communs). Sous le feu, pose ou
-  tient `RetreatBox` et tire depuis la boîte ; en défense préventive, boxe un
-  ennemi visible à 1 030 uu ou moins.
-- **`ConeEdit`** (équilibré) : 1,00 × la portée, 2 pièces avant le premier
-  tir, défense 0,50, soin 0,40 ; seuil de soin 46,7 PV. Joue le contact (mode
-  `Rush` à 700 uu ou moins), pose `ConeOnSelf` sous le feu et couvre en
-  rechargement dès 850 uu.
-- **`Rush`** (agressif) : 1,15 × la portée, 1 pièce avant le premier tir,
-  défense 0,30, soin 0,25 ; seuil de soin 44,2 PV. Monte
+- **`Box`** (prudent) : engage à 0,82–0,88 × la portée, pose 3 à 4 pièces
+  avant son premier tir, part de défense 0,66–0,74 et de soin 0,56–0,64 ;
+  seuil de soin précoce 49,3–50,7 PV (en plus des 40 PV et du sans-bouclier
+  communs). Sous le feu, pose ou tient `RetreatBox` et tire depuis la boîte ;
+  en défense préventive, boxe un ennemi visible à 1 030 uu ou moins.
+- **`ConeEdit`** (équilibré) : 0,97–1,03 × la portée, 2 à 3 pièces avant le
+  premier tir, défense 0,46–0,54, soin 0,36–0,44 ; seuil de soin 46,0–47,3 PV.
+  Joue le contact (mode `Rush` à 700 uu ou moins), pose `ConeOnSelf` sous le
+  feu et couvre en rechargement dès 850 uu.
+- **`Rush`** (agressif) : 1,12–1,18 × la portée, 1 à 2 pièces avant le premier
+  tir, défense 0,26–0,34, soin 0,21–0,29 ; seuil de soin 43,5–44,8 PV. Monte
   `RushRampWallRamp` à la hauteur (même à la pompe), poursuit en tunnel sous
   le feu et ne redescend que sous pression réelle ou manque de matériaux.
+
+Les valeurs fixes de la v2.10.0 (0,85 / 1,00 / 1,15 ; 3 / 2 / 1 pièce ;
+0,70 / 0,50 / 0,30 ; 0,60 / 0,40 / 0,25 ; 50 / 46,7 / 44,2 PV) sont remplacées
+depuis la v2.11.0 par ces bornes variables par graine ; les valeurs exactes
+d'un bot restent stables toute la manche.
 
 Le premier tir attend le nombre de pièces réellement posées par la file du
 build fight (`Combat.PiecesPlaced`), puis `Combat.bFirstShotFired` reste vrai
 pour l'échange ; tous les styles se soignent à 40 PV ou sans bouclier, et
-`Loop.HealThreshold` transmet le seuil du rôle à la retraite critique
-(`CustomBuildFightHealThreshold`).
+`Loop.HealThreshold` transmet le seuil du rôle à la retraite critique via
+`BuildFightHealThreshold(BoxHealth, HealShare)` (configuration
+`buildFightTurtleHealth` et part de soin du profil).
 
 Techniques avancées (v2.9.0, décidées par les rôles et modes existants) :
 
@@ -247,11 +254,13 @@ Techniques avancées (v2.9.0, décidées par les rôles et modes existants) :
   tir ; la gâchette reste retenue tant que le cône monte, puis le tir repart
   dès que la ligne est libre (ou après l'édition du cône propre).
 - **Murs latéraux** (`bSideWall`, `SideWallOrientation`) : un mur latéral sur
-  le côté exposé (`BuildSideWallStep`, orientation 1 à droite ou 3 à gauche,
-  selon la graine du style) est ajouté à la file pendant un rechargement,
-  pendant le soin en boîte, lors d'un déplacement à découvert en `Rush` ou
-  `Height` et pendant la poursuite ou le retake (`bPursue`) ; seul le tunnel,
-  qui contient déjà ses deux murs latéraux, ne le double pas.
+  le côté exposé (orientation 1 à droite ou 3 à gauche selon la graine du
+  style, ajouté directement en tête de file par le contrôleur) est posé
+  pendant un rechargement, pendant le soin en boîte, lors d'un déplacement à
+  découvert en `Rush` ou `Height` et pendant la poursuite ou le retake
+  (`bPursue`) ; les patterns qui contiennent déjà leur mur latéral
+  (`RetreatBox`, `RushRampWallRamp`, `RampSideWall`, `AntiTunnel`,
+  `BoxCorner`, `ExitCover`, `DefensiveTower`) ne le doublent pas.
 - **Matériau tactique** (`MaterialKind`) : `ChooseBuildMaterial` lit la
   pression (`FastExchange`, `Sustained`, `Heavy`) et les stocks réels. Un
   échange rapide garde le bois, de gros dégâts prennent le métal puis la
@@ -349,8 +358,8 @@ Décisions de combat en construction (v2.10.0, pures et testées) :
   engage <échelle> pieces <n> heal <seuil> buildfight <mode> team <support>
   protections <n>`), et `cheat botsstatus <index|nom>` ajoute les mêmes
   champs après l'objectif, sans nouveau flag ni spam.
-- **Preuves portables** : profils distincts 24/24 boîte, 39/39 cône-édition,
-  37/37 rush dans le test 100 bots ; 120 000 protections d'équipier (30 000
+- **Preuves portables (v2.11.0)** : profils distincts 24/24 boîte, 37/37
+  cône-édition, 39/39 rush dans le test 100 bots ; 120 000 protections d'équipier (30 000
   par support protect-mate, cover-downed, cover-healing, high-ground-spread)
   et 60 000 casses de pièce ennemie ; test portable final vert : tick moyen
   0,0129 ms, p99 0,0180 ms, max 0,0651 ms, 0 report.
@@ -393,8 +402,8 @@ Règles de la boucle :
   passe en `Repair`, une pièce détruite est remplacée par la file de défense
   ou le mur défensif existant dans la même case. Avec un soin utile,
   `bHeal` confie la boîte et le soin à la retraite critique dès 40 PV, sans
-  bouclier ou au seuil du rôle (`HealThreshold` : 50 PV boîte, 46,7 PV
-  cône/édition, 44,2 PV rush), qui se met en boîte dans toutes les phases avec
+  bouclier ou au seuil du rôle (`HealThreshold` : 49,3–50,7 PV boîte,
+  46,0–47,3 PV cône/édition, 43,5–44,8 PV rush), qui se met en boîte dans toutes les phases avec
   du bois, soigne sous couvert puis rend la main au combat. Sans soin à 40 PV
   ou moins, le bot sort proprement (`LowHealth`) ; sans bois, la fuite est
   bornée à 2 s : le bot ne fuit pas indéfiniment et n'abandonne pas un ennemi
@@ -474,12 +483,14 @@ Règles de la boucle :
   `BuildTunnelCoverStep`, `bRetakeHeight` par `BuildRetakeHeightStep` au
   niveau courant (`CustomBuildFightHeightLevel`) avec `Loop.ClimbDelay`, et
   `bSideWall` ajoute en tête de file un descripteur `WallRight` ou `WallLeft`
-  (`BuildSideWallStep`). Un cône de contact ou de protection met
+  (le contrôleur exclut les patterns qui ont déjà un mur latéral). Un cône de contact ou de protection met
   `bCustomBuildFightConeBuilding` et retient la gâchette tant que sa file
   n'est pas finie ; `bCustomBuildFightOverheadConePlaced` est retenu 2 s
   sous la menace. La fin du pas `RetreatBox` note
-  `bCustomBuildFightBoxClosed` ; `bBoxExit` ouvre le mur avant par
-  `EditWallWindow` (motif `ExitCover` si le style l'a) et pousse pour sortir.
+  `bCustomBuildFightBoxClosed` ; en boîte fermée, `bBoxExit` ouvre le mur
+  avant par `EditWallWindow` (le motif sélectionné est `ExitCover` si le
+  style l'a, sinon `WallWindowEdit`) et pousse pour sortir ; hors boîte
+  fermée, `ExitCover` construit un mur devant puis un mur latéral.
   `AntiCone` passe par `EditEnemyCone` ; `AntiBox` passe par
   `BreakEnemyPiece` : trace de la pièce ennemie entre les yeux du bot et la
   cible, file vidée, puis boucle de pioche existante (`Harvest`) sous
@@ -544,8 +555,9 @@ patterns purs du même modèle (`EBuildPatternKind` : 28 types, `BuildPatternKin
 28`, `BuildPatternComboCount = 28 × 555 = 15 540`), comptés dans les
 combinaisons, les styles et les tests. Règles communes inchangées :
 orientation, niveau sous plafond, matériau payable, aucun allié ni joueur sur
-la pièce, aucun sol refusé, cône toujours placé en dernier dans un même
-enchaînement.
+la pièce, aucun sol refusé, cône placé en dernier dans un même enchaînement,
+sauf `ConeJump` et `CounterRamp` où le cône part avant la rampe pour protéger
+la montée.
 
 - **Constructions étendues** : `DoubleRamp` (deux rampes parallèles ou en
   éventail par niveau, `BuildDoubleRampPattern`), `RampSideWall` (rampe et mur
@@ -586,17 +598,18 @@ enchaînement.
   (`Harvest`/`SwingAtBuilding`, `bCustomForcedHarvest` remplace
   `bCustomTeamBreaking`, `CustomBotsTeamBreakTick` sert aussi le build fight) ;
   `ExitCover` sélectionné pour la sortie de boîte réutilise l'ouverture
-  `EditWallWindow`. Aucune nouvelle API versionnée, tout reste sous
-  `WITH_SERVER_CODE`.
+  `EditWallWindow` ; hors boîte fermée, `ExitCover` passe par la file de
+  poses et construit ses deux murs. Aucune nouvelle API versionnée, tout
+  reste sous `WITH_SERVER_CODE`.
 - **Preuves portables** : 28 patterns, 15 540 combinaisons, styles de 14 à 16
   patterns ; places de patterns dans les styles du test 100 bots : boîte 359
-  (59 constructions étendues, 26 contre-constructions), cône-édition 588 (81,
-  55), rush 553 (72, 52) ; 3 300 décisions de contre-construction sur 56 452
-  décisions engagées (5,84 %), 3 814 décisions de constructions étendues,
+  (59 constructions étendues, 26 contre-constructions), cône-édition 553 (72,
+  52), rush 588 (81, 55) ; 3 300 décisions de contre-construction sur 56 452
+  décisions engagées (5,84 %), 3 839 décisions de constructions étendues,
   13 177 sélections de contre-construction et 617 sélections de construction
   étendue dans la boucle ; test 100 bots : 1 800 ticks, 180 000 mises à jour
-  cerveau, cerveau moyen 0,0003 ms/bot, tick moyen 0,0308 ms, p99 0,0662 ms,
-  max 0,0730 ms, 0 report.
+  cerveau, cerveau moyen 0,0003 ms/bot, tick moyen 0,0314 ms, p99 0,0667 ms,
+  max 0,0992 ms, 0 report.
 
 ## 8. Vérification
 
@@ -657,7 +670,8 @@ Le test portable unique (`tools/tests/custombots/run_tests.sh`) couvre :
   tir ou 0,45 s, aucun tir dans un mur), poursuite d'un ennemi qui fuit ou
   monte avec mur latéral et sortie de boîte, défense de hauteur (cône, mur de
   bord, contre-rampe, descente seulement sous pression ou stock sous 30),
-  seuils de soin par rôle (48 / 45 / 40 PV), sorties propres (`NoMaterials`,
+  seuils de soin par rôle (bornes variables par graine, 40 PV de socle),
+  sorties propres (`NoMaterials`,
   `LowHealth`, `OutOfReach`, `ThirdParty`), robustesse (aucun geste sans
   cible ou matériau, aucun tir sans arme ou sur un allié) ; grille de 15
   décisions par style : boîte 13 défenses (86,7 %) et 3 soins (20,0 %),
@@ -669,16 +683,16 @@ Le test portable unique (`tools/tests/custombots/run_tests.sh`) couvre :
   décisions engagées, des contre-constructions et des constructions étendues
   (décisions et sélections de la boucle), répartition des places de patterns
   par rôle, moyenne sous 0,05 ms par tick, p99 et max sous le budget de
-  15 ms. Run final : 100 bots, 1 800 ticks, 180 000 mises à jour cerveau,
-  cerveau moyen 0,0003 ms/bot, tick moyen 0,0308 ms, p99 0,0662 ms, max
-  0,0730 ms, budget 15 ms, 0 report. Décisions de style sur 1 800 ticks :
+  15 ms. Run final v3.0.0-beta.1 : 100 bots, 1 800 ticks, 180 000 mises à jour cerveau,
+  cerveau moyen 0,0003 ms/bot, tick moyen 0,0314 ms, p99 0,0667 ms, max
+  0,0992 ms, budget 15 ms, 0 report. Décisions de style sur 1 800 ticks :
   boîte 43 200 boucles, 12 511 défenses (29,0 %), 5 040 soins (11,7 %),
   5 635 tirs ; cône/édition 66 600 boucles, 10 822 défenses (16,2 %),
   6 788 soins (10,2 %), 9 310 tirs ; rush 70 200 boucles, 11 095 défenses
   (15,8 %), 6 980 soins (9,9 %), 10 544 tirs. Places de patterns : boîte 359
-  (59 constructions étendues, 26 contre-constructions), cône-édition 588
-  (81, 55), rush 553 (72, 52). Décisions engagées : 3 300
-  contre-constructions sur 56 452 (5,84 %), 3 814 constructions étendues ;
+  (59 constructions étendues, 26 contre-constructions), cône-édition 553
+  (72, 52), rush 588 (81, 55). Décisions engagées : 3 300
+  contre-constructions sur 56 452 (5,84 %), 3 839 constructions étendues ;
   boucle : 13 177 sélections de contre-construction et 617 de construction
   étendue. Le résultat final est reporté au CHANGELOG.
 

@@ -1,7 +1,7 @@
 # 03 — Combat, Turbo-Build et prise de boîte
 
 > [!WARNING]
-> **Projet en alpha — en construction et en test. Rien n'est garanti.** Les fonctionnalités décrites ici peuvent être incomplètes ou changer ; le comportement en jeu n'est pas garanti.
+> **Projet en bêta — en construction et en test. Rien n'est garanti.** Les fonctionnalités décrites ici peuvent être incomplètes ou changer ; le comportement en jeu n'est pas garanti.
 
 Code : `CustomBotsCombat.h/.cpp`. Paramètres : section `combat` de
 `bots_config.json`. Mémoire de cible stockée dans `FCombatMemory`
@@ -19,7 +19,7 @@ CustomBots ne sont plus réservées aux bots Core : le wrapper
 (`bNativeBridge`) reçoit le même `SetCustomBotsDirective` toutes les 0,20 s et
 applique le même cerveau au pawn Phoebe **dès le départ de la manche** :
 l'échauffement, le bus, le vol de départ, la chute et le parachute sont
-pilotés par CustomBots (`ShouldTakeOverNative`). Le tick du manager suivant
+pilotés par CustomBots. Le tick du manager suivant
 `OnNativeConfigured` appelle `StopNativeBrain()` (`StopLogic` avec `Reason`)
 et prend le pawn en main sans attendre le sol ; si l'arrêt n'est pas encore
 confirmé, la propriété reste tenue (`bNativeTakenOver`), `RunBehaviorTree`
@@ -33,8 +33,7 @@ possédés ; toute relance par le jeu (faille, tremplin, respawn, réanimation,
 `RefreshNative`. La propriété est conservée après une mort (`OnNativePawnLost`)
 et le pawn suivant est repris immédiatement ; seuls `enabled: false`, la fin de
 manche (release `endgame`) ou un bot en surplus rendent la main à Epic, qui
-reçoit alors `StartNativeBrain` (`BridgeKeepsNativeFlight` renvoie vrai pour
-tout pawn possédé). CustomBots pilote le pawn avec son inventaire natif
+reçoit alors `StartNativeBrain` (le pont garde la main sur tout pawn possédé). CustomBots pilote le pawn avec son inventaire natif
 importé avec les GUIDs du jeu (pioche, armes, soins, utilitaires, pièges,
 munitions, matériaux : aucun item natif supprimé ni recréé). Toutes les règles
 de ce document s'appliquent en 1:1 : ciblage joueurs et autres bots, rush
@@ -780,7 +779,7 @@ mettre `boxEditEnabled: false` pour la désactiver. `BoxEditPoint` reste le
 helper de point de visée de la prise de boîte. La compilation et les tests
 portables sont faits par la CI ; aucun boot en match n'a été réalisé ici.
 
-## 6. Build fight (bibliothèque de patterns et boucle de combat, v2.12.0)
+## 6. Build fight (bibliothèque de patterns et boucle de combat, v3.0.0-beta.1)
 
 Module `CustomBotsBuildFight.h/.cpp` et exécuteur `CustomBotsBuildFightTick`
 dans le contrôleur de base, détaillés dans
@@ -845,8 +844,8 @@ d'une pièce endommagée passent par les accesseurs natifs existants, sous
 `WITH_SERVER_CODE`, sans nouvelle API versionnée. Les logs de debug par
 pattern restent absents.
 
-**Techniques avancées (v2.9.0)** : les mêmes 7 modes, 28 patterns et
-15 540 combinaisons, avec la même file de poses, portent six techniques :
+**Techniques avancées (v2.9.0)** : les mêmes 7 modes et la même file de poses,
+avec les 18 patterns et 10 000 combinaisons de l'époque, portent six techniques :
 **tunnel** du style rush en défense sous le feu (murs latéraux droit et
 gauche, toit, mur et rampe avant, puis poussée et saut) ; **box fight**
 avec boîte complète (4 murs + toit cône ou toit plat, sol existant, ni rampe
@@ -910,7 +909,7 @@ mur de bord du côté libre et cône attribué par graine sans se marcher
 dessus. Compteur `CustomTeamProtections` incrémenté à chaque file de
 protection acceptée. Preuves portables v2.11.0 : 18 patterns, 10 000
 combinaisons, 7 modes et 3 rôles inchangés ; profils distincts dans le test
-100 bots : boîte 24/24, cône-édition 39/39, rush 37/37 ; 120 000 protections
+100 bots : boîte 24/24, cône-édition 37/37, rush 39/39 ; 120 000 protections
 d'équipier (30 000 protect-mate, 30 000 cover-downed, 30 000 cover-healing,
 30 000 high-ground-spread) et 60 000 casses de pièce ennemie ; test portable
 final : 100 bots, 1 800 ticks, 180 000 mises à jour cerveau, cerveau moyen
@@ -923,7 +922,9 @@ passe à **28 patterns** et **15 540 combinaisons** (28 types × 555
 variantes). Six constructions étendues : **double rampe** parallèle ou en
 éventail, **rampe et mur latéral** au rush à découvert, **cône-saut** (cône
 puis rampe), **coin de boîte** (deux murs perpendiculaires puis toit),
-**couverture de sortie** (mur devant puis mur latéral avec poussée) et
+**couverture de sortie** (mur devant puis mur latéral avec poussée ; en
+boîte fermée, l'action de sortie reste l'ouverture `EditWallWindow` puis la
+poussée) et
 **surcroît de hauteur** (cône au-dessus d'une rampe déjà posée quand
 l'adversaire gagne du terrain). Quatre contre-constructions choisies sur la
 pièce adverse réelle déjà détectée : **anti-boîte** (`AntiBox`, casse du mur
@@ -939,14 +940,14 @@ garde 8 patterns obligatoires et tire 6 à 8 patterns parmi 20 optionnels (14 à
 16 patterns par bot), donc les bots ne jouent pas tous les mêmes nouveaux
 patterns. Preuves portables v2.12.0 : 28 patterns, 15 540 combinaisons ;
 places de patterns dans les styles du test 100 bots : boîte 359 (59
-constructions étendues, 26 contre-constructions), cône-édition 588 (81, 55),
-rush 553 (72, 52) ; 3 300 décisions de contre-construction sur 56 452
-décisions engagées (5,84 %), 3 814 décisions de constructions étendues,
+constructions étendues, 26 contre-constructions), cône-édition 553 (72, 52),
+rush 588 (81, 55) ; 3 300 décisions de contre-construction sur 56 452
+décisions engagées (5,84 %), 3 839 décisions de constructions étendues,
 13 177 sélections de contre-construction et 617 sélections de construction
 étendue dans la boucle ; 100 bots, 1 800 ticks, 180 000 mises à jour
-cerveau, cerveau moyen 0,0003 ms/bot, tick moyen 0,0308 ms, p99 0,0662 ms,
-max 0,0730 ms, budget 15 ms, 0 report ; profils distincts 24/24 boîte,
-39/39 cône-édition, 37/37 rush ; 120 000 protections d'équipier et 60 000
+cerveau, cerveau moyen 0,0003 ms/bot, tick moyen 0,0314 ms, p99 0,0667 ms,
+max 0,0992 ms, budget 15 ms, 0 report ; profils distincts 24/24 boîte,
+37/37 cône-édition, 39/39 rush ; 120 000 protections d'équipier et 60 000
 casses de pièce ennemie.
 
 ## 12. Chasse aux boss et sbires MANG (v1.4.0)

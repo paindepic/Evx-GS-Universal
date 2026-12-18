@@ -871,10 +871,6 @@ namespace
         Check(ShouldStopRushRamp(true, 1, 3) && ShouldStopRushRamp(false, 3, 3) && !ShouldStopRushRamp(false, 1, 3), "rush ramp stop rules", __LINE__);
         Check(Near(RushRampHeightUnits(3), 1152.0f), "three levels = 1152 uu", __LINE__);
         Check(RushRampLevelsToTarget(0.0f, 3) == 0 && RushRampLevelsToTarget(100.0f, 3) == 1 && RushRampLevelsToTarget(5000.0f, 2) == 2, "ramp demand capped", __LINE__);
-        const FBuildStep Chain = BuildRushRampStep(0, 3, false, 0);
-        Check(Chain.NumPieces == 3 && ContainsPieceKind(Chain, EBuildPieceKind::Ramp) && ContainsPieceKind(Chain, EBuildPieceKind::Wall)
-            && ContainsPieceKind(Chain, EBuildPieceKind::Floor), "rush chain is ramp + wall + floor", __LINE__);
-        Check(BuildRushRampStep(3, 3, false, 0).NumPieces == 0, "no rush piece above the max height", __LINE__);
     }
 
     void TestBuildPatternLibrary()
@@ -962,7 +958,7 @@ namespace
         {
             const uint32_t Seed = BuildSeedForBot(Bot, MatchSeed);
             const FBuildStyle Style = BuildStyleForBot(Seed);
-            Check(Style.PatternCount >= 8 && Style.PatternCount <= BuildStyleMaxPatterns, "style subset size", __LINE__);
+            Check(Style.PatternCount >= 14 && Style.PatternCount <= BuildStyleMaxPatterns, "style subset size", __LINE__);
             Check(StyleHasPattern(Style, EBuildPatternKind::RetreatBox) && StyleHasPattern(Style, EBuildPatternKind::RushRampWallRamp)
                 && StyleHasPattern(Style, EBuildPatternKind::ConeOnSelf), "style keeps box rush and cone", __LINE__);
             Check(StyleHasPattern(Style, EBuildPatternKind::WallWindowEdit) && StyleHasPattern(Style, EBuildPatternKind::EnemyConeEdit)
@@ -1641,9 +1637,6 @@ namespace
     {
         using namespace CustomBots;
         Check(static_cast<int32_t>(EBuildMaterialPressure::Count) == 3, "material pressure count", __LINE__);
-        Check(std::wstring(BuildMaterialPressureName(EBuildMaterialPressure::FastExchange)) == L"fast"
-            && std::wstring(BuildMaterialPressureName(EBuildMaterialPressure::Sustained)) == L"sustained"
-            && std::wstring(BuildMaterialPressureName(EBuildMaterialPressure::Heavy)) == L"heavy", "material pressure names", __LINE__);
 
         FBuildStyle BoxStyle;
         FBuildStyle RushStyle;
@@ -1859,17 +1852,8 @@ namespace
         HealSideMemory.bSameAttacker = true;
         HealSideMemory.TimeSinceDamage = 0.1f;
         const FBuildFightLoopDecision HealSideLoop = ChooseBuildFightLoop(HealSide, HealSideMemory, ConeStyle, 25.0f, 4500.0f);
-        Check(HealSideLoop.bHeal && HealSideLoop.Pattern == EBuildPatternKind::RetreatBox && HealSideLoop.bSideWall,
-            "heal in the box keeps the exposed side covered", __LINE__);
-        const FBuildStep SideRight = BuildSideWallStep(1);
-        const FBuildStep SideLeft = BuildSideWallStep(3);
-        const FBuildStep SideDefault = BuildSideWallStep(0);
-        Check(SideRight.NumPieces == 1 && SideRight.Pieces[0].Kind == EBuildPieceKind::Wall && SideRight.Pieces[0].Orientation == 1
-            && SideRight.Pieces[0].Forward == 0 && SideRight.Pieces[0].Right == 0 && SideRight.Pieces[0].Level == 0,
-            "right lateral wall on the current cell", __LINE__);
-        Check(SideLeft.NumPieces == 1 && SideLeft.Pieces[0].Kind == EBuildPieceKind::Wall && SideLeft.Pieces[0].Orientation == 3
-            && SideDefault.NumPieces == 1 && SideDefault.Pieces[0].Orientation == 1, "left lateral wall and default side", __LINE__);
-        Check(SideRight.Move == EBuildMove::Hold && SideRight.PieceDelay <= 0.10f, "lateral wall quick hold beat", __LINE__);
+        Check(HealSideLoop.bHeal && HealSideLoop.Pattern == EBuildPatternKind::RetreatBox && !HealSideLoop.bSideWall,
+            "heal in the box adds no duplicate lateral wall to its four walls", __LINE__);
 
         // Tactical material through the loop: heavy recent damage uses metal, fast shotgun exchange uses wood, stocks bound it.
         FBuildFightSituation Hit;
@@ -1924,16 +1908,13 @@ namespace
         using namespace CustomBots;
         // Style combat profile: one existing role, no new style and no duplicated data.
         Check(static_cast<int32_t>(EBuildFightExitReason::Count) == 5, "exit reason count", __LINE__);
-        Check(std::wstring(BuildFightExitReasonName(EBuildFightExitReason::NoMaterials)) == L"no-materials"
-            && std::wstring(BuildFightExitReasonName(EBuildFightExitReason::LowHealth)) == L"low-health"
-            && std::wstring(BuildFightExitReasonName(EBuildFightExitReason::OutOfReach)) == L"out-of-reach"
-            && std::wstring(BuildFightExitReasonName(EBuildFightExitReason::ThirdParty)) == L"third-party"
-            && std::wstring(BuildFightExitReasonName(EBuildFightExitReason::None)) == L"none", "exit reason names", __LINE__);
         const FBuildStyleCombatProfile BoxProfile = BuildStyleCombatProfile(EBuildStyleRole::Box, 0x1111u);
         const FBuildStyleCombatProfile ConeProfile = BuildStyleCombatProfile(EBuildStyleRole::ConeEdit, 0x2222u);
         const FBuildStyleCombatProfile RushProfile = BuildStyleCombatProfile(EBuildStyleRole::Rush, 0x3333u);
         Check(BoxProfile.Role == EBuildStyleRole::Box && ConeProfile.Role == EBuildStyleRole::ConeEdit && RushProfile.Role == EBuildStyleRole::Rush,
             "profile keeps its style role", __LINE__);
+        Check(Near(BuildFightHealThreshold(60.0f, 0.60f), 70.0f) && Near(BuildFightHealThreshold(25.0f, 0.60f), 50.0f),
+            "heal threshold follows the configured box threshold", __LINE__);
         Check(BoxProfile.EngageDistanceScale < ConeProfile.EngageDistanceScale && ConeProfile.EngageDistanceScale < RushProfile.EngageDistanceScale
             && BoxProfile.EngageDistanceScale >= 0.82f && BoxProfile.EngageDistanceScale <= 0.88f
             && ConeProfile.EngageDistanceScale >= 0.97f && ConeProfile.EngageDistanceScale <= 1.03f
@@ -2110,8 +2091,8 @@ namespace
         ChaseMemory.TimeSinceLastShot = 1.0f;
         const FBuildFightLoopDecision ChaseRush = ChooseBuildFightLoop(Chase, ChaseMemory, RushStyle, 25.0f, 4500.0f);
         Check(ChaseRush.Mode == EBuildFightMode::Height && ChaseRush.bPursue && ChaseRush.bTakeHeight && ChaseRush.bBuildPiece
-            && ChaseRush.bSideWall && ChaseRush.Pattern == EBuildPatternKind::RushRampWallRamp && !ChaseRush.bDescend,
-            "fleeing enemy: rush follows with a ramp and a lateral wall", __LINE__);
+            && !ChaseRush.bSideWall && ChaseRush.Pattern == EBuildPatternKind::RushRampWallRamp && !ChaseRush.bDescend,
+            "fleeing enemy: rush follows with its ramp and built-in lateral wall, no duplicate", __LINE__);
         const FBuildFightLoopDecision ChaseCone = ChooseBuildFightLoop(Chase, ChaseMemory, ConeStyle, 25.0f, 4500.0f);
         const auto IsPursuitPattern = [](const FBuildFightLoopDecision& L)
         {
@@ -2570,8 +2551,8 @@ namespace
         Exposed.HeldWeapon = EHeldWeapon::Shotgun;
         const FBuildFightLoopDecision SideWallLoop = ChooseBuildFightLoop(Exposed, Memory, SideWallStyle, 25.0f, 4500.0f);
         Check(StyleHasPattern(SideWallStyle, EBuildPatternKind::RampSideWall) && SideWallLoop.Mode == EBuildFightMode::Rush
-            && SideWallLoop.Pattern == EBuildPatternKind::RampSideWall && SideWallLoop.bBuildPiece && SideWallLoop.bTakeHeight,
-            "ramp and side wall answer an exposed rush", __LINE__);
+            && SideWallLoop.Pattern == EBuildPatternKind::RampSideWall && SideWallLoop.bBuildPiece && SideWallLoop.bTakeHeight
+            && !SideWallLoop.bSideWall, "ramp and side wall answer an exposed rush without a duplicate lateral wall", __LINE__);
 
         // Partial box while reloading and covered exit under fire.
         const FBuildStyle CornerStyle = FindStyle(EBuildPatternKind::BoxCorner);
@@ -2591,7 +2572,7 @@ namespace
         UnderFire.Health = 80.0f;
         const FBuildFightLoopDecision ExitCoverLoop = ChooseBuildFightLoop(UnderFire, Memory, ExitStyle, 25.0f, 4500.0f);
         Check(StyleHasPattern(ExitStyle, EBuildPatternKind::ExitCover) && ExitCoverLoop.Mode == EBuildFightMode::Defense
-            && ExitCoverLoop.Pattern == EBuildPatternKind::ExitCover && ExitCoverLoop.bBuildPiece,
+            && ExitCoverLoop.Pattern == EBuildPatternKind::ExitCover && ExitCoverLoop.bBuildPiece && !ExitCoverLoop.bSideWall,
             "exit cover puts a wall ahead then a lateral wall under fire", __LINE__);
 
         // Counter-constructions chosen from the real detected enemy piece.
@@ -2612,8 +2593,16 @@ namespace
         TunnelingMemory.bEnemyRushing = true;
         const FBuildFightLoopDecision AntiTunnelLoop = ChooseBuildFightLoop(Tunneling, TunnelingMemory, AntiTunnelStyle, 25.0f, 4500.0f);
         Check(StyleHasPattern(AntiTunnelStyle, EBuildPatternKind::AntiTunnel) && AntiTunnelLoop.Mode == EBuildFightMode::Rush
-            && AntiTunnelLoop.Pattern == EBuildPatternKind::AntiTunnel && AntiTunnelLoop.bBuildPiece && !AntiTunnelLoop.bEdit,
-            "anti-tunnel cuts the enemy tunnel with a wall and a ramp", __LINE__);
+            && AntiTunnelLoop.Pattern == EBuildPatternKind::AntiTunnel && AntiTunnelLoop.bBuildPiece && !AntiTunnelLoop.bEdit
+            && !AntiTunnelLoop.bSideWall, "anti-tunnel cuts the enemy tunnel with a wall and a ramp", __LINE__);
+        FBuildFightSituation ThinTunnel = Tunneling;
+        ThinTunnel.Wood = 9;
+        ThinTunnel.Stone = 9;
+        ThinTunnel.Metal = 9;
+        ThinTunnel.Materials = 27;
+        const FBuildFightDecision ThinTunnelDecision = ChooseBuildPattern(ThinTunnel, AntiTunnelStyle, 0, EBuildPhase::Light, 8, 4500.0f, 10, 25.0f, 0.0f, 0.1f);
+        Check(ThinTunnelDecision.bEngage && ThinTunnelDecision.Kind == EBuildPatternKind::WallWindowEdit && ThinTunnelDecision.MaterialKind == -1
+            && ThinTunnelDecision.Action == EBuildAction::EditWallWindow, "no payable material falls back to the free wall window edit", __LINE__);
         const FBuildStyle CounterRampStyle = FindStyle(EBuildPatternKind::CounterRamp);
         FBuildFightSituation Ramping = Base;
         Ramping.EnemyDistance = 700.0f;
@@ -2625,6 +2614,14 @@ namespace
         Check(StyleHasPattern(CounterRampStyle, EBuildPatternKind::CounterRamp) && CounterRampLoop.Mode == EBuildFightMode::Height
             && CounterRampLoop.Pattern == EBuildPatternKind::CounterRamp && CounterRampLoop.bBuildPiece && CounterRampLoop.bTakeHeight,
             "counter-ramp cones then ramps above the enemy ramp", __LINE__);
+        FBuildFightSituation Thin = Ramping;
+        Thin.Wood = 9;
+        Thin.Stone = 9;
+        Thin.Metal = 9;
+        Thin.Materials = 27;
+        const FBuildFightDecision ThinDecision = ChooseBuildPattern(Thin, CounterRampStyle, 0, EBuildPhase::Light, 8, 4500.0f, 10, 25.0f, 0.0f, 0.1f);
+        Check(ThinDecision.bEngage && ThinDecision.Kind == EBuildPatternKind::EnemyRampEdit && ThinDecision.MaterialKind == -1
+            && ThinDecision.Action == EBuildAction::EditEnemyRamp, "no payable material falls back to the free enemy ramp edit", __LINE__);
         const FBuildStyle AntiConeStyle = FindStyle(EBuildPatternKind::AntiCone);
         FBuildFightSituation ConeBlock = Base;
         ConeBlock.EnemyDistance = 700.0f;
@@ -2668,7 +2665,7 @@ namespace
             bAllNewKinds = bAllNewKinds || NewKindsPerBot[Lane] == 10;
         }
         Check(bVariedNewKinds && bAnyNewKind && !bAllNewKinds, "new patterns are optional and vary per bot", __LINE__);
-        Check(KindPresent[0] + KindPresent[1] + KindPresent[2] + KindPresent[3] > 0, "counter kinds appear across bot styles", __LINE__);
+        Check(KindPresent[0] > 0 && KindPresent[1] > 0 && KindPresent[2] > 0 && KindPresent[3] > 0, "every counter kind appears across bot styles", __LINE__);
     }
 
     void TestLoad100Bots()
@@ -2957,13 +2954,13 @@ namespace
             RoleLoops[2], RoleDefense[2], RolePercent(RoleDefense[2], RoleLoops[2]), RoleHeal[2], RolePercent(RoleHeal[2], RoleLoops[2]), RoleShots[2],
             RoleLoops[1], RoleDefense[1], RolePercent(RoleDefense[1], RoleLoops[1]), RoleHeal[1], RolePercent(RoleHeal[1], RoleLoops[1]), RoleShots[1]);
         std::printf("Load style profiles: box %d bots distinct %d; cone-edit %d bots distinct %d; rush %d bots distinct %d; team protections %d (protect %d, downed %d, healing %d, high-ground %d), enemy breaks %d\n",
-            RoleCounts[0], RoleDistinctProfiles[0], RoleCounts[1], RoleDistinctProfiles[1], RoleCounts[2], RoleDistinctProfiles[2],
+            RoleCounts[0], RoleDistinctProfiles[0], RoleCounts[2], RoleDistinctProfiles[2], RoleCounts[1], RoleDistinctProfiles[1],
             TeamProtections, TeamProtectMate, TeamCoverDowned, TeamCoverHealing, TeamHighGround, TeamBreaks);
         const int32_t CounterBasisPoints = TotalDecisions > 0 ? (CounterDecisions * 10000) / TotalDecisions : 0;
         std::printf("Load pattern mix: box %d slots (extended %d, counters %d) counter decisions %d extended decisions %d; cone-edit %d slots (extended %d, counters %d) counter decisions %d extended decisions %d; rush %d slots (extended %d, counters %d) counter decisions %d extended decisions %d\n",
             RolePatternSlots[0], RoleConstructionSlots[0], RoleCounterSlots[0], RoleCounterDecisions[0], RoleConstructionDecisions[0],
-            RolePatternSlots[1], RoleConstructionSlots[1], RoleCounterSlots[1], RoleCounterDecisions[1], RoleConstructionDecisions[1],
-            RolePatternSlots[2], RoleConstructionSlots[2], RoleCounterSlots[2], RoleCounterDecisions[2], RoleConstructionDecisions[2]);
+            RolePatternSlots[2], RoleConstructionSlots[2], RoleCounterSlots[2], RoleCounterDecisions[2], RoleConstructionDecisions[2],
+            RolePatternSlots[1], RoleConstructionSlots[1], RoleCounterSlots[1], RoleCounterDecisions[1], RoleConstructionDecisions[1]);
         std::printf("Load pattern share: %d counter decisions of %d engaged (%.2f%%), %d extended construction decisions, loop counter patterns %d, loop extended patterns %d\n",
             CounterDecisions, TotalDecisions, static_cast<double>(CounterBasisPoints) / 100.0, ConstructionDecisions, LoopCounterDecisions, LoopConstructionDecisions);
         Check(TeamProtections > 0 && TeamProtectMate > 0 && TeamCoverDowned > 0 && TeamCoverHealing > 0 && TeamHighGround > 0 && TeamBreaks > 0,
@@ -3044,17 +3041,6 @@ namespace
         Check(IsEpicNativeBrainAllowed(true, true, false), "surplus native bot stays on Epic's tree", __LINE__);
         Check(!IsEpicNativeBrainAllowed(true, false, true), "taken-over pawn never runs Epic's tree", __LINE__);
         Check(!IsEpicNativeBrainAllowed(true, true, true), "taken-over pawn never runs Epic's tree as surplus", __LINE__);
-        Check(!IsEpicNativeBrainAllowed(false, false, true), "taken-over pawn with CustomBots off waits for the hand-back", __LINE__);
-        Check(BridgeKeepsNativeFlight(true, true, false), "taken-over skydive stays with CustomBots", __LINE__);
-        Check(!BridgeKeepsNativeFlight(false, true, false), "skydive before take-over stays with Epic", __LINE__);
-        Check(BridgeKeepsNativeFlight(true, false, false), "taken-over grounded pawn stays with CustomBots", __LINE__);
-        Check(BridgeKeepsNativeFlight(true, true, true), "taken-over aircraft stays with CustomBots", __LINE__);
-        Check(BridgeKeepsNativeFlight(true, false, true), "taken-over warmup/bus pawn never goes back to Epic", __LINE__);
-        Check(ShouldTakeOverNative(true, false), "CustomBots on: take over from the start", __LINE__);
-        Check(!ShouldTakeOverNative(false, false), "CustomBots off: no takeover", __LINE__);
-        Check(!ShouldTakeOverNative(true, true), "surplus native bot stays with Epic", __LINE__);
-        Check(NativeKeepsOwnershipAfterPawnLoss(true), "ownership held across death/respawn while enabled", __LINE__);
-        Check(!NativeKeepsOwnershipAfterPawnLoss(false), "ownership released when disabled", __LINE__);
     }
 
     void TestPlayerCombatAndTakeover()
@@ -3116,18 +3102,6 @@ namespace
         Check(RushRampLevelsToTarget(100.0f, 3) == 1, "one level for a low target", __LINE__);
         Check(RushRampLevelsToTarget(800.0f, 3) == 3, "ramp demand capped at three levels", __LINE__);
         Check(RushRampLevelsToTarget(5000.0f, 2) == 2, "ramp demand never passes maxRampFloors", __LINE__);
-        const FBuildStep Chain = BuildRushRampStep(0, 3, false, 0);
-        bool bHasRamp = false;
-        bool bHasWall = false;
-        bool bHasFloor = false;
-        for (int32_t Index = 0; Index < Chain.NumPieces; ++Index)
-        {
-            bHasRamp = bHasRamp || Chain.Pieces[Index].Kind == EBuildPieceKind::Ramp;
-            bHasWall = bHasWall || Chain.Pieces[Index].Kind == EBuildPieceKind::Wall;
-            bHasFloor = bHasFloor || Chain.Pieces[Index].Kind == EBuildPieceKind::Floor;
-        }
-        Check(Chain.NumPieces == 3 && bHasRamp && bHasWall && bHasFloor, "rush chain is ramp + wall + floor", __LINE__);
-        Check(BuildRushRampStep(3, 3, false, 0).NumPieces == 0, "no rush piece above the max height", __LINE__);
         FBuildFightSituation RushSituation;
         RushSituation.EnemyDistance = 900.0f;
         RushSituation.bEnemyVisible = true;
@@ -3683,7 +3657,7 @@ void TestPass4SeasonGameplay()
     void TestPass5StabilityAndDiagnostics()
     {
         using namespace CustomBots;
-        Check(std::wstring(VersionName()) == L"2.12.0", "version 2.12.0", __LINE__);
+        Check(std::wstring(VersionName()) == L"3.0.0-beta.1", "version 3.0.0-beta.1", __LINE__);
         FMatchSummary Summary;
         Summary.MatchSeed = 0x5EED0000u;
         Summary.DurationSeconds = 612.0f;
@@ -3702,7 +3676,7 @@ void TestPass4SeasonGameplay()
         Summary.ObjectiveCompletions[static_cast<int32_t>(ESeasonObjective::Eliminations)] = 2;
         Summary.ObjectiveCompletions[static_cast<int32_t>(ESeasonObjective::Chest)] = 1;
         const std::wstring SummaryLine = FormatMatchSummaryLine(Summary).ToStdString();
-        Check(SummaryLine.find(L"v2.12.0") != std::wstring::npos, "summary line has version", __LINE__);
+        Check(SummaryLine.find(L"v3.0.0-beta.1") != std::wstring::npos, "summary line has version", __LINE__);
         Check(SummaryLine.find(L"seed 0x5EED0000") != std::wstring::npos, "summary line has seed", __LINE__);
         Check(SummaryLine.find(L"duration 612s") != std::wstring::npos, "summary line has duration", __LINE__);
         Check(SummaryLine.find(L"100 bots") != std::wstring::npos, "summary line has bots", __LINE__);

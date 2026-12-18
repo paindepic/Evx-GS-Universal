@@ -67,27 +67,4 @@ namespace FortCompat
         return !bNativeTakenOver && (!bCustomBotsEnabled || bNativeSurplus);
     }
 
-    // Native Phoebe bridge: once the bridge owns the pawn, Epic's tree never takes it back: warmup, bus, flight,
-    // skydive, glide, rift, launch pad, respawn or revive all stay with the CustomBots brain. Only death, the end of
-    // the match or enabled: false ends the ownership.
-    inline bool BridgeKeepsNativeFlight(bool bNativeTakenOver, bool bSkydivingOrParachute, bool bInAircraft)
-    {
-        (void)bSkydivingOrParachute;
-        (void)bInAircraft;
-        return bNativeTakenOver;
-    }
-
-    // Native Phoebe bridge: the bot is taken over from the start of the round (warmup, bus, flight), as long as
-    // CustomBots is on and the bot is not a surplus one over the limit.
-    inline bool ShouldTakeOverNative(bool bCustomBotsEnabled, bool bNativeSurplus)
-    {
-        return bCustomBotsEnabled && !bNativeSurplus;
-    }
-
-    // Native Phoebe bridge: on death the ownership stays held until the match ends or CustomBots is disabled; the
-    // next pawn (respawn, revive) is taken over again by the same wrapper without handing anything to Epic.
-    inline bool NativeKeepsOwnershipAfterPawnLoss(bool bCustomBotsEnabled)
-    {
-        return bCustomBotsEnabled;
-    }
 }

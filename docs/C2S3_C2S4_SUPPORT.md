@@ -221,7 +221,7 @@ choix du fallback de toast de quête (`SelfCompletedUpdatedQuest` /
 `ServerSelectMutatorItem` ; il valide aussi les helpers de la bêta
 `v2.0.0-beta.1` (`ShouldUseBaseDefensiveBuild`,
 `ShouldUseBaseOpportunisticLoot`, `ShouldLogBotStatus`,
-`IsEpicNativeBrainAllowed`, `BridgeKeepsNativeFlight`), les compteurs
+`IsEpicNativeBrainAllowed`), les compteurs
 `alive/kills/builds/storm deaths` de `FormatMatchCounters` et
 `BuildSeedForBot` (slot dans l'octet bas, graine de manche différente →
 patterns différents) ; il valide aussi le JSON d'exemple. Résultat attendu :
@@ -309,11 +309,10 @@ disponible ; garder les logs de boot et de match.
   n'autorise le BT Epic que si le pont ne possède pas le pawn (CustomBots
   coupé ou bot en surplus) ; un pawn pris en main ne rend jamais la main au BT
   avant la mort, la fin de match ou la désactivation.
-  `BridgeKeepsNativeFlight` garde un pawn pris en main remis en
-  chute/parachute (faille, tremplin) sous le vol CustomBots
-  (`BeginFreeFalling`) au lieu de le rendre à Epic. L'échauffement, le bus et
-  le saut initial restent Epic (ressources moteur) ; au sol, le CustomBot
-  décide jusqu'à la fin de manche.
+  Un pawn pris en main remis en chute/parachute (faille, tremplin) reste sous
+  le vol CustomBots (`BeginFreeFalling`) au lieu d'être rendu à Epic.
+  CustomBots prend le pawn dès l'échauffement, le bus, le vol et le
+  parachute, et pilote le saut du bus et la descente vers le POI choisi.
 - **Par build** : 10.40 (pawns Core, aucun pont natif) ; 12.x (pont Phoebe) ;
   13.40/14.60 (mêmes hooks de ramassage/mutateurs/indicateurs, `Car` en
   véhicule, mêmes capacités CustomBots par présence/réflexion). Les variantes

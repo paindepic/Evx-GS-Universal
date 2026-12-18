@@ -80,8 +80,6 @@ namespace CustomBots
         AntiCone,
         Count
     };
-    const wchar_t* PatternKindName(EBuildPatternKind Kind);
-    const wchar_t* PatternKindLabel(EBuildPatternKind Kind);
     bool IsPiecePatternKind(EBuildPatternKind Kind);
     bool IsCounterPatternKind(EBuildPatternKind Kind);
 
@@ -103,7 +101,6 @@ namespace CustomBots
         Rare,
         Epic
     };
-    const wchar_t* PatternRarityName(EPatternRarity Rarity);
 
     enum class EBuildPieceKind : uint8_t
     {
@@ -241,6 +238,8 @@ namespace CustomBots
     // around its role: two bots of the same role differ in engagement reach, pieces before the first shot and heal share,
     // while staying inside their role's bounds. No per-bot config and no duplicated style data.
     FBuildStyleCombatProfile BuildStyleCombatProfile(EBuildStyleRole Role, uint32_t Seed);
+    // Style heal threshold in the fight: the box threshold (at least 40 HP) raised by the profile's heal share.
+    float BuildFightHealThreshold(float BoxHealth, float HealShare);
 
     // Team build support (v2.11.0): duo coordination and downed/healing cover use the same pieces and queue.
     enum class ETeamBuildSupport : uint8_t
@@ -322,7 +321,6 @@ namespace CustomBots
         bool bBeingShot = false;
         bool bHasWeapon = false;
         bool bHasSniper = false;
-        bool bHasShotgun = false;
         bool bHasHealItem = false;
         bool bShotgunRush = false;
         bool bEnemyAbove = false;
@@ -376,7 +374,6 @@ namespace CustomBots
         Heavy,
         Count
     };
-    const wchar_t* BuildMaterialPressureName(EBuildMaterialPressure Pressure);
     int32_t ChooseBuildMaterial(int32_t Wood, int32_t Stone, int32_t Metal, int32_t Cost, EBuildMaterialPressure Pressure,
         bool bEnemyFar, bool bEnemyHeavyArmed);
 
@@ -384,9 +381,6 @@ namespace CustomBots
     // the match seed. Roll is in [0, 1) and only breaks ties for variety. No engine call.
     FBuildFightDecision ChooseBuildPattern(const FBuildFightSituation& Situation, const FBuildStyle& Style, int32_t PatternCounter,
         EBuildPhase Phase, int32_t Aggression, float TriggerDistance, int32_t MinMaterials, float BoxHealth, float BoxChance, float Roll);
-
-    // Rush step helper (ramp + wall + floor) at Level, capped by the build height limit.
-    FBuildStep BuildRushRampStep(int32_t Level, int32_t MaxLevel, bool bEnemyAbove, int32_t Variant);
 
     // Buildfight combat loop (docs/custom-bots/03_COMBAT_AND_TURBO_BUILDING.md and 06_BUILD_FIGHT.md).
     // The mode is chosen on every tick from the situation, the bot style and the combat memory; the loop decision
@@ -441,7 +435,6 @@ namespace CustomBots
         ThirdParty,
         Count
     };
-    const wchar_t* BuildFightExitReasonName(EBuildFightExitReason Reason);
 
     struct FBuildFightLoopDecision
     {
@@ -502,5 +495,4 @@ namespace CustomBots
     // under the height cap), and one lateral wall on the exposed side (orientation 1 right or 3 left).
     FBuildStep BuildTunnelCoverStep(uint32_t Seed);
     FBuildStep BuildRetakeHeightStep(int32_t Level, int32_t MaxLevel, uint32_t Seed);
-    FBuildStep BuildSideWallStep(uint8_t Orientation);
 }

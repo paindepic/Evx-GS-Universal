@@ -152,7 +152,7 @@ namespace
         Pattern.Timing = 0.040f + 0.006f * static_cast<float>(Fields.TimingIndex);
     }
 
-    void FinishStep(FBuildStep& Step, EBuildPatternKind Kind, const FPatternSeedFields& Fields, int32_t StepIndex, bool bConeLast)
+    void FinishStep(FBuildStep& Step, const FPatternSeedFields& Fields, int32_t StepIndex, bool bConeLast)
     {
         if (bConeLast)
         {
@@ -164,7 +164,6 @@ namespace
         {
             Step.MoveSeconds = ClampFloat(Step.MoveSeconds + 0.012f * static_cast<float>(Fields.TimingIndex % 4), 0.15f, 0.90f);
         }
-        (void)Kind;
     }
 
     void FinishPattern(FBuildPattern& Pattern, uint32_t Seed, int32_t Variant)
@@ -173,7 +172,7 @@ namespace
         for (int32_t StepIndex = 0; StepIndex < Pattern.NumSteps && StepIndex < BuildPatternMaxSteps; ++StepIndex)
         {
             FBuildStep& Step = Pattern.Steps[StepIndex];
-            FinishStep(Step, Pattern.Kind, Fields, StepIndex, true);
+            FinishStep(Step, Fields, StepIndex, true);
         }
     }
 
@@ -270,89 +269,6 @@ namespace
 
 namespace CustomBots
 {
-    const wchar_t* PatternKindName(EBuildPatternKind Kind)
-    {
-        switch (Kind)
-        {
-        case EBuildPatternKind::SimpleWall: return L"simple_wall";
-        case EBuildPatternKind::WallRamp: return L"wall_ramp";
-        case EBuildPatternKind::RampToEnemy: return L"ramp_to_enemy";
-        case EBuildPatternKind::RampUp: return L"ramp_up";
-        case EBuildPatternKind::RampReturn: return L"ramp_return";
-        case EBuildPatternKind::CeilingBlock: return L"ceiling_block";
-        case EBuildPatternKind::FloorUnder: return L"floor_under";
-        case EBuildPatternKind::ConeOnSelf: return L"cone_on_self";
-        case EBuildPatternKind::ConeOnEnemy: return L"cone_on_enemy";
-        case EBuildPatternKind::RetreatBox: return L"retreat_box";
-        case EBuildPatternKind::DefensiveTower: return L"defensive_tower";
-        case EBuildPatternKind::RushRampWallRamp: return L"rush_ramp_wall_ramp";
-        case EBuildPatternKind::WallWindowEdit: return L"wall_window_edit";
-        case EBuildPatternKind::EnemyConeEdit: return L"enemy_cone_edit";
-        case EBuildPatternKind::EnemyRampEdit: return L"enemy_ramp_edit";
-        case EBuildPatternKind::RestoreEditedWall: return L"restore_edited_wall";
-        case EBuildPatternKind::RepairDamaged: return L"repair_damaged";
-        case EBuildPatternKind::SlowEnemy: return L"slow_enemy";
-        case EBuildPatternKind::DoubleRamp: return L"double_ramp";
-        case EBuildPatternKind::RampSideWall: return L"ramp_side_wall";
-        case EBuildPatternKind::ConeJump: return L"cone_jump";
-        case EBuildPatternKind::BoxCorner: return L"box_corner";
-        case EBuildPatternKind::ExitCover: return L"exit_cover";
-        case EBuildPatternKind::HeightSurplus: return L"height_surplus";
-        case EBuildPatternKind::AntiBox: return L"anti_box";
-        case EBuildPatternKind::AntiTunnel: return L"anti_tunnel";
-        case EBuildPatternKind::CounterRamp: return L"counter_ramp";
-        case EBuildPatternKind::AntiCone: return L"anti_cone";
-        default: return L"none";
-        }
-    }
-
-    const wchar_t* PatternKindLabel(EBuildPatternKind Kind)
-    {
-        switch (Kind)
-        {
-        case EBuildPatternKind::SimpleWall: return L"mur simple";
-        case EBuildPatternKind::WallRamp: return L"double mur-rampe";
-        case EBuildPatternKind::RampToEnemy: return L"rampe vers l'ennemi";
-        case EBuildPatternKind::RampUp: return L"rampe vers le haut";
-        case EBuildPatternKind::RampReturn: return L"rampe en retour";
-        case EBuildPatternKind::CeilingBlock: return L"plafond bloquant";
-        case EBuildPatternKind::FloorUnder: return L"plancher sous soi";
-        case EBuildPatternKind::ConeOnSelf: return L"cône sur soi";
-        case EBuildPatternKind::ConeOnEnemy: return L"cône sur l'ennemi";
-        case EBuildPatternKind::RetreatBox: return L"boîte de retraite";
-        case EBuildPatternKind::DefensiveTower: return L"tour défensive";
-        case EBuildPatternKind::RushRampWallRamp: return L"rush rampe-mur-rampe";
-        case EBuildPatternKind::WallWindowEdit: return L"édition de mur (fenêtre de tir)";
-        case EBuildPatternKind::EnemyConeEdit: return L"édition de cône adverse";
-        case EBuildPatternKind::EnemyRampEdit: return L"édition de rampe adverse";
-        case EBuildPatternKind::RestoreEditedWall: return L"repose du mur édité";
-        case EBuildPatternKind::RepairDamaged: return L"réparation d'une pièce";
-        case EBuildPatternKind::SlowEnemy: return L"ralentissement (mur et rampe latérale)";
-        case EBuildPatternKind::DoubleRamp: return L"double rampe";
-        case EBuildPatternKind::RampSideWall: return L"rampe et mur latéral";
-        case EBuildPatternKind::ConeJump: return L"cône-saut";
-        case EBuildPatternKind::BoxCorner: return L"coin de boîte";
-        case EBuildPatternKind::ExitCover: return L"couverture de sortie";
-        case EBuildPatternKind::HeightSurplus: return L"surcroît de hauteur";
-        case EBuildPatternKind::AntiBox: return L"anti-boîte";
-        case EBuildPatternKind::AntiTunnel: return L"anti-tunnel";
-        case EBuildPatternKind::CounterRamp: return L"contre-rampe";
-        case EBuildPatternKind::AntiCone: return L"anti-cône";
-        default: return L"aucun";
-        }
-    }
-
-    const wchar_t* PatternRarityName(EPatternRarity Rarity)
-    {
-        switch (Rarity)
-        {
-        case EPatternRarity::Common: return L"commune";
-        case EPatternRarity::Rare: return L"rare";
-        case EPatternRarity::Epic: return L"épique";
-        default: return L"commune";
-        }
-    }
-
     EBuildPhase BuildPhaseForAlive(int32_t AlivePlayers, int32_t LightAlive, int32_t FullAlive)
     {
         const int32_t Full = FullAlive < 0 ? 0 : FullAlive;
@@ -803,22 +719,6 @@ namespace CustomBots
         return Pattern;
     }
 
-    FBuildStep BuildRushRampStep(int32_t Level, int32_t MaxLevel, bool bEnemyAbove, int32_t Variant)
-    {
-        FBuildStep Step;
-        if (!CanRaiseRushRamp(Level, MaxLevel))
-        {
-            return Step;
-        }
-        const uint8_t Orientation = static_cast<uint8_t>(Variant & 3);
-        AddPiece(Step, EBuildPieceKind::Ramp, 0, 0, Level, Orientation);
-        AddPiece(Step, EBuildPieceKind::Wall, 0, 0, Level, 0);
-        AddPiece(Step, EBuildPieceKind::Floor, 0, 0, Level, Orientation);
-        SetMove(Step, bEnemyAbove ? EBuildMove::PushJump : EBuildMove::Push, 0.34f);
-        Step.PieceDelay = 0.08f;
-        return Step;
-    }
-
     FBuildStep BuildTunnelCoverStep(uint32_t Seed)
     {
         FBuildStep Step;
@@ -850,15 +750,6 @@ namespace CustomBots
         MoveConesLast(Step);
         SetMove(Step, EBuildMove::PushJump, 0.24f);
         Step.PieceDelay = 0.10f + 0.01f * static_cast<float>(Seed & 1u);
-        return Step;
-    }
-
-    FBuildStep BuildSideWallStep(uint8_t Orientation)
-    {
-        FBuildStep Step;
-        AddPiece(Step, EBuildPieceKind::Wall, 0, 0, 0, Orientation == 3 ? 3 : 1);
-        SetMove(Step, EBuildMove::Hold, 0.08f);
-        Step.PieceDelay = 0.06f;
         return Step;
     }
 
@@ -1071,6 +962,12 @@ namespace CustomBots
         Profile.DefenseShare = Bounds.MinDefense + (Bounds.MaxDefense - Bounds.MinDefense) * DefenseT;
         Profile.HealShare = Bounds.MinHeal + (Bounds.MaxHeal - Bounds.MinHeal) * HealT;
         return Profile;
+    }
+
+    float BuildFightHealThreshold(float BoxHealth, float HealShare)
+    {
+        const float SafeBoxHealth = ClampFloat(BoxHealth > 40.0f ? BoxHealth : 40.0f, 1.0f, 100.0f);
+        return ClampFloat(SafeBoxHealth + 10.0f * (HealShare / 0.60f), 1.0f, 100.0f);
     }
 
     const wchar_t* TeamBuildSupportName(ETeamBuildSupport Support)
@@ -1297,17 +1194,6 @@ namespace CustomBots
         return BuildPatternForCombo(Seed, Style.Combos[Index]);
     }
 
-    const wchar_t* BuildMaterialPressureName(EBuildMaterialPressure Pressure)
-    {
-        switch (Pressure)
-        {
-        case EBuildMaterialPressure::FastExchange: return L"fast";
-        case EBuildMaterialPressure::Sustained: return L"sustained";
-        case EBuildMaterialPressure::Heavy: return L"heavy";
-        default: return L"sustained";
-        }
-    }
-
     int32_t ChooseBuildMaterial(int32_t Wood, int32_t Stone, int32_t Metal, int32_t Cost, EBuildMaterialPressure Pressure,
         bool bEnemyFar, bool bEnemyHeavyArmed)
     {
@@ -1365,10 +1251,6 @@ namespace CustomBots
         {
             Total = Sum;
         }
-        else if (Total > 0)
-        {
-            Total = Total;
-        }
         const int32_t NeededMaterials = ClampInt(MinMaterials, 10, 300);
         if (Total < NeededMaterials || (!Situation.bHasWeapon && !Situation.bBeingShot))
         {
@@ -1404,6 +1286,9 @@ namespace CustomBots
         bool bForceFirst = false;
         const bool bCritical = Situation.Health <= 40.0f || (Situation.Shield <= 0.0f && Situation.Health < 100.0f);
         const bool bInFight = Situation.bBeingShot || Situation.bEnemyVisible || Situation.bEnemyRushing || Situation.EnemyDistance <= 900.0f;
+        const int32_t WoodStock = Sum > 0 ? Situation.Wood : (Situation.Materials > 0 ? Situation.Materials : 0);
+        const bool bCanPayPiece = ChooseBuildMaterial(WoodStock, Situation.Stone, Situation.Metal, BuildPieceCost, MaterialPressureOf(Situation),
+            Situation.EnemyDistance >= 1500.0f, Situation.bEnemyHeavyArmed) >= 0;
 
         // Actions on existing pieces first: they answer a block or a damaged piece immediately.
         if (Situation.bEditedWallOpen && (Situation.bBeingShot || bCritical))
@@ -1418,12 +1303,12 @@ namespace CustomBots
         }
         else if (Situation.bEnemyRampBlocks && Situation.EnemyDistance <= 1500.0f)
         {
-            AddPreferred(StyleHasPattern(Style, EBuildPatternKind::CounterRamp) ? EBuildPatternKind::CounterRamp : EBuildPatternKind::EnemyRampEdit);
+            AddPreferred(bCanPayPiece && StyleHasPattern(Style, EBuildPatternKind::CounterRamp) ? EBuildPatternKind::CounterRamp : EBuildPatternKind::EnemyRampEdit);
             bStrict = true;
         }
         else if (Situation.bEnemyWallBlocks && Situation.EnemyDistance <= 2500.0f)
         {
-            if (Situation.bEnemyRushing && !Situation.bIndoors && StyleHasPattern(Style, EBuildPatternKind::AntiTunnel))
+            if (Situation.bEnemyRushing && !Situation.bIndoors && bCanPayPiece && StyleHasPattern(Style, EBuildPatternKind::AntiTunnel))
             {
                 AddPreferred(EBuildPatternKind::AntiTunnel);
             }
@@ -1465,7 +1350,6 @@ namespace CustomBots
                 AddPreferred(EBuildPatternKind::DoubleRamp);
                 AddPreferred(EBuildPatternKind::ConeJump);
                 AddPreferred(Situation.EnemyDistance > 1000.0f ? EBuildPatternKind::DefensiveTower : EBuildPatternKind::CeilingBlock);
-                AddPreferred(EBuildPatternKind::CeilingBlock);
                 AddPreferred(EBuildPatternKind::RampUp);
             }
             if (Situation.EnemyDistance <= 260.0f)
@@ -1484,10 +1368,7 @@ namespace CustomBots
                 AddPreferred(EBuildPatternKind::RushRampWallRamp);
                 AddPreferred(EBuildPatternKind::RampSideWall);
                 AddPreferred(EBuildPatternKind::WallRamp);
-                if (!bForceFirst)
-                {
-                    bForceFirst = true;
-                }
+                bForceFirst = true;
             }
             if (Situation.bBeingShot || Situation.bEnemyRushing)
             {
@@ -1572,11 +1453,9 @@ namespace CustomBots
         int32_t MaterialKind = -1;
         if (bNeedsPieces)
         {
-            const int32_t Wood = Sum > 0 ? Situation.Wood : (Situation.Materials > 0 ? Situation.Materials : 0);
-            const bool bFar = Situation.EnemyDistance >= 1500.0f;
-            MaterialKind = ChooseBuildMaterial(Wood, Situation.Stone, Situation.Metal, BuildPieceCost, MaterialPressureOf(Situation),
-                bFar, Situation.bEnemyHeavyArmed);
-            if (bNeedsPieces && MaterialKind < 0)
+            MaterialKind = ChooseBuildMaterial(WoodStock, Situation.Stone, Situation.Metal, BuildPieceCost, MaterialPressureOf(Situation),
+                Situation.EnemyDistance >= 1500.0f, Situation.bEnemyHeavyArmed);
+            if (MaterialKind < 0)
             {
                 Decision.NextDecisionDelay = 0.25f;
                 return Decision;
@@ -1604,18 +1483,6 @@ namespace CustomBots
         case EBuildFightMode::Edit: return L"edit";
         case EBuildFightMode::Repair: return L"repair";
         case EBuildFightMode::Fallback: return L"fallback";
-        default: return L"none";
-        }
-    }
-
-    const wchar_t* BuildFightExitReasonName(EBuildFightExitReason Reason)
-    {
-        switch (Reason)
-        {
-        case EBuildFightExitReason::NoMaterials: return L"no-materials";
-        case EBuildFightExitReason::LowHealth: return L"low-health";
-        case EBuildFightExitReason::OutOfReach: return L"out-of-reach";
-        case EBuildFightExitReason::ThirdParty: return L"third-party";
         default: return L"none";
         }
     }
@@ -1815,7 +1682,7 @@ namespace CustomBots
             break;
         }
         Loop.MaxActionGap = 0.35f;
-        Loop.HealThreshold = ClampFloat(SafeBoxHealth + 10.0f * (Profile.HealShare / 0.60f), 1.0f, 100.0f);
+        Loop.HealThreshold = BuildFightHealThreshold(BoxHealth, Profile.HealShare);
         // The style's pieces go up before its first shot; the shot spacing and the line of sight guard every later one.
         const bool bFirstShotReady = State.bFirstShotFired || State.PiecesPlaced >= Profile.PiecesBeforeShot;
         const bool bBlockedByPiece = State.bOwnWallBlocks || State.bOwnConeBlocks || State.bEnemyPieceBlocks;
@@ -2223,11 +2090,13 @@ namespace CustomBots
             Loop.bPursue = false;
             Loop.bSeekAngle = false;
         }
+        const bool bPatternHasSideWall = Loop.Pattern == EBuildPatternKind::RetreatBox || Loop.Pattern == EBuildPatternKind::RushRampWallRamp
+            || Loop.Pattern == EBuildPatternKind::RampSideWall || Loop.Pattern == EBuildPatternKind::AntiTunnel
+            || Loop.Pattern == EBuildPatternKind::BoxCorner || Loop.Pattern == EBuildPatternKind::ExitCover
+            || Loop.Pattern == EBuildPatternKind::DefensiveTower;
         Loop.bSideWall = Loop.bBuildPiece && bCanPay && !Loop.bOverheadCone && !Loop.bTunnel
-            && (!Loop.bRetakeHeight || Loop.bPursue)
-            && ((Loop.Pattern != EBuildPatternKind::RetreatBox || Loop.bHeal) && Loop.Pattern != EBuildPatternKind::BoxCorner
-                && Loop.Pattern != EBuildPatternKind::ExitCover)
-            && (Situation.bReloading || (Loop.bHeal && Loop.Pattern == EBuildPatternKind::RetreatBox)
+            && (!Loop.bRetakeHeight || Loop.bPursue) && !bPatternHasSideWall
+            && (Situation.bReloading || Loop.bHeal
                 || ((Loop.Mode == EBuildFightMode::Rush || Loop.Mode == EBuildFightMode::Height) && Situation.bEnemyVisible && !bIndoor)
                 || Loop.bSeekAngle || Loop.bPursue || Loop.bHoldHeight);
         Loop.SideWallOrientation = (Style.Seed & 1u) ? 1 : 3;

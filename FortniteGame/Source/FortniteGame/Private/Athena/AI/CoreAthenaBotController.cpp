@@ -5127,6 +5127,18 @@ void FCoreAthenaBotController::Tick(float Now, float DeltaSeconds)
         NextCustomUtilityAt = 0.0f;
         NextCustomTrapAt = 0.0f;
         NextCustomRetreatBoxAt = 0.0f;
+        CustomBotsResetBuildFight();
+        if (BuildQueue.Descriptors.Num() > 0)
+        {
+            ClearBuildingQueue();
+        }
+        if (HarvestTarget.Get() || bCustomForcedHarvest)
+        {
+            StopHarvesting();
+        }
+        CustomTeamSupport = 0;
+        CustomTeamBreakPiece = nullptr;
+        bCustomTeamCoverQueue = false;
     }
     TakeTeamScore();
     AFortPlayerPawnAthena* Pawn = GetPawn();
@@ -5746,7 +5758,8 @@ void FCoreAthenaBotController::Tick(float Now, float DeltaSeconds)
                 *(bPathFollowing ? FString::Printf(L"on a path (%d paths, %d failed)", PathRequests, PathFailures) : FString::Printf(L"steering (%d paths, %d failed, %s)", PathRequests, PathFailures, SteerReason)), Pawn->GetHealth(), Pawn->GetShield(),
                 WeaponList.Num(), EquippedWeapon.Get() ? *NameOf(WeaponDataOf(EquippedWeapon.Get())) : L"nothing",
                 EquippedWeapon.Get() ? WeaponAmmoOf(EquippedWeapon.Get(), 0) : 0, Target ? *NameOf(Target) : L"none", bHasVisualLineOfSightOnTarget ? L" (in sight)" : L"", ShotsFired, NativeShots, ContainersSearched, Jumps, DoorsOpened, Reloads, WeaponSwitches, Heals, Consumables.Num(), Swings, Materials[0], Materials[1], Materials[2], BlockedShots, GoalChanges, POIsVisited, Hunts, BotsIgnored,
-                CustomBots::BuildStyleRoleName(LogRole), LogProfile.EngageDistanceScale, LogProfile.PiecesBeforeShot, 40.0f + 10.0f * (LogProfile.HealShare / 0.60f),
+                CustomBots::BuildStyleRoleName(LogRole), LogProfile.EngageDistanceScale, LogProfile.PiecesBeforeShot,
+                CustomBots::BuildFightHealThreshold(CustomBots::GetConfig().BuildFightTurtleHealth, LogProfile.HealShare),
                 CustomBots::BuildFightModeName(static_cast<CustomBots::EBuildFightMode>(CustomBuildFightMode)), CustomBots::TeamBuildSupportName(static_cast<CustomBots::ETeamBuildSupport>(CustomTeamSupport)), CustomTeamProtections);
         }
     }
@@ -13781,14 +13794,6 @@ void FCoreAthenaBotController::CustomBotsFillBuildFightSituation(const FVector& 
         }
     }
     Situation.bHasHealItem = HasUsefulHealingItem();
-    for (const FCoreAthenaBotWeapon& Candidate : WeaponList)
-    {
-        if (Candidate.Type == ECoreAthenaBotWeaponType::Shotgun && HasAmmoFor(Candidate))
-        {
-            Situation.bHasShotgun = true;
-            break;
-        }
-    }
     const uint8_t BotTeam = PlayerState ? static_cast<uint8_t>(PlayerState->TeamIndex) : 0;
     const ABuildingSMActor* EditedNow = CustomEditedWall.Get() ? Cast<ABuildingSMActor>(CustomEditedWall.Get()) : nullptr;
     Situation.bEditedWallOpen = EditedNow && !EditedNow->bDestroyed && !EditedNow->IsPendingKill();
@@ -13801,7 +13806,7 @@ void FCoreAthenaBotController::CustomBotsFillBuildFightSituation(const FVector& 
         if (UKismetSystemLibrary::LineTraceSingle(Pawn, Eye, Aim, 0, false, true, Hit, HitActor, HitComponent))
         {
             const ABuildingSMActor* Blocking = HitActor ? Cast<ABuildingSMActor>(HitActor) : nullptr;
-            if (Blocking && !Blocking->bDestroyed && !Blocking->IsPendingKill() && Blocking->GetClass())
+            if (Blocking && Blocking->bPlayerPlaced && !Blocking->bDestroyed && !Blocking->IsPendingKill() && Blocking->GetClass())
             {
                 const bool bEnemyPiece = static_cast<uint8_t>(Blocking->Team) != BotTeam;
                 const FString BlockingClass = Blocking->GetClass()->GetName();
@@ -13896,8 +13901,15 @@ bool FCoreAthenaBotController::CustomBotsBuildFightTick(float Now, bool bHeading
         CustomBotsResetBuildFight();
         return false;
     }
-    const CustomBots::EBuildPhase Phase = CustomBotsBuildPhase(Manager);
     AFortPlayerPawnAthena* Pawn = GetPawn();
+    AFortPawn* const GuardTarget = CurrentTarget.Get();
+    if (bCustomForcedHarvest && HarvestTarget.Get() && Pawn && State == ECoreAthenaBotState::Landed && !Pawn->bIsDBNO && !Pawn->bIsDying
+        && !bHeadingForSafeZone && GuardTarget && !GuardTarget->bIsDying && !GuardTarget->bIsDBNO && !GuardTarget->IsDead() && !GuardTarget->IsPendingKill())
+    {
+        // A forced break (anti-box or team cover) runs on the existing pickaxe loop; keep the fight state until it ends.
+        return false;
+    }
+    const CustomBots::EBuildPhase Phase = CustomBotsBuildPhase(Manager);
     if (Pawn && State == ECoreAthenaBotState::Landed && bNativeBridge && CustomBots::IsEnabled()
         && (Natives::ABuildingActor_InitializeBuildingActorIndex < 0 || Natives::ABuildingActor_PostInitializeSpawnedBuildingActorIndex < 0))
     {
@@ -14012,15 +14024,6 @@ bool FCoreAthenaBotController::CustomBotsBuildFightTick(float Now, bool bHeading
         Loop.SideWallOrientation = CustomTeamEdgeSide;
     }
     CustomBuildFightMode = static_cast<uint8_t>(Loop.Mode);
-    if (Loop.bOverheadCone)
-    {
-        bCustomBuildFightOverheadConePlaced = true;
-        CustomBuildFightOverheadConeAt = Now;
-    }
-    if (Loop.bBoxExit)
-    {
-        bCustomBuildFightBoxClosed = false;
-    }
     // Contact cone, overhead cone and edited window: the trigger stays released until the cone is up or the window is
     // restored. Shot spacing is guarded here too; RangeAttack keeps its own weapon cadence. Construction never waits
     // for that spacing.
@@ -14132,6 +14135,10 @@ bool FCoreAthenaBotController::CustomBotsBuildFightTick(float Now, bool bHeading
         if (bActed)
         {
             CustomBuildFightLastActionAt = Now;
+            if (Loop.bBoxExit)
+            {
+                bCustomBuildFightBoxClosed = false;
+            }
         }
         NextCustomBuildFightActionAt = Now + (bActed ? 0.28f : 0.12f);
     }
@@ -14425,7 +14432,12 @@ bool FCoreAthenaBotController::CustomBotsBuildFightTick(float Now, bool bHeading
         if (Pattern.Kind == CustomBots::EBuildPatternKind::ConeOnEnemy || Pattern.Kind == CustomBots::EBuildPatternKind::ConeOnSelf)
         {
             bCustomBuildFightConeBuilding = true;
-            if (!Loop.bOverheadCone)
+            if (Loop.bOverheadCone)
+            {
+                bCustomBuildFightOverheadConePlaced = true;
+                CustomBuildFightOverheadConeAt = Now;
+            }
+            else
             {
                 bCustomBuildFightContactConePlaced = true;
                 CustomBuildFightConeAt = Now;
@@ -14512,7 +14524,7 @@ bool FCoreAthenaBotController::CustomBotsBuildFightAction(float Now, AFortPawn* 
     AFortGameStateZone* GameState = World ? Cast<AFortGameStateZone>(reinterpret_cast<UObject*>(World->GetGameState())) : nullptr;
     if (Action == CustomBots::EBuildAction::RepairDamaged)
     {
-        if (!Manager || Natives::ABuildingSMActor_NeedsRepairIndex < 0 || Natives::ABuildingSMActor_RepairBuildingIndex < 0)
+        if (!Manager || IsBuildingRestricted() || Natives::ABuildingSMActor_NeedsRepairIndex < 0 || Natives::ABuildingSMActor_RepairBuildingIndex < 0)
         {
             return false;
         }
@@ -14549,6 +14561,17 @@ bool FCoreAthenaBotController::CustomBotsBuildFightAction(float Now, AFortPawn* 
         if (!Damaged)
         {
             return false;
+        }
+        {
+            const FVector DamagedLocation = LocationOf(Damaged);
+            FVector RepairHit;
+            UObject* RepairHitActor = nullptr;
+            UObject* RepairHitComponent = nullptr;
+            if (UKismetSystemLibrary::LineTraceSingle(Pawn, Eye, FVector(DamagedLocation.X, DamagedLocation.Y, DamagedLocation.Z + 40.0f), 0, false, true, RepairHit, RepairHitActor, RepairHitComponent)
+                && RepairHitActor && RepairHitActor != reinterpret_cast<UObject*>(Damaged))
+            {
+                return false;
+            }
         }
         const FString DamagedName = Damaged->GetClass() ? Damaged->GetClass()->GetName() : FString();
         int32_t MaterialKind = DamagedName.Contains(L"PBWA_W") ? 0 : DamagedName.Contains(L"PBWA_S") ? 1 : DamagedName.Contains(L"PBWA_M") ? 2 : -1;
@@ -14602,7 +14625,7 @@ bool FCoreAthenaBotController::CustomBotsBuildFightAction(float Now, AFortPawn* 
         }
         ABuildingSMActor* Blocking = HitActor ? Cast<ABuildingSMActor>(HitActor) : nullptr;
         const uint8_t BotTeam = static_cast<uint8_t>(PlayerState->TeamIndex);
-        if (!Blocking || Blocking->bDestroyed || Blocking->IsPendingKill() || Blocking->GetHealth() <= 0.0f || !Blocking->GetClass()
+        if (!Blocking || Blocking->bDestroyed || Blocking->IsPendingKill() || Blocking->GetHealth() <= 0.0f || !Blocking->bPlayerPlaced || !Blocking->GetClass()
             || static_cast<uint8_t>(Blocking->Team) == BotTeam)
         {
             return false;
@@ -14640,11 +14663,13 @@ bool FCoreAthenaBotController::CustomBotsBuildFightAction(float Now, AFortPawn* 
     }
     ABuildingSMActor* Blocking = HitActor ? Cast<ABuildingSMActor>(HitActor) : nullptr;
     const uint8_t BotTeam = static_cast<uint8_t>(PlayerState->TeamIndex);
-    if (!Blocking || Blocking->bDestroyed || Blocking->IsPendingKill() || !Blocking->GetClass()
+    if (!Blocking || Blocking->bDestroyed || Blocking->IsPendingKill() || !Blocking->bPlayerPlaced || !Blocking->GetClass()
         || (bOwnCone ? static_cast<uint8_t>(Blocking->Team) != BotTeam : static_cast<uint8_t>(Blocking->Team) == BotTeam))
     {
         return false;
     }
+    const uint8_t BlockingTeam = static_cast<uint8_t>(Blocking->Team);
+    UClass* const BlockingClass = KeepLoaded(Blocking->GetClass());
     const FString BlockingName = Blocking->GetClass()->GetName();
     if ((Action == CustomBots::EBuildAction::EditEnemyCone || bOwnCone) && !BlockingName.Contains(L"RoofC") && !BlockingName.Contains(L"RoofS"))
     {
@@ -14697,12 +14722,12 @@ bool FCoreAthenaBotController::CustomBotsBuildFightAction(float Now, AFortPawn* 
     {
         EditedPiece->bPlayerPlaced = true;
     }
-    EditedPiece->SetTeam(Blocking->Team);
+    EditedPiece->SetTeam(BlockingTeam);
     if (bOwnCone)
     {
         // Own cone window: remember the solid cone class so the restore puts it back after the shot.
         CustomEditedWall = EditedPiece;
-        CustomEditedWallSolidClass = KeepLoaded(Blocking->GetClass());
+        CustomEditedWallSolidClass = BlockingClass;
         CustomEditedWallTeam = BotTeam;
         CustomEditedWallAt = Now;
         bCustomBuildFightShotSinceEdit = false;
@@ -14926,7 +14951,8 @@ void FCoreAthenaBotController::CustomBotsTeamBuildTick(float Now, bool bHeadingF
         FVector Hit;
         UObject* HitActor = nullptr;
         UObject* HitComponent = nullptr;
-        bool bMateLineHit = UKismetSystemLibrary::LineTraceSingle(MatePawn, MateEye, ThreatEye, 0, false, true, Hit, HitActor, HitComponent);
+        const bool bMateLineHit = UKismetSystemLibrary::LineTraceSingle(MatePawn, MateEye, ThreatEye, 0, false, true, Hit, HitActor, HitComponent);
+        const bool bMateLineClear = !bMateLineHit || HitActor == reinterpret_cast<UObject*>(Threat);
         ABuildingSMActor* const MateBlocker = HitActor ? Cast<ABuildingSMActor>(HitActor) : nullptr;
         if (MateBlocker && MateBlocker->bPlayerPlaced && !MateBlocker->bDestroyed && !MateBlocker->IsPendingKill() && MateBlocker->GetClass())
         {
@@ -14944,9 +14970,10 @@ void FCoreAthenaBotController::CustomBotsTeamBuildTick(float Now, bool bHeadingF
                 TeamSituation.bMateHasCover = true;
             }
         }
-        TeamSituation.bMateWallWouldBlockLine = Threat != nullptr && !bMateLineHit;
+        TeamSituation.bMateWallWouldBlockLine = Threat != nullptr && bMateLineClear;
         UObject* OwnHitActor = nullptr;
-        bool bOwnLineHit = UKismetSystemLibrary::LineTraceSingle(Pawn, OwnEye, ThreatEye, 0, false, true, Hit, OwnHitActor, HitComponent);
+        const bool bOwnLineHit = UKismetSystemLibrary::LineTraceSingle(Pawn, OwnEye, ThreatEye, 0, false, true, Hit, OwnHitActor, HitComponent);
+        const bool bOwnLineClear = !bOwnLineHit || OwnHitActor == reinterpret_cast<UObject*>(Threat);
         ABuildingSMActor* const OwnBlocker = OwnHitActor ? Cast<ABuildingSMActor>(OwnHitActor) : nullptr;
         if (OwnBlocker && OwnBlocker->bPlayerPlaced && !OwnBlocker->bDestroyed && !OwnBlocker->IsPendingKill() && OwnBlocker->GetClass()
             && static_cast<uint8_t>(OwnBlocker->Team) != Team)
@@ -14960,7 +14987,7 @@ void FCoreAthenaBotController::CustomBotsTeamBuildTick(float Now, bool bHeadingF
                 TeamSituation.bBlockingPieceIsRamp = PieceClass.Contains(L"Stair");
             }
         }
-        TeamSituation.bOwnWallWouldBlockLine = Threat != nullptr && !bOwnLineHit;
+        TeamSituation.bOwnWallWouldBlockLine = Threat != nullptr && bOwnLineClear;
     }
     ABuildingSMActor* const BreakingPiece = CustomTeamBreakPiece.Get();
     if (Threat == nullptr && bCustomForcedHarvest && BreakingPiece && !BreakingPiece->bDestroyed && !BreakingPiece->IsPendingKill() && BreakingPiece->GetHealth() > 0.0f)
@@ -15016,6 +15043,11 @@ void FCoreAthenaBotController::CustomBotsTeamBuildTick(float Now, bool bHeadingF
         {
             CustomBotsResetBuildFight();
         }
+        if (bCustomTeamCoverQueue && BuildQueue.Descriptors.Num() > 0)
+        {
+            // The cover queue is already going up: let TickBuildingQueue place its pieces instead of clearing them.
+            return;
+        }
         if (BuildQueue.Descriptors.Num() > 0)
         {
             ClearBuildingQueue();
@@ -15039,9 +15071,14 @@ void FCoreAthenaBotController::CustomBotsTeamBuildTick(float Now, bool bHeadingF
     int32_t RightY = 0;
     GridAxis(Forward, ForwardX, ForwardY);
     GridAxis(Forward + 1, RightX, RightY);
-    const FVector Delta = MateLocation - Location;
-    const int32_t MateForward = FMath::RoundToInt((Delta.X * static_cast<float>(ForwardX) + Delta.Y * static_cast<float>(ForwardY)) / BuildingCellSize);
-    const int32_t MateRight = FMath::RoundToInt((Delta.X * static_cast<float>(RightX) + Delta.Y * static_cast<float>(RightY)) / BuildingCellSize);
+    const int32_t BotCellX = FMath::FloorToInt(Location.X / BuildingCellSize);
+    const int32_t BotCellY = FMath::FloorToInt(Location.Y / BuildingCellSize);
+    const int32_t MateCellX = FMath::FloorToInt(MateLocation.X / BuildingCellSize);
+    const int32_t MateCellY = FMath::FloorToInt(MateLocation.Y / BuildingCellSize);
+    const float DeltaCellX = static_cast<float>(MateCellX - BotCellX);
+    const float DeltaCellY = static_cast<float>(MateCellY - BotCellY);
+    const int32_t MateForward = FMath::RoundToInt(DeltaCellX * static_cast<float>(ForwardX) + DeltaCellY * static_cast<float>(ForwardY));
+    const int32_t MateRight = FMath::RoundToInt(DeltaCellX * static_cast<float>(RightX) + DeltaCellY * static_cast<float>(RightY));
     TArray<FCoreAthenaBotBuildDescriptor> Descriptors;
     const auto AddPiece = [&Descriptors](int32_t ForwardCells, int32_t RightCells, int32_t Level, ECoreOrientedConstructionBuildingType Type)
     {
@@ -15090,6 +15127,7 @@ void FCoreAthenaBotController::CustomBotsTeamBuildTick(float Now, bool bHeadingF
     if (StartBuildingQueue(Now, Towards, Descriptors, FMath::Max(Skills.InitialBuildDelay, 0.05f), FMath::Max(Skills.SamePieceBuildDelay, 0.10f), Skills.SamePieceBuildDelayRandomDeviation,
             FMath::Max(Skills.DifferentPieceBuildDelay, 0.10f), Skills.DifferentPieceBuildDelayRandomDeviation, Reason, false))
     {
+        bCustomTeamCoverQueue = bCoverMate;
         ++CustomTeamProtections;
         NextCustomTeamBuildAt = Now + 0.8f;
         static int32_t LoggedTeamBuilds = 0;
@@ -15658,7 +15696,7 @@ void FCoreAthenaBotController::CustomBotsWallEditTick(float Now, bool bHeadingFo
         return;
     }
     ABuildingSMActor* Wall = HitActor ? Cast<ABuildingSMActor>(HitActor) : nullptr;
-    if (!Wall || Wall->bDestroyed || Wall->IsPendingKill() || !Wall->GetClass() || !Wall->GetClass()->GetName().Contains(L"Solid"))
+    if (!Wall || Wall->bDestroyed || Wall->IsPendingKill() || !Wall->bPlayerPlaced || !Wall->GetClass() || !Wall->GetClass()->GetName().Contains(L"Solid"))
     {
         return;
     }
@@ -15708,6 +15746,7 @@ void FCoreAthenaBotController::CustomBotsWallEditTick(float Now, bool bHeadingFo
     // Replacement type 1 (edited), as AFortPlayerController::ServerEditBuildingActor does: the new piece takes the old
     // one's place, level, mirroring and team. The bot has no AFortPlayerController, so the placer is null (the game
     // initializes the new piece with the old one's OwnerPersistentID, -1 in Battle Royale).
+    const FString WallActorName = NameOf(reinterpret_cast<UObject*>(Wall));
     NextCustomWallEditAt = Now + 1.5f;
     ABuildingSMActor* EditedPiece = CallVirtual<ABuildingSMActor*>(Wall, Natives::ABuildingSMActor_ReplaceBuildingActorIndex, static_cast<uint8_t>(1), EditClass,
         Wall->CurrentBuildingLevel, 0, static_cast<bool>(Wall->bMirrored), static_cast<AFortPlayerController*>(nullptr));
@@ -15735,7 +15774,7 @@ void FCoreAthenaBotController::CustomBotsWallEditTick(float Now, bool bHeadingFo
     if (LoggedEdits++ < 24)
     {
         UE_LOG(LogAthenaBots, Log, TEXT("Battle Royale bots: %s edits %s %s into %s for a line on the enemy %.0f m away"), *BotName, bEnemyWall ? L"the enemy" : L"its",
-            *NameOf(reinterpret_cast<UObject*>(Wall)), *NameOf(reinterpret_cast<UObject*>(EditedPiece)), (CustomFocusLocation - Location).Size() / 100.0f);
+            *WallActorName, *NameOf(reinterpret_cast<UObject*>(EditedPiece)), (CustomFocusLocation - Location).Size() / 100.0f);
     }
 #endif
 }
@@ -16743,6 +16782,7 @@ void FCoreAthenaBotController::ClearBuildingQueue()
     DelayBeforeNextBuildPiece = 0.0f;
     bCustomDefensiveWallQueue = false;
     bCustomBuildFightQueue = false;
+    bCustomTeamCoverQueue = false;
 }
 
 bool FCoreAthenaBotController::TickBuildingQueue(float Now)
@@ -16927,8 +16967,14 @@ bool FCoreAthenaBotController::IsPiecePlaceClear(const FCoreAthenaBotBuildDescri
     const float KeepOut = bKeepOutWall ? 180.0f : 240.0f;
     const auto BlocksTeammate = [&](const FVector& MateLocation)
     {
-        return MateLocation.Z >= Origin.Z - 120.0f && MateLocation.Z <= Origin.Z + 350.0f
-            && (CustomBots::SharesBuildCell(CellCenter, MateLocation) || Dist2D(MateLocation, KeepOutPoint) < KeepOut);
+        if (MateLocation.Z < Origin.Z - 120.0f || MateLocation.Z > Origin.Z + 350.0f)
+        {
+            return false;
+        }
+        // A wall on the cell edge does not overlap a teammate standing in the cell: cover around a healing teammate
+        // stays possible as long as the wall keeps clear of its body. Ramps, cones and floors keep the whole cell.
+        return bKeepOutWall ? Dist2D(MateLocation, KeepOutPoint) < KeepOut
+            : (CustomBots::SharesBuildCell(CellCenter, MateLocation) || Dist2D(MateLocation, KeepOutPoint) < KeepOut);
     };
     if (Manager)
     {

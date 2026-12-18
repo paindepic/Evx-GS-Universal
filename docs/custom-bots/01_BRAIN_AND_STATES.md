@@ -1,7 +1,7 @@
 # 01 — Cerveau, états et cadence CPU (Evx / CustomBots)
 
 > [!WARNING]
-> **Projet en alpha — en construction et en test. Rien n'est garanti.** Les fonctionnalités décrites ici peuvent être incomplètes ou changer ; le comportement en jeu n'est pas garanti.
+> **Projet en bêta — en construction et en test. Rien n'est garanti.** Les fonctionnalités décrites ici peuvent être incomplètes ou changer ; le comportement en jeu n'est pas garanti.
 
 Ce document analyse d'abord comment `Server/` (`Core.dll`, cible du projet
 `Server` de `Evx.sln`) s'appuie sur le tick, les événements `ProcessEvent`, le cycle de
@@ -504,9 +504,9 @@ cerveau, jusqu'à `Wander` (toujours possible) :
   `CustomBots` désactivé garde tout inchangé.
 - **Pont Phoebe (v2.0.0-beta.1)** : `IsEpicNativeBrainAllowed` n'autorise le
   BT Epic que si le pont ne possède pas le pawn (CustomBots coupé ou bot en
-  surplus) ; `BridgeKeepsNativeFlight` garde un pawn pris en main remis en
-  chute/parachute (faille, tremplin) sous le vol CustomBots (`BeginFreeFalling`)
-  au lieu de le rendre à Epic. **v2.1.0** : la prise en main a lieu dès le
+  surplus) ; un pawn pris en main remis en chute/parachute (faille, tremplin)
+  reste sous le vol CustomBots (`BeginFreeFalling`) au lieu d'être rendu à
+  Epic. **v2.1.0** : la prise en main a lieu dès le
   début de la manche (échauffement, bus, vol, chute, parachute) et le BT Epic
   ne reprend jamais la main avant la mort, la fin de manche ou `enabled: false` ;
   le bus et la descente vers le POI sont pilotés par le CustomBot.
@@ -909,7 +909,9 @@ Intégration des exécuteurs (mise à jour) :
   coin de boîte, couverture de sortie, surcroît de hauteur) et quatre
   contre-constructions (anti-boîte, anti-tunnel, contre-rampe, anti-cône)
   rejoignent les styles optionnels et les décisions existantes, avec 28
-  patterns et 15 540 combinaisons au total ;
+  patterns et 15 540 combinaisons au total ; la v3.0.0-beta.1 clôt l'audit
+  final sans changer ces compteurs (28 patterns, 15 540 combinaisons, 7 modes,
+  3 rôles) ;
 - **réaction aux joueurs, tirs et bruit (v1.8.0)** : tirs captés par les
   délégués natifs `OnWeaponEquippedDelegate` / `OnLocalAmmoChanged` et par le
   balayage `AmmoCount` de secours, bruits de pas lus dans `NoiseEvents`,

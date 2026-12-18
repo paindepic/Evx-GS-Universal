@@ -479,7 +479,6 @@ public:
     bool IsHealingNow() const { return HealingItem != nullptr; }
     uint8_t GetCustomBuildFightMode() const { return CustomBuildFightMode; }
     uint8_t GetCustomTeamSupport() const { return CustomTeamSupport; }
-    uint8_t GetCustomTeamEdgeSide() const { return CustomTeamEdgeSide; }
     int32_t GetCustomTeamProtections() const { return CustomTeamProtections; }
     uint8_t GetCustomBuildFightHeightLevel() const { return static_cast<uint8_t>(CustomBuildFightHeightLevel); }
     void InitializeSkills(int32_t Level);
@@ -586,7 +585,6 @@ public:
     // CustomBots player-like attack plan, read by a squadmate that follows this bot's rush.
     int32_t GetCustomAttackApproach() const { return CustomAttackApproach; }
     int32_t GetCustomAttackSide() const { return CustomAttackSide; }
-    bool IsCustomRushFollower() const { return bCustomRushFollower; }
     // A bot on a player's team: its player teammate left the bus (a pawn at Where): the bot jumps after them and, while it
     // falls, heads for Spot, its own building near them (FCoreAthenaBotManager::SquadDropSpot; bLanded: they are on the
     // ground).
@@ -1293,6 +1291,7 @@ private:
     uint8_t CustomTeamSupport = 0;
     uint8_t CustomTeamEdgeSide = 1;
     bool bCustomForcedHarvest = false;
+    bool bCustomTeamCoverQueue = false;
     // Hardening (v2.8.0): next style pattern after a blocked cell, queue progress timeout, immediate restore, action gap.
     int32_t CustomBuildFightForcedSlot = -1;
     float CustomBuildFightLastActionAt = 0.0f;

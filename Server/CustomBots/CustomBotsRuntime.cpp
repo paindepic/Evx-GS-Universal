@@ -1461,7 +1461,7 @@ namespace CustomBots
             Status.BuildStyleRole = static_cast<uint8_t>(Role);
             Status.EngageDistanceScale = Profile.EngageDistanceScale;
             Status.PiecesBeforeShot = Profile.PiecesBeforeShot;
-            Status.HealThreshold = FMath::Clamp(40.0f + 10.0f * (Profile.HealShare / 0.60f), 1.0f, 100.0f);
+            Status.HealThreshold = CustomBots::BuildFightHealThreshold(GetConfig().BuildFightTurtleHealth, Profile.HealShare);
             Status.BuildFightMode = Bot->GetCustomBuildFightMode();
             Status.TeamSupport = Bot->GetCustomTeamSupport();
             Status.TeamProtections = Bot->GetCustomTeamProtections();
