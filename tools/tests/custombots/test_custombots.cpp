@@ -3657,7 +3657,7 @@ void TestPass4SeasonGameplay()
     void TestPass5StabilityAndDiagnostics()
     {
         using namespace CustomBots;
-        Check(std::wstring(VersionName()) == L"3.0.0-beta.1", "version 3.0.0-beta.1", __LINE__);
+        Check(std::wstring(VersionName()) == L"3.0.0-beta.2", "version 3.0.0-beta.2", __LINE__);
         FMatchSummary Summary;
         Summary.MatchSeed = 0x5EED0000u;
         Summary.DurationSeconds = 612.0f;
@@ -3676,7 +3676,7 @@ void TestPass4SeasonGameplay()
         Summary.ObjectiveCompletions[static_cast<int32_t>(ESeasonObjective::Eliminations)] = 2;
         Summary.ObjectiveCompletions[static_cast<int32_t>(ESeasonObjective::Chest)] = 1;
         const std::wstring SummaryLine = FormatMatchSummaryLine(Summary).ToStdString();
-        Check(SummaryLine.find(L"v3.0.0-beta.1") != std::wstring::npos, "summary line has version", __LINE__);
+        Check(SummaryLine.find(L"v3.0.0-beta.2") != std::wstring::npos, "summary line has version", __LINE__);
         Check(SummaryLine.find(L"seed 0x5EED0000") != std::wstring::npos, "summary line has seed", __LINE__);
         Check(SummaryLine.find(L"duration 612s") != std::wstring::npos, "summary line has duration", __LINE__);
         Check(SummaryLine.find(L"100 bots") != std::wstring::npos, "summary line has bots", __LINE__);

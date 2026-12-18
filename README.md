@@ -28,7 +28,7 @@
 
 | Statut | À retenir |
 | --- | --- |
-| **Bêta** | Version en test (`v3.0.0-beta.1`), en construction permanente. |
+| **Bêta** | Version en test (`v3.0.0-beta.2`), en construction permanente. |
 | **En test** | Le code compile (CI) et les modules purs sont testés, mais le comportement complet en match n'est pas garanti. |
 | **Rien n'est garanti** | Des bugs, des plantages ou des fonctionnalités incomplètes sont possibles. |
 
@@ -134,7 +134,7 @@ Tests des modules CustomBots (Linux/WSL, g++, sans le jeu) : `bash tools/tests/c
 
 | Status | What to know |
 | --- | --- |
-| **Beta** | Test release (`v3.0.0-beta.1`), under constant construction. |
+| **Beta** | Test release (`v3.0.0-beta.2`), under constant construction. |
 | **In testing** | The code builds (CI) and the pure modules are tested, but full match behaviour is not guaranteed. |
 | **Nothing is guaranteed** | Bugs, crashes and incomplete features are possible. |
 

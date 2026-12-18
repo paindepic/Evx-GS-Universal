@@ -779,7 +779,7 @@ mettre `boxEditEnabled: false` pour la désactiver. `BoxEditPoint` reste le
 helper de point de visée de la prise de boîte. La compilation et les tests
 portables sont faits par la CI ; aucun boot en match n'a été réalisé ici.
 
-## 6. Build fight (bibliothèque de patterns et boucle de combat, v3.0.0-beta.1)
+## 6. Build fight (bibliothèque de patterns et boucle de combat, v3.0.0-beta.2)
 
 Module `CustomBotsBuildFight.h/.cpp` et exécuteur `CustomBotsBuildFightTick`
 dans le contrôleur de base, détaillés dans

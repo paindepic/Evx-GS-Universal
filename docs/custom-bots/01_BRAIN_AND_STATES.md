@@ -909,8 +909,8 @@ Intégration des exécuteurs (mise à jour) :
   coin de boîte, couverture de sortie, surcroît de hauteur) et quatre
   contre-constructions (anti-boîte, anti-tunnel, contre-rampe, anti-cône)
   rejoignent les styles optionnels et les décisions existantes, avec 28
-  patterns et 15 540 combinaisons au total ; la v3.0.0-beta.1 clôt l'audit
-  final sans changer ces compteurs (28 patterns, 15 540 combinaisons, 7 modes,
+  patterns et 15 540 combinaisons au total ; la v3.0.0-beta.2 clôt le contre-audit
+  de l'audit final sans changer ces compteurs (28 patterns, 15 540 combinaisons, 7 modes,
   3 rôles) ;
 - **réaction aux joueurs, tirs et bruit (v1.8.0)** : tirs captés par les
   délégués natifs `OnWeaponEquippedDelegate` / `OnLocalAmmoChanged` et par le

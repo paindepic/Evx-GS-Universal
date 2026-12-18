@@ -15755,7 +15755,7 @@ void FCoreAthenaBotController::CustomBotsWallEditTick(float Now, bool bHeadingFo
         static int32_t LoggedFailed = 0;
         if (LoggedFailed++ < 6)
         {
-            UE_LOG(LogAthenaBots, Warning, TEXT("Battle Royale bots: %s could not edit %s into %s (ReplaceBuildingActor returned none)"), *BotName, *NameOf(reinterpret_cast<UObject*>(Wall)),
+            UE_LOG(LogAthenaBots, Warning, TEXT("Battle Royale bots: %s could not edit %s into %s (ReplaceBuildingActor returned none)"), *BotName, *WallActorName,
                 *EditClass->GetName());
         }
         return;

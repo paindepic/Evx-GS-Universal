@@ -463,7 +463,7 @@ comportement en jeu non vérifié ici.
   (`World`) et routée par `CoreCommands` ; aucune ligne périodique n'est
   ajoutée et `debug` reste désactivé par défaut.
 - **Bilan de manche** : `OnMatchEnded` écrit une seule ligne
-  `CustomBots: match summary: v3.0.0-beta.1, seed 0x..., duration ...s, N bots,
+  `CustomBots: match summary: v3.0.0-beta.2, seed 0x..., duration ...s, N bots,
   objectives X/Y [...], kills ..., builds ..., storm deaths ..., winner ...,
   states [...], ... brain updates, avg ... ms, max ... ms, ... overruns;
   counters: ...`.

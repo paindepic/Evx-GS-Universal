@@ -1,4 +1,4 @@
-# 06 — Build fight : bibliothèque de patterns et boucle de combat (v3.0.0-beta.1)
+# 06 — Build fight : bibliothèque de patterns et boucle de combat (v3.0.0-beta.2)
 
 > [!WARNING]
 > **Projet en bêta — en construction et en test. Rien n'est garanti.** Les fonctionnalités décrites ici peuvent être incomplètes ou changer ; le comportement en jeu n'est pas garanti.
@@ -683,9 +683,9 @@ Le test portable unique (`tools/tests/custombots/run_tests.sh`) couvre :
   décisions engagées, des contre-constructions et des constructions étendues
   (décisions et sélections de la boucle), répartition des places de patterns
   par rôle, moyenne sous 0,05 ms par tick, p99 et max sous le budget de
-  15 ms. Run final v3.0.0-beta.1 : 100 bots, 1 800 ticks, 180 000 mises à jour cerveau,
-  cerveau moyen 0,0003 ms/bot, tick moyen 0,0314 ms, p99 0,0667 ms, max
-  0,0992 ms, budget 15 ms, 0 report. Décisions de style sur 1 800 ticks :
+  15 ms. Run final v3.0.0-beta.2 : 100 bots, 1 800 ticks, 180 000 mises à jour cerveau,
+  cerveau moyen 0,0004 ms/bot, tick moyen 0,0430 ms, p99 0,1426 ms, max
+  3,0386 ms, budget 15 ms, 0 report. Décisions de style sur 1 800 ticks :
   boîte 43 200 boucles, 12 511 défenses (29,0 %), 5 040 soins (11,7 %),
   5 635 tirs ; cône/édition 66 600 boucles, 10 822 défenses (16,2 %),
   6 788 soins (10,2 %), 9 310 tirs ; rush 70 200 boucles, 11 095 défenses

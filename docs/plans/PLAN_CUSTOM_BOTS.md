@@ -8,6 +8,18 @@ Référence technique : `docs/custom-bots/01_BRAIN_AND_STATES.md` à
 
 ## 0. Statut d'intégration (mis à jour)
 
+- **Bêta v3.0.0-beta.2 — contre-audit de l'audit final** :
+  relecture ligne par ligne du commit `6ef95d0e` ; un usage résiduel
+  de l'ancien mur dans le journal d'échec de `CustomBotsWallEditTick`
+  corrigé (nom capturé avant `ReplaceBuildingActor`), entrée `v2.12.0`
+  du CHANGELOG alignée sur l'ordre réel du cône (`ConeJump`, `CounterRamp`) ;
+  aucun autre défaut, compteurs inchangés (28 patterns, 15 540 combinaisons,
+  7 modes, 3 rôles) ; test portable final (100 bots, 1 800 ticks,
+  180 000 mises à jour cerveau, cerveau moyen 0,0004 ms/bot, tick moyen
+  0,0430 ms, p99 0,1426 ms, max 3,0386 ms, budget 15 ms, 0 report) ;
+  release `v3.0.0-beta.2` avec `Core.dll`, `CoreClient.dll` et
+  `CoreRedirect.dll`. Comportement en jeu non vérifié ici (aucun boot
+  headless).
 - **Bêta v3.0.0-beta.1 — audit final et clôture de la journée build fight** :
   audit complet du code v2.1.0 à v2.12.0 (construction, combat, équipe,
   tests, documentation) ; corrections réelles (rôles des tests, mur latéral
