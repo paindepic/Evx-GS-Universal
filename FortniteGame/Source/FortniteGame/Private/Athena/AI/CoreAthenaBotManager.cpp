@@ -4856,14 +4856,8 @@ AFortPlayerStateAthena* FCoreAthenaBotManager::FindPlayerToSpectate(const FCoreA
     {
         return Mate;
     }
-    AFortPlayerStateAthena* Any = FindAlive(nullptr, false);
-    switch (CustomBots::ChooseSpectateTarget(false, false, Any != nullptr))
-    {
-    case CustomBots::ESpectateChoice::LastAlive:
-        return Any;
-    default:
-        return nullptr;
-    }
+    // Killer and teammate are exhausted: the last player or bot alive is the target until the match ends.
+    return FindAlive(nullptr, false);
 }
 
 bool FCoreAthenaBotManager::HasStandingTeammate(const FCoreAthenaBotController* Bot) const

@@ -8890,7 +8890,7 @@ bool FCoreAthenaBotController::RangeAttack(float Now)
             Manager->PlayerTeammatesOf(this, PlayerMates);
             for (AFortPlayerPawnAthena* Mate : PlayerMates)
             {
-                if (Mate && !Mate->IsDead() && Dist3D(LocationOf(Mate), TargetLocation) <= 500.0f)
+                if (Mate && !Mate->IsDead() && (LocationOf(Mate) - TargetLocation).Size() <= 500.0f)
                 {
                     bAllyInSplash = true;
                     break;
@@ -8903,7 +8903,7 @@ bool FCoreAthenaBotController::RangeAttack(float Now)
                 for (FCoreAthenaBotController* Mate : BotMates)
                 {
                     AFortPlayerPawnAthena* MatePawn = Mate ? Mate->GetPawn() : nullptr;
-                    if (MatePawn && !MatePawn->IsDead() && Dist3D(LocationOf(MatePawn), TargetLocation) <= 500.0f)
+                    if (MatePawn && !MatePawn->IsDead() && (LocationOf(MatePawn) - TargetLocation).Size() <= 500.0f)
                     {
                         bAllyInSplash = true;
                         break;

@@ -31,7 +31,7 @@
   Launcher) exige cible visible, distance 6–70 m et zone dégagée : aucun
   coéquipier à moins de 5 m du point d'impact (`ShouldUseExplosive`).
 - **Tempête, spectateur et fin de manche** : un bot mort (tempête, chute,
-  bot ou joueur) entre en spectateur ; `FindPlayerToSpectate` applique
+  bot ou joueur) entre en spectateur ; `FindPlayerToSpectate` suit l'ordre de
   `ChooseSpectateTarget` : tueur s'il est vivant, sinon coéquipier vivant
   (même escouade en grande équipe), sinon dernier joueur ou bot vivant,
   jusqu'à la fin de la manche ; `OnMatchEnded` écrit le bilan avec la liste

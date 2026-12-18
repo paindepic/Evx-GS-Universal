@@ -432,7 +432,7 @@ comportement en jeu non vérifié ici.
 ## 1.6 Spectateur, fin de manche et objectifs (v2.4.0)
 
 - **Spectateur** : à la mort (tempête, chute, bot ou joueur), le bot choisit
-  sa cible avec `ChooseSpectateTarget` : tueur s'il est encore vivant, sinon
+  sa cible selon `ChooseSpectateTarget` (même ordre, sans dépendance client) : tueur s'il est encore vivant, sinon
   coéquipier vivant (même équipe, même escouade en grande équipe), sinon
   dernier joueur ou bot vivant, sinon arrêt. `FindPlayerToSpectate` cherche
   dans `AlivePlayers`, `PlayerBots` et `NativeBots` ; `TickSpectating`
