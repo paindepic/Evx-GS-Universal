@@ -948,6 +948,9 @@ private:
     // phase, starts the current beat's queue (true) and lets RangeAttack rush during the move beat.
     bool CustomBotsBuildFightTick(float Now, bool bHeadingForSafeZone);
     bool CustomBotsBuildFightPushActive(float Now, const AFortPawn* Target) const;
+    // Fills the pure buildfight situation (health/shield, distance, height, terrain, held weapon, blocking and damaged
+    // pieces, edited wall, roof over the bot) for the pattern choice and the per-tick combat loop.
+    void CustomBotsFillBuildFightSituation(const FVector& Location, const FVector& TargetLocation, AFortPawn* Target, CustomBots::FBuildFightSituation& Situation) const;
     // Executes one edit/restore/repair pattern of the build library on the piece in front of the bot.
     bool CustomBotsBuildFightAction(float Now, AFortPawn* Target, int32_t Action);
     void CustomBotsResetBuildFight();
@@ -1241,6 +1244,20 @@ private:
     float NextCustomBuildFightDecisionAt = 0.0f;
     float NextCustomBuildFightJumpAt = 0.0f;
     float NextCustomBuildFightBoxAt = 0.0f;
+    // CustomBots buildfight combat loop (v2.7.0): last shot time, mode, non-blocking fight queue, contact cone, edit restore,
+    // height level since the target was taken, strafe cadence and action cooldown.
+    float LastCustomShotTime = -100.0f;
+    float NextCustomBuildFightActionAt = 0.0f;
+    float CustomBuildFightBaseZ = 0.0f;
+    float CustomBuildFightNextStrafeAt = 0.0f;
+    float CustomBuildFightStrafeSign = 1.0f;
+    float CustomBuildFightConeAt = -100.0f;
+    uint8_t CustomBuildFightMode = 0;
+    int32_t CustomBuildFightHeightLevel = 0;
+    bool bCustomBuildFightQueue = false;
+    bool bCustomBuildFightHoldFire = false;
+    bool bCustomBuildFightContactConePlaced = false;
+    bool bCustomBuildFightShotSinceEdit = false;
     // CustomBots Lot A/D: sprint-jump cadence, and Lot B close-range combo state (pump shot then SMG, crouch jiggle).
     float NextCustomSprintJumpTime = 0.0f;
     bool bCustomComboUsingSmg = false;

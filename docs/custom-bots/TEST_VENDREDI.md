@@ -309,6 +309,52 @@ visible, ce qui était attendu et la ligne de journal correspondante.
 
 ---
 
+## Bêta v2.7.0 — protocole de test en jeu d'Orlan (dans l'ordre, court)
+
+Builds exacts : **10.40**, **12.41**, **13.40**, **14.60**, puis **14.30**
+s'il est disponible. `bots_config.json` par défaut (`debug: false`), journal
+serveur ouvert. Objectif : le **buildfight en combat rapproché**.
+
+1. **Boucle de buildfight** — un bot au fusil qui voit un ennemi à portée
+   enchaîne tir, construction, saut ou strafe, puis reprend le tir dès que
+   la ligne revient ; une pièce ne le fige jamais et ne coupe jamais sa
+   rafale. À la pompe, il rush, saute et tire par courtes salves ; au fusil,
+   il pose une rampe et tire depuis le haut. À noter : bot figé pendant une
+   construction, rafale annulée, cible oubliée.
+2. **Défense sous feu** — touché par le même ennemi, le bot pose un mur ou
+   une rampe entre eux, saute derrière, strafe, se soigne ou se replace à
+   40 PV ou moins ou sans bouclier, et remet la pièce dès qu'elle est
+   fissurée ou détruite. Il ne reste jamais immobile sous le feu. À noter :
+   bot debout sous les tirs, pièce détruite non remplacée, soin sans couvert.
+3. **Hauteur et replacement** — au fusil, le bot monte une rampe pour
+   prendre la hauteur, plafonne à 3 niveaux, se replace sur le côté ou
+   derrière l'ennemi et redescend au contact pour finir à la pompe. En
+   intérieur ou sous un toit, il n'utilise que murs, plafond et cônes. À
+   noter : rampe en intérieur, montée au-delà du plafond, bot bloqué en
+   hauteur.
+4. **Édition pour tirer** — le bot ouvre une fenêtre dans son mur ou son
+   cône, tire dès que la ligne s'ouvre, puis repose la pièce pleine ; il
+   tente aussi d'éditer un mur, une rampe ou un cône adverse pour ouvrir son
+   angle. À noter : fenêtre jamais reposée, édition qui se répète en boucle,
+   mur adverse ignoré.
+5. **Cône et anti-rush** — au contact, un cône part sur l'ennemi ou sur le
+   bot avant le premier tir (retenté après 2 s) ; face à une rampe, un cône
+   ou un mur adverse de rush, le bot l'édite ou le casse au lieu de reculer.
+   À noter : tir avant le cône, bot qui recule devant le rush, pièce
+   adverse intacte.
+6. **Décision et non-régression** — le mode change bien selon distance,
+   PV, bouclier, matériaux, arme tenue, temps depuis le dernier tir et style ;
+   aucun tir sans ligne de vue, sans arme ou sur un allié ; seuils de
+   retraite à 40 PV ou sans bouclier respectés ; `match summary` et
+   `cheat botsstatus` restent lisibles sans spam. À noter : mode incohérent,
+   tir sur un allié, bot passif sans ligne de vue, logs répétés.
+7. **Vérification statique** — 10.40, 12.41, 13.40, 14.60 (proxy 14.30) :
+   nouveaux chemins sous `WITH_SERVER_CODE`, aucune nouvelle API versionnée ;
+   refaire aussi les points des bêtas v2.6.0 et v2.1.0 (patterns, rush pompe,
+   édition, butin, POI, Phoebe, bilan).
+
+---
+
 ## Bêta v2.6.0 — protocole de test en jeu d'Orlan (dans l'ordre, court)
 
 Builds exacts : **10.40**, **12.41**, **13.40**, **14.60**, puis **14.30**

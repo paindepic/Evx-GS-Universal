@@ -1042,4 +1042,332 @@ namespace CustomBots
         Decision.NextDecisionDelay = 0.20f;
         return Decision;
     }
+
+    const wchar_t* BuildFightModeName(EBuildFightMode Mode)
+    {
+        switch (Mode)
+        {
+        case EBuildFightMode::Rush: return L"rush";
+        case EBuildFightMode::Defense: return L"defense";
+        case EBuildFightMode::Height: return L"height";
+        case EBuildFightMode::Edit: return L"edit";
+        case EBuildFightMode::Repair: return L"repair";
+        case EBuildFightMode::Fallback: return L"fallback";
+        default: return L"none";
+        }
+    }
+
+    namespace
+    {
+        bool HasStylePattern(const FBuildStyle& Style, EBuildPatternKind A, EBuildPatternKind B = EBuildPatternKind::Count, EBuildPatternKind C = EBuildPatternKind::Count)
+        {
+            return StyleHasPattern(Style, A) || (B != EBuildPatternKind::Count && StyleHasPattern(Style, B))
+                || (C != EBuildPatternKind::Count && StyleHasPattern(Style, C));
+        }
+
+        EBuildPatternKind FirstStylePattern(const FBuildStyle& Style, EBuildPatternKind A, EBuildPatternKind B, EBuildPatternKind C, EBuildPatternKind D)
+        {
+            if (StyleHasPattern(Style, A))
+            {
+                return A;
+            }
+            if (StyleHasPattern(Style, B))
+            {
+                return B;
+            }
+            if (StyleHasPattern(Style, C))
+            {
+                return C;
+            }
+            if (StyleHasPattern(Style, D))
+            {
+                return D;
+            }
+            return EBuildPatternKind::SimpleWall;
+        }
+    }
+
+    EBuildFightMode ChooseBuildFightMode(const FBuildFightSituation& Situation, const FBuildFightCombatState& State, const FBuildStyle& Style,
+        float BoxHealth, float TriggerDistance)
+    {
+        const float Reach = TriggerDistance > 0.0f ? TriggerDistance : 0.0f;
+        const bool bHitByEnemy = Situation.bBeingShot || (State.bSameAttacker && State.TimeSinceDamage <= 2.0f);
+        const bool bEnemyKnown = Situation.bEnemyVisible || bHitByEnemy || State.bEnemyRushing || State.bDamagedPieceNearby;
+        if (!bEnemyKnown || Situation.EnemyDistance > Reach)
+        {
+            return EBuildFightMode::None;
+        }
+        const int32_t MaterialSum = TotalMaterials(Situation.Wood, Situation.Stone, Situation.Metal);
+        const int32_t Available = MaterialSum > 0 ? MaterialSum : Situation.Materials;
+        const bool bCanPay = Available >= BuildPieceCost;
+        const float SafeBoxHealth = ClampFloat(BoxHealth > 40.0f ? BoxHealth : 40.0f, 1.0f, 100.0f);
+        const bool bCritical = Situation.Health <= SafeBoxHealth || (Situation.Shield <= 0.0f && Situation.Health < 100.0f);
+        const bool bUnderFire = bHitByEnemy || Situation.bBeingShot;
+        const int32_t MaxRush = ClampInt(State.MaxRushLevels, 0, MaxBuildHeightLevels);
+        const bool bIndoor = Situation.bIndoors || State.bIndoors || State.bUnderRoof;
+
+        // An edited piece is restored as soon as the bot has fired through it.
+        if (State.bEditedPieceOpen && State.bShotSinceEdit && StyleHasPattern(Style, EBuildPatternKind::RestoreEditedWall))
+        {
+            return EBuildFightMode::Edit;
+        }
+        // A damaged piece under fire is repaired before any new piece, when the style can and material is left.
+        if ((State.bDamagedPieceNearby || Situation.bDamagedPieceNearby) && bUnderFire && bCanPay
+            && StyleHasPattern(Style, EBuildPatternKind::RepairDamaged))
+        {
+            return EBuildFightMode::Repair;
+        }
+        // Edit to shoot: an own wall or cone in the line opens a window; an enemy cone, ramp or wall in a rush is edited to break it.
+        if ((State.bOwnWallBlocks || State.bOwnConeBlocks) && HasStylePattern(Style, EBuildPatternKind::WallWindowEdit, EBuildPatternKind::EnemyConeEdit))
+        {
+            return EBuildFightMode::Edit;
+        }
+        if (State.bEnemyPieceBlocks && HasStylePattern(Style, EBuildPatternKind::EnemyConeEdit, EBuildPatternKind::EnemyRampEdit, EBuildPatternKind::WallWindowEdit))
+        {
+            return EBuildFightMode::Edit;
+        }
+        if (bCritical || bUnderFire)
+        {
+            return EBuildFightMode::Defense;
+        }
+        if (!bCanPay)
+        {
+            return EBuildFightMode::Fallback;
+        }
+        if (!bIndoor && MaxRush > 0 && State.RushLevel < MaxRush
+            && HasStylePattern(Style, EBuildPatternKind::RampUp, EBuildPatternKind::DefensiveTower, EBuildPatternKind::RushRampWallRamp))
+        {
+            const bool bRifleHigh = Situation.HeldWeapon == EHeldWeapon::Rifle || Situation.HeldWeapon == EHeldWeapon::Sniper;
+            const bool bFarEnough = Situation.EnemyDistance >= 450.0f || Situation.bEnemyAbove || Situation.HeightDelta > 100.0f;
+            if (bFarEnough && (bRifleHigh || Situation.HeldWeapon != EHeldWeapon::Shotgun || Situation.EnemyDistance >= 900.0f))
+            {
+                return EBuildFightMode::Height;
+            }
+        }
+        if (State.bEnemyRushing || Situation.bEnemyRushing || Situation.bShotgunRush || Situation.HeldWeapon == EHeldWeapon::Shotgun
+            || Situation.EnemyDistance <= 900.0f)
+        {
+            return EBuildFightMode::Rush;
+        }
+        return EBuildFightMode::Fallback;
+    }
+
+    FBuildFightLoopDecision ChooseBuildFightLoop(const FBuildFightSituation& Situation, const FBuildFightCombatState& State, const FBuildStyle& Style,
+        float BoxHealth, float TriggerDistance)
+    {
+        FBuildFightLoopDecision Loop;
+        Loop.Mode = ChooseBuildFightMode(Situation, State, Style, BoxHealth, TriggerDistance);
+        if (Loop.Mode == EBuildFightMode::None)
+        {
+            return Loop;
+        }
+        const int32_t MaterialSum = TotalMaterials(Situation.Wood, Situation.Stone, Situation.Metal);
+        const int32_t Available = MaterialSum > 0 ? MaterialSum : Situation.Materials;
+        const bool bCanPay = Available >= BuildPieceCost;
+        const float SafeBoxHealth = ClampFloat(BoxHealth > 40.0f ? BoxHealth : 40.0f, 1.0f, 100.0f);
+        const bool bCritical = Situation.Health <= SafeBoxHealth || (Situation.Shield <= 0.0f && Situation.Health < 100.0f);
+        const bool bIndoor = Situation.bIndoors || State.bIndoors || State.bUnderRoof;
+        const int32_t MaxRush = ClampInt(State.MaxRushLevels, 0, MaxBuildHeightLevels);
+
+        // Guard the trigger: a cone on the enemy or on self goes up before the shot at contact.
+        const bool bContact = Situation.EnemyDistance <= 300.0f;
+        const bool bHasCone = HasStylePattern(Style, EBuildPatternKind::ConeOnEnemy, EBuildPatternKind::ConeOnSelf);
+        const bool bConeNeeded = (Loop.Mode == EBuildFightMode::Rush || Loop.Mode == EBuildFightMode::Defense) && bContact && bHasCone
+            && !State.bContactConePlaced;
+        // Never fire without line of sight, without a weapon, or through an ally.
+        const bool bShootNow = Situation.bEnemyVisible && Situation.bHasWeapon && !State.bAllyInLine;
+
+        // Weapon and distance cadence: shotgun rushes with short bursts, rifle builds between aimed shots from height.
+        switch (Situation.HeldWeapon)
+        {
+        case EHeldWeapon::Shotgun:
+            Loop.StrafeInterval = Situation.EnemyDistance <= 450.0f ? 0.24f : 0.30f;
+            Loop.BuildSpacing = 0.12f;
+            Loop.ThinkDelay = 0.08f;
+            break;
+        case EHeldWeapon::Rifle:
+            Loop.StrafeInterval = 0.45f;
+            Loop.BuildSpacing = 0.20f;
+            Loop.ThinkDelay = 0.12f;
+            break;
+        case EHeldWeapon::Sniper:
+            Loop.StrafeInterval = 0.55f;
+            Loop.BuildSpacing = 0.24f;
+            Loop.ThinkDelay = 0.15f;
+            break;
+        default:
+            Loop.StrafeInterval = 0.36f;
+            Loop.BuildSpacing = 0.16f;
+            Loop.ThinkDelay = 0.10f;
+            break;
+        }
+        Loop.bStrafe = true;
+        Loop.bJump = Situation.bBeingShot || Situation.bEnemyRushing || (Loop.Mode == EBuildFightMode::Rush && Situation.EnemyDistance <= 450.0f);
+        Loop.bHeal = Loop.Mode == EBuildFightMode::Defense && bCritical && Situation.bHasHealItem;
+        Loop.bTakeHeight = Loop.Mode == EBuildFightMode::Height && !bIndoor && State.RushLevel < MaxRush;
+        Loop.bDescend = Loop.Mode == EBuildFightMode::Rush && State.RushLevel > 0 && Situation.EnemyDistance <= 450.0f;
+
+        switch (Loop.Mode)
+        {
+        case EBuildFightMode::Edit:
+            Loop.bStrafe = true;
+            Loop.bJump = Situation.bBeingShot;
+            if (State.bEditedPieceOpen && State.bShotSinceEdit && StyleHasPattern(Style, EBuildPatternKind::RestoreEditedWall))
+            {
+                Loop.Pattern = EBuildPatternKind::RestoreEditedWall;
+                Loop.bRestore = true;
+                Loop.bShoot = false;
+                return Loop;
+            }
+            Loop.bShoot = bShootNow;
+            if (State.bOwnConeBlocks)
+            {
+                Loop.Pattern = EBuildPatternKind::EnemyConeEdit;
+                Loop.bEdit = true;
+                Loop.bEditOwnCone = true;
+                return Loop;
+            }
+            if (State.bEnemyPieceBlocks && State.bEnemyRushing)
+            {
+                Loop.bBreakEnemyPiece = true;
+                Loop.bEdit = true;
+                if (Situation.bEnemyConeBlocks && StyleHasPattern(Style, EBuildPatternKind::EnemyConeEdit))
+                {
+                    Loop.Pattern = EBuildPatternKind::EnemyConeEdit;
+                }
+                else if (Situation.bEnemyRampBlocks && StyleHasPattern(Style, EBuildPatternKind::EnemyRampEdit))
+                {
+                    Loop.Pattern = EBuildPatternKind::EnemyRampEdit;
+                }
+                else
+                {
+                    Loop.Pattern = EBuildPatternKind::WallWindowEdit;
+                }
+            }
+            else if (State.bOwnWallBlocks)
+            {
+                Loop.Pattern = EBuildPatternKind::WallWindowEdit;
+                Loop.bEdit = true;
+            }
+            else
+            {
+                Loop.bEdit = true;
+                Loop.bBreakEnemyPiece = Situation.bEnemyConeBlocks || Situation.bEnemyRampBlocks || Situation.bEnemyWallBlocks;
+                if (Situation.bEnemyConeBlocks && StyleHasPattern(Style, EBuildPatternKind::EnemyConeEdit))
+                {
+                    Loop.Pattern = EBuildPatternKind::EnemyConeEdit;
+                }
+                else if (Situation.bEnemyRampBlocks && StyleHasPattern(Style, EBuildPatternKind::EnemyRampEdit))
+                {
+                    Loop.Pattern = EBuildPatternKind::EnemyRampEdit;
+                }
+                else
+                {
+                    Loop.Pattern = EBuildPatternKind::WallWindowEdit;
+                }
+            }
+            return Loop;
+        case EBuildFightMode::Repair:
+            Loop.Pattern = EBuildPatternKind::RepairDamaged;
+            Loop.bRepair = true;
+            Loop.bShoot = bShootNow;
+            Loop.bStrafe = true;
+            Loop.bJump = Situation.bBeingShot;
+            return Loop;
+        default:
+            break;
+        }
+
+        if (bConeNeeded && bCanPay)
+        {
+            Loop.Pattern = StyleHasPattern(Style, EBuildPatternKind::ConeOnEnemy) ? EBuildPatternKind::ConeOnEnemy : EBuildPatternKind::ConeOnSelf;
+            Loop.bConeRequired = true;
+            Loop.bBuildPiece = true;
+            Loop.bShoot = false;
+            return Loop;
+        }
+        Loop.bShoot = bShootNow;
+
+        if (Loop.Mode == EBuildFightMode::Defense)
+        {
+            if (bCritical && StyleHasPattern(Style, EBuildPatternKind::RetreatBox) && !bIndoor)
+            {
+                Loop.Pattern = EBuildPatternKind::RetreatBox;
+            }
+            else if (bIndoor)
+            {
+                Loop.Pattern = FirstStylePattern(Style, EBuildPatternKind::SimpleWall, EBuildPatternKind::ConeOnSelf, EBuildPatternKind::CeilingBlock, EBuildPatternKind::FloorUnder);
+            }
+            else if (State.bEnemyRushing && StyleHasPattern(Style, EBuildPatternKind::ConeOnSelf))
+            {
+                Loop.Pattern = EBuildPatternKind::ConeOnSelf;
+            }
+            else
+            {
+                Loop.Pattern = FirstStylePattern(Style, EBuildPatternKind::SlowEnemy, EBuildPatternKind::SimpleWall, EBuildPatternKind::WallRamp, EBuildPatternKind::ConeOnSelf);
+            }
+        }
+        else if (Loop.Mode == EBuildFightMode::Height)
+        {
+            if (bIndoor || State.RushLevel >= MaxRush)
+            {
+                Loop.bTakeHeight = false;
+                Loop.Pattern = EBuildPatternKind::CeilingBlock;
+            }
+            else
+            {
+                Loop.Pattern = FirstStylePattern(Style, EBuildPatternKind::RampUp, EBuildPatternKind::DefensiveTower, EBuildPatternKind::RampToEnemy, EBuildPatternKind::SimpleWall);
+            }
+        }
+        else if (Loop.Mode == EBuildFightMode::Rush)
+        {
+            if (State.bEnemyPieceBlocks && State.bEnemyRushing)
+            {
+                Loop.bEdit = true;
+                Loop.bBreakEnemyPiece = true;
+                Loop.Pattern = Situation.bEnemyConeBlocks && StyleHasPattern(Style, EBuildPatternKind::EnemyConeEdit) ? EBuildPatternKind::EnemyConeEdit
+                    : Situation.bEnemyRampBlocks && StyleHasPattern(Style, EBuildPatternKind::EnemyRampEdit) ? EBuildPatternKind::EnemyRampEdit : EBuildPatternKind::WallWindowEdit;
+            }
+            else if (Loop.bDescend)
+            {
+                Loop.bBuildPiece = false;
+            }
+            else if (bIndoor || MaxRush == 0)
+            {
+                Loop.bTakeHeight = false;
+                Loop.Pattern = FirstStylePattern(Style, EBuildPatternKind::SimpleWall, EBuildPatternKind::ConeOnSelf, EBuildPatternKind::ConeOnEnemy, EBuildPatternKind::SlowEnemy);
+            }
+            else
+            {
+                Loop.bTakeHeight = State.RushLevel < MaxRush;
+                Loop.Pattern = FirstStylePattern(Style, EBuildPatternKind::RushRampWallRamp, EBuildPatternKind::RampToEnemy, EBuildPatternKind::WallRamp, EBuildPatternKind::SimpleWall);
+            }
+        }
+        else
+        {
+            if (bIndoor)
+            {
+                Loop.Pattern = FirstStylePattern(Style, EBuildPatternKind::SimpleWall, EBuildPatternKind::ConeOnSelf, EBuildPatternKind::CeilingBlock, EBuildPatternKind::FloorUnder);
+            }
+            else
+            {
+                Loop.Pattern = FirstStylePattern(Style, EBuildPatternKind::SlowEnemy, EBuildPatternKind::RampToEnemy, EBuildPatternKind::SimpleWall, EBuildPatternKind::WallRamp);
+            }
+        }
+
+        const bool bPiecePattern = !Loop.bEdit && Loop.Pattern != EBuildPatternKind::WallWindowEdit && Loop.Pattern != EBuildPatternKind::EnemyConeEdit
+            && Loop.Pattern != EBuildPatternKind::EnemyRampEdit && Loop.Pattern != EBuildPatternKind::RestoreEditedWall && Loop.Pattern != EBuildPatternKind::RepairDamaged;
+        Loop.bBuildPiece = bPiecePattern;
+        if (!bCanPay)
+        {
+            Loop.bBuildPiece = false;
+            Loop.bTakeHeight = false;
+        }
+        else if (Loop.bBuildPiece)
+        {
+            // Construction slots between bursts: wait for the weapon's spacing since the last shot, unless a cone is due.
+            Loop.bBuildPiece = !Situation.bHasWeapon || State.TimeSinceLastShot >= Loop.BuildSpacing;
+        }
+        return Loop;
+    }
 }

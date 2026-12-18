@@ -84,7 +84,9 @@ namespace CustomBots
         // Edits a triangle when the build has a triangle class, else falls back to the window edit.
         bool bBoxEditTriangle = true;
         // Build fight: each bot gets a seed at creation and draws its subset and order from the 10 000-combination
-        // pattern library (box, rush, cone, walls, ramps, ceilings, tower, edits and repair).
+        // pattern library (box, rush, cone, walls, ramps, ceilings, tower, edits and repair). Since v2.7.0 a per-tick
+        // combat loop picks the mode (rush, defense, height, edit, repair, fallback) and keeps the bot firing and moving
+        // while a non-blocking fight queue places its pieces.
         bool bBuildFightEnabled = true;
         // 1 to 10: reach and determination (higher widens the engage distance and shortens the pause between patterns).
         int32_t BuildFightAggression = 8;

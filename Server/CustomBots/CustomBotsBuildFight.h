@@ -75,7 +75,8 @@ namespace CustomBots
         EditEnemyCone,
         EditEnemyRamp,
         RestoreEditedWall,
-        RepairDamaged
+        RepairDamaged,
+        EditOwnCone
     };
 
     enum class EPatternRarity : uint8_t
@@ -217,6 +218,8 @@ namespace CustomBots
         bool bDamagedPieceNearby = false;
         bool bEditedWallOpen = false;
         bool bEnemyWallBlocks = false;
+        bool bOwnWallBlocks = false;
+        bool bOwnConeBlocks = false;
         bool bEnemyConeBlocks = false;
         bool bEnemyRampBlocks = false;
         EHeldWeapon HeldWeapon = EHeldWeapon::None;
@@ -251,4 +254,74 @@ namespace CustomBots
 
     // Rush step helper (ramp + wall + floor) at Level, capped by the build height limit.
     FBuildStep BuildRushRampStep(int32_t Level, int32_t MaxLevel, bool bEnemyAbove, int32_t Variant);
+
+    // Buildfight combat loop (docs/custom-bots/03_COMBAT_AND_TURBO_BUILDING.md and 06_BUILD_FIGHT.md).
+    // The mode is chosen on every tick from the situation, the bot style and the combat memory; the loop decision
+    // keeps the bot shooting between bursts, moving, jumping and editing while a piece goes up.
+    enum class EBuildFightMode : uint8_t
+    {
+        None = 0,
+        Rush,
+        Defense,
+        Height,
+        Edit,
+        Repair,
+        Fallback,
+        Count
+    };
+    const wchar_t* BuildFightModeName(EBuildFightMode Mode);
+
+    struct FBuildFightCombatState
+    {
+        float TimeSinceLastShot = 10.0f;
+        float TimeSinceDamage = 10.0f;
+        bool bSameAttacker = false;
+        bool bEnemyRushing = false;
+        bool bIndoors = false;
+        bool bUnderRoof = false;
+        bool bOwnWallBlocks = false;
+        bool bOwnConeBlocks = false;
+        bool bEnemyPieceBlocks = false;
+        bool bEditedPieceOpen = false;
+        bool bShotSinceEdit = false;
+        bool bDamagedPieceNearby = false;
+        bool bContactConePlaced = false;
+        bool bAllyInLine = false;
+        int32_t RushLevel = 0;
+        int32_t MaxRushLevels = MaxBuildHeightLevels;
+    };
+
+    struct FBuildFightLoopDecision
+    {
+        EBuildFightMode Mode = EBuildFightMode::None;
+        bool bBuildPiece = false;
+        EBuildPatternKind Pattern = EBuildPatternKind::SimpleWall;
+        bool bShoot = false;
+        bool bJump = false;
+        bool bStrafe = false;
+        bool bTakeHeight = false;
+        bool bDescend = false;
+        bool bEdit = false;
+        bool bEditOwnCone = false;
+        bool bRestore = false;
+        bool bRepair = false;
+        bool bBreakEnemyPiece = false;
+        bool bHeal = false;
+        bool bConeRequired = false;
+        float StrafeInterval = 0.40f;
+        float BuildSpacing = 0.16f;
+        float ThinkDelay = 0.10f;
+    };
+
+    // Pure mode decision: None outside the trigger reach, then Repair, Edit, Defense (40 HP or no shield, or hit by
+    // the same enemy), Height (capped by MaxBuildHeightLevels, never indoors or under a roof), Rush (shotgun or contact)
+    // and Fallback (no material or no preferred style pattern). No engine call.
+    EBuildFightMode ChooseBuildFightMode(const FBuildFightSituation& Situation, const FBuildFightCombatState& State, const FBuildStyle& Style,
+        float BoxHealth, float TriggerDistance);
+
+    // Pure per-tick loop decision: keeps firing with line of sight and no ally in line, builds a piece only between bursts
+    // (TimeSinceLastShot at least BuildSpacing, except a contact cone that goes up before the shot), jumps and strafes
+    // under fire, edits or restores a wall, breaks an enemy rush piece, repairs a damaged piece and descends at contact.
+    FBuildFightLoopDecision ChooseBuildFightLoop(const FBuildFightSituation& Situation, const FBuildFightCombatState& State, const FBuildStyle& Style,
+        float BoxHealth, float TriggerDistance);
 }

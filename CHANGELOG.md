@@ -2,6 +2,76 @@
 
 > **Projet en bêta — en construction et en test. Rien n'est garanti.**
 
+## [v2.7.0] — 18 décembre 2026 — buildfight en combat rapproché
+
+### Boucle de combat en construction (v2.7.0)
+
+- **Décision pure de mode à chaque tick** (`ChooseBuildFightMode`, `ChooseBuildFightLoop` dans `CustomBotsBuildFight.h/.cpp`) : `None`, `Rush`,
+  `Defense`, `Height`, `Edit`, `Repair`, `Fallback` (repli). Elle lit la
+  distance, les PV (40 PV ou moins), le bouclier (sans bouclier sous 100 PV),
+  les matériaux payables, l'arme tenue, le temps depuis le dernier tir, le
+  temps depuis les dégâts du même ennemi, le toit ou l'intérieur, le niveau de
+  hauteur, le style du bot et l'allié sur la ligne de tir.
+- **Boucle de tick pure** : `bShoot`, `bBuildPiece`, `Pattern`, `bJump`,
+  `bStrafe`, `bTakeHeight`, `bDescend`, `bEdit`, `bEditOwnCone`, `bRestore`,
+  `bRepair`, `bBreakEnemyPiece`, `bHeal`, `bConeRequired`, `StrafeInterval`,
+  `BuildSpacing` et `ThinkDelay`. Aucun tir sans ligne de vue, sans arme ou
+  sur un allié ; au contact (≤ 300 uu), un cône sur l'ennemi ou sur soi part
+  avant la première salve ; la construction attend l'espacement de la rafale
+  (pompe 0,12 s, fusil 0,20 s, sniper 0,24 s, autre 0,16 s) ; la cadence de
+  strafe dépend de l'arme (pompe 0,24 à 0,30 s, fusil 0,45 s, sniper
+  0,55 s).
+- **Construction non bloquante** : la file lancée par le build fight
+  (`bCustomBuildFightQueue`) n'arrête plus le tir ni le déplacement. `Tick`
+  appelle la boucle à chaque tick puis laisse `RangeAttack` tirer et se
+  déplacer pendant que `TickBuildingQueue` pose la pièce ; la file ne se vide
+  plus quand le bot sort de la case en strafant. Les files hors build fight
+  gardent leur comportement bloquant d'origine.
+- **Défense sous feu** : dès qu'un même ennemi blesse le bot, le mode
+  `Defense` pose un mur, une rampe ou la boîte de retraite (40 PV ou sans
+  bouclier), saute, strafe et garde sa cible ; une pièce fissurée passe en
+  `Repair`, une pièce détruite est remplacée par la file de défense ou le mur
+  défensif existant dans la même case. Le soin sous 40 PV reste porté par la
+  retraite critique existante.
+- **Hauteur et replacement** : au fusil ou au sniper, `Height` monte une
+  rampe, une tour ou le rush du style, plafonné à 3 niveaux (1 152 uu) ; au
+  contact à moins de 450 uu avec un niveau pris, `bDescend` pousse vers
+  l'ennemi pour finir à la pompe. En intérieur ou sous un toit (trace
+  au-dessus du bot), les rampes sont exclues au profit des murs, du plafond
+  et des cônes.
+- **Édition pour tirer et repose** : un mur ou un cône propre qui bloque la
+  ligne déclenche `Edit` (mur par `CustomBotsWallEditTick`, cône par la
+  nouvelle action `EditOwnCone`, classe `RoofA` si elle existe, sinon retrait
+  type 2) ; dès qu'un tir part à travers la pièce éditée, `RestoreEditedWall`
+  repose la classe solide d'origine avec la même équipe. Un cône, une rampe
+  ou un mur adverse bloquant ou en rush est édité par `EditEnemyCone`,
+  `EditEnemyRamp` ou l'édition de mur, au lieu de reculer.
+- **Détection et stabilité** : la situation distingue le mur propre, le cône
+  propre, le mur/la rampe/le cône adverse, une pièce éditée déjà ouverte et une
+  pièce propre fissurée ; un cône propre au-dessus de la tête n'est pas pris
+  pour un toit ; le cône de contact est retenté après 2 s ou au-delà de
+  420 uu ; chaque action garde son cooldown (0,25 à 0,45 s).
+- **Vérification statique** : nouveaux chemins sous `#if WITH_SERVER_CODE`,
+  aucune nouvelle API versionnée ni nom propre à une version ; 10.40, 12.41,
+  13.40 et 14.60 (proxy 14.30) partagent les mêmes accesseurs existants
+  (`ReplaceBuildingActor`, `NeedsRepair`, `RepairBuilding`, `LineTraceSingle`,
+  `AddMovementInput`, `JumpPawn`).
+- **Test portable** : `TestBuildFightCombat` vérifie les sept modes, la
+  cadence, le cône avant tir, la construction entre rafales, la défense à
+  40 PV ou sans bouclier, le saut et le strafe, la réparation, l'édition de mur
+  et de cône propres, la repose après tir, l'édition des pièces adverses
+  (mur, rampe, cône) contre un rush, l'intérieur et le toit sans rampes, le
+  plafond, la descente au contact, le repli sans matériaux, l'interdiction de
+  tir sans ligne de vue, sans arme ou sur un allié, et l'enchaînement complet
+  cône → tir → défense → édition → repose → anti-rush. `TestLoad100Bots`
+  exécute le cerveau, le choix de pattern et la boucle de buildfight à chaque
+  tick : 100 bots, 1 800 ticks, 180 000 mises à jour cerveau, tick moyen
+  0,0088 ms (seuil 0,05 ms), p99 0,0200 ms, max 0,1192 ms, budget 15 ms,
+  0 report.
+- **Documentation** : `06_BUILD_FIGHT.md` (boucle de combat et vérification),
+  `03_COMBAT_AND_TURBO_BUILDING.md`, `01_BRAIN_AND_STATES.md`, README,
+  `TEST_VENDREDI.md` (bêta v2.7.0) et CHANGELOG à jour.
+
 ## [v2.6.0] — 18 décembre 2026 — bibliothèque de patterns de build
 
 ### Build patterns et build fight (v2.6.0)

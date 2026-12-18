@@ -780,7 +780,7 @@ mettre `boxEditEnabled: false` pour la désactiver. `BoxEditPoint` reste le
 helper de point de visée de la prise de boîte. La compilation et les tests
 portables sont faits par la CI ; aucun boot en match n'a été réalisé ici.
 
-## 6. Build fight (bibliothèque de patterns, v2.6.0)
+## 6. Build fight (bibliothèque de patterns et boucle de combat, v2.7.0)
 
 Module `CustomBotsBuildFight.h/.cpp` et exécuteur `CustomBotsBuildFightTick`
 dans le contrôleur de base, détaillés dans
@@ -794,12 +794,33 @@ analyse santé, bouclier, distance, hauteur, pente, intérieur/toit,
 arme tenue, matériaux et pièce bloquante, puis choisit un pattern du style.
 Le bois reste prioritaire ; pierre et métal prennent le relais quand le bois
 manque ou que l'ennemi est loin ou lourdement armé, avec changement de
-matériau sous 30 pièces. Chaque pattern devient une file
-`StartBuildingQueue` aux délais courts suivie d'une fenêtre
-`Push`/`PushJump` honorée par `RangeAttack`. Les éditions, la repose
-immédiate du mur édité en défense, l'édition d'un cône ou d'une rampe adverse
-et la réparation d'une pièce endommagée passent par les accesseurs natifs
-existants. Les logs de debug par pattern restent absents.
+matériau sous 30 pièces.
+
+**Boucle de combat (v2.7.0)** : `ChooseBuildFightMode` et
+`ChooseBuildFightLoop` décident à chaque tick du mode (`Rush`, `Defense`,
+`Height`, `Edit`, `Repair`, `Fallback`, `None`) selon la distance, les PV
+(40 PV ou moins), le bouclier (sans bouclier sous 100 PV), les matériaux
+payables, l'arme tenue, le temps depuis le dernier tir, le temps depuis les
+dégâts du même ennemi, le toit ou l'intérieur, le niveau de hauteur et le
+style du bot. La cadence de strafe et l'espacement des pièces dépendent de
+l'arme : pompe 0,24 à 0,30 s et 0,12 s, fusil 0,45 s et 0,20 s, sniper
+0,55 s et 0,24 s. Une construction ne coupe jamais le tir : la file du build
+fight (`bCustomBuildFightQueue`) n'est pas bloquante, `Tick` continue vers
+`RangeAttack`, et `TickBuildingQueue` laisse le bot strafer, sauter et
+pousser pendant que la pièce monte. Le tir exige toujours une ligne de vue,
+une arme utilisable et aucun allié sur la ligne ; au contact, un cône sur
+l'ennemi ou sur soi part avant la première salve. Sous le feu, le bot pose
+un mur, une rampe ou une boîte, saute, strafe, répare une pièce fissurée et
+remplace une pièce détruite. Au fusil il prend la hauteur avec une rampe
+(plafonnée à 3 niveaux), se replace et redescend au contact pour finir à la
+pompe ; en intérieur ou sous un toit, il n'utilise que murs, plafond et
+cônes. Il ouvre une fenêtre dans son mur (`CustomBotsWallEditTick`) ou son
+cône (`EditOwnCone`), repose la pièce dès le premier tir, et édite un mur,
+une rampe ou un cône adverse qui rush. Les éditions, la repose immédiate,
+l'édition d'un cône ou d'une rampe adverse et la réparation d'une pièce
+endommagée passent par les accesseurs natifs existants, sous
+`WITH_SERVER_CODE`, sans nouvelle API versionnée. Les logs de debug par
+pattern restent absents.
 
 ## 12. Chasse aux boss et sbires MANG (v1.4.0)
 
