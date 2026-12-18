@@ -18,6 +18,7 @@ namespace CustomBots
     constexpr int32_t MaxBuildHeightLevels = 3;
 
     int32_t MaxRushRampLevelsForBuild(int32_t MaxFloors);
+    bool CanPlaceAtBuildLevel(int32_t Level, int32_t MaxFloors);
     bool CanRaiseRushRamp(int32_t CurrentLevel, int32_t MaxLevel);
     bool ShouldStopRushRamp(bool bTargetHeightReached, int32_t CurrentLevel, int32_t MaxLevel);
     float RushRampHeightUnits(int32_t Levels);
@@ -186,6 +187,20 @@ namespace CustomBots
     bool StyleHasPattern(const FBuildStyle& Style, EBuildPatternKind Kind);
     int32_t FindStylePattern(const FBuildStyle& Style, EBuildPatternKind Kind);
 
+    // Combat role of a style: box (defends and shoots from the box), rush (takes height, then finishes with the
+    // shotgun) or cone/edit (plays contact). Derived from the seed so two styles differ in the same situation.
+    enum class EBuildStyleRole : uint8_t
+    {
+        Box = 0,
+        Rush,
+        ConeEdit,
+        Count
+    };
+    const wchar_t* BuildStyleRoleName(EBuildStyleRole Role);
+    EBuildStyleRole BuildStyleRole(const FBuildStyle& Style);
+    // Next piece pattern of the style after CurrentSlot (wraps once); skips action patterns, and the box when asked.
+    int32_t NextBuildStyleSlot(const FBuildStyle& Style, int32_t CurrentSlot, bool bSkipBox);
+
     enum class EHeldWeapon : uint8_t
     {
         None = 0,
@@ -308,9 +323,10 @@ namespace CustomBots
         bool bBreakEnemyPiece = false;
         bool bHeal = false;
         bool bConeRequired = false;
-        float StrafeInterval = 0.40f;
-        float BuildSpacing = 0.16f;
+        float StrafeInterval = 0.32f;
+        float ShotSpacing = 0.16f;
         float ThinkDelay = 0.10f;
+        float MaxActionGap = 0.35f;
     };
 
     // Pure mode decision: None outside the trigger reach, then Repair, Edit, Defense (40 HP or no shield, or hit by
@@ -319,9 +335,10 @@ namespace CustomBots
     EBuildFightMode ChooseBuildFightMode(const FBuildFightSituation& Situation, const FBuildFightCombatState& State, const FBuildStyle& Style,
         float BoxHealth, float TriggerDistance);
 
-    // Pure per-tick loop decision: keeps firing with line of sight and no ally in line, builds a piece only between bursts
-    // (TimeSinceLastShot at least BuildSpacing, except a contact cone that goes up before the shot), jumps and strafes
-    // under fire, edits or restores a wall, breaks an enemy rush piece, repairs a damaged piece and descends at contact.
+    // Pure per-tick loop decision: keeps firing with line of sight, no ally in line and ShotSpacing elapsed since the last
+    // shot, builds a piece without waiting for the shot spacing (except a contact cone that goes up before the shot),
+    // jumps and strafes under fire, edits or restores a wall, breaks an enemy rush piece, repairs a damaged piece and
+    // descends at contact. Style role changes the pattern chosen in the same situation; every delay stays under 0.4 s.
     FBuildFightLoopDecision ChooseBuildFightLoop(const FBuildFightSituation& Situation, const FBuildFightCombatState& State, const FBuildStyle& Style,
         float BoxHealth, float TriggerDistance);
 }

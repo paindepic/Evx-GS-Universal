@@ -1,4 +1,4 @@
-# 06 — Build fight : bibliothèque de patterns et boucle de combat (v2.7.0)
+# 06 — Build fight : bibliothèque de patterns et boucle de combat (v2.8.0)
 
 > [!WARNING]
 > **Projet en bêta — en construction et en test. Rien n'est garanti.** Les fonctionnalités décrites ici peuvent être incomplètes ou changer ; le comportement en jeu n'est pas garanti.
@@ -109,7 +109,7 @@ type, `NeedsMaterials`, `MostNeededMaterial`) sont conservés. Le matériau
 choisi est passé à `StartBuildingQueue` (`PreferredMaterial`) et déduit par
 `BuildPiece` comme pour les autres pièces.
 
-## 5. Boucle de combat en construction (v2.7.0)
+## 5. Boucle de combat en construction (v2.8.0)
 
 La décision pure `ChooseBuildFightMode(Situation, Combat, Style,
 BoxHealth, TriggerDistance)` rend un mode à chaque tick : `None`, `Rush`,
@@ -122,62 +122,96 @@ style du bot. `ChooseBuildFightLoop` en sort la décision de tick : tir
 (`bStrafe`, `StrafeInterval`), prise de hauteur (`bTakeHeight`), descente
 (`bDescend`), édition (`bEdit`, `bEditOwnCone`), repose (`bRestore`),
 réparation (`bRepair`), casse de pièce adverse (`bBreakEnemyPiece`), soin
-(`bHeal`), cône de contact (`bConeRequired`) et espacement des constructions
-(`BuildSpacing`).
+(`bHeal`), cône de contact (`bConeRequired`), espacement des tirs
+(`ShotSpacing`), délai de réflexion (`ThinkDelay`) et écart maximal entre
+actions (`MaxActionGap`, 0,35 s).
 
 Ordre de priorité des modes :
 
 1. `None` hors de la portée `buildFightTriggerDistance` ou sans ennemi connu.
 2. `Edit` pour reposer un mur ou un cône édité dès qu'un tir est parti au
-travers.
+   travers.
 3. `Repair` pour réparer une pièce alliée endommagée sous tir, si le style a
    `RepairDamaged` et qu'un matériau peut payer une pièce.
 4. `Edit` pour ouvrir une fenêtre dans son propre mur ou son propre cône, ou
    pour casser un mur, une rampe ou un cône adverse qui bloque ou qui rush.
-5. `Defense` à 40 PV ou moins, sans bouclier avec moins de 100 PV, ou dès
-   que le bot est touché (dégâts du même ennemi depuis moins de 2 s).
-6. `Height` au fusil ou au sniper, ennemi au-dessus ou distance suffisante,
-   hors intérieur et hors toit, sous le plafond de 3 niveaux.
-7. `Rush` à la pompe, au contact, ou contre un ennemi qui rush.
-8. `Fallback` sans matériau payable ou hors des cas précédents.
+5. `Defense` à 40 PV ou moins, sans bouclier (même à 100 PV), ou dès que le
+   bot est touché (dégâts du même ennemi depuis moins de 2 s).
+6. `Rush` du style cône et édition au contact (700 uu ou moins).
+7. `Height` au fusil ou au sniper, pour le style rush même à la pompe,
+   ennemi au-dessus ou distance suffisante (450 uu), hors intérieur et hors
+   toit, sous le plafond de 3 niveaux.
+8. `Rush` à la pompe, au contact, ou contre un ennemi qui rush.
+9. `Fallback` sans matériau payable ou hors des cas précédents.
+
+Rôles de style (`BuildStyleRole`, dérivé de la graine) :
+
+- **`Box`** : sous le feu, pose ou tient `RetreatBox` et tire depuis la
+  boîte ; la boîte à 40 PV ou sans bouclier reste prioritaire pour tous les
+  styles.
+- **`Rush`** : monte `RushRampWallRamp` à la hauteur (même à la pompe) puis,
+  au sommet ou au contact à 450 uu ou moins, redescend pour finir à la pompe
+  sans nouvelle rampe.
+- **`ConeEdit`** : joue le contact (mode `Rush` à 700 uu ou moins), pose
+  `ConeOnSelf` sous le feu et, au contact, finit avec le cône et l'arme sans
+  nouvelle rampe.
 
 Règles de la boucle :
 
-- **Tir continu** : `bShoot` exige une ligne de vue, une arme utilisable et
-  aucun allié sur la ligne (`AllyInLineOfFire`) ; le tir reste exécuté par
-  `RangeAttack` et `FireShot`, jamais par un chemin parallèle. Une pièce ne
-  peut pas annuler une rafale : elle part entre deux rafales, quand
-  `TimeSinceLastShot >= BuildSpacing` (pompe 0,12 s, fusil 0,20 s, sniper
-  0,24 s, autre 0,16 s). Seul le cône de contact, obligatoire avant le tir,
-  passe avant la salve.
-- **Cadence par arme** : pompe, strafe 0,24 à 0,30 s, saut et rush ; fusil,
-  strafe 0,45 s et rampe pour tirer depuis le haut ; sniper, strafe 0,55 s
-  et tour défensive.
+- **Tir espacé, construction libre** : `bShoot` exige une ligne de vue, une
+  arme utilisable, aucun allié sur la ligne (`AllyInLineOfFire`) et
+  `TimeSinceLastShot >= ShotSpacing` (pompe 0,12 s, fusil 0,20 s, sniper
+  0,24 s, autre 0,16 s). La construction n'attend jamais cet espacement :
+  elle démarre dès qu'un matériau est payable. Seul le cône de contact,
+  obligatoire avant le tir, passe avant la salve.
+- **Reprise du tir** : `RangeAttack` garde la réaction de tir d'une cible du
+  build fight cachée moins de 2,5 s derrière une rampe, un mur ou une
+  fenêtre ;
+  le tir repart dès que la ligne de vue revient, à la cadence de l'arme.
+- **Cadence par arme** : pompe, strafe 0,24 à 0,28 s et saut ; fusil, strafe
+  0,32 s et rampe pour tirer depuis le haut ; sniper, strafe 0,38 s et tour
+  défensive ; autre, strafe 0,30 s. Tous les délais restent sous 0,4 s :
+  décision 0,05 à 0,12 s, cooldown de pattern 0,10 à 0,28 s, déplacement
+  0,05 à 0,30 s, action 0,10 à 0,28 s, délai de repose 0,10 s et garde-fou
+  `CustomBuildFightLastActionAt` à 0,35 s.
 - **Défense sous feu** : le mode `Defense` pose un mur, une rampe ou la boîte
-  de retraite (à 40 PV ou sans bouclier), saute, strafe et ne perd pas sa
-  cible ; une pièce fissurée passe en `Repair`, une pièce détruite est
-  remplacée par la file de défense ou le mur défensif existant dans la même
-  case. Le soin sous 40 PV reste porté par la retraite critique existante.
+  de retraite, saute, strafe et ne perd pas sa cible ; une pièce fissurée
+  passe en `Repair`, une pièce détruite est remplacée par la file de défense
+  ou le mur défensif existant dans la même case. À 40 PV ou sans bouclier
+  avec un soin utile, `bHeal` confie la boîte et le soin à la retraite
+  critique, qui se met en boîte dans toutes les phases avec du bois, soigne
+  sous couvert puis rend la main au combat. Sans bois, la fuite est bornée à
+  2 s : le bot ne fuit pas indéfiniment et n'abandonne pas un ennemi à portée.
 - **Hauteur et replacement** : `Height` monte une rampe, une tour ou le rush
-  selon le style, plafonné à `MaxBuildHeightLevels` (3 niveaux, 1 152 uu) ;
-  au contact à moins de 450 uu avec un niveau pris, `bDescend` pousse vers
-  l'ennemi pour finir à la pompe. En intérieur ou sous un toit, les rampes
-  sont exclues : murs, plafond et cônes seulement.
+  selon le rôle du style, plafonné à `MaxBuildHeightLevels` (3 niveaux,
+  384 uu par niveau, 1 152 uu) ; au contact à moins de 450 uu avec un niveau
+  pris, `bDescend` pousse vers l'ennemi pour finir à la pompe. En intérieur
+  ou sous un toit, les rampes sont exclues : murs, plafond et cônes seulement.
 - **Édition pour tirer** : un mur propre ou un cône propre qui bloque la
-  ligne déclenche `Edit` (`CustomBotsWallEditTick` pour le mur, action
-  `EditOwnCone` pour le cône, classe `RoofA` si elle existe, sinon retrait
-  type 2). Dès qu'un tir part à travers la pièce éditée, `RestoreEditedWall`
-  repose la classe solide d'origine avec la même équipe. Un cône, une rampe
-  ou un mur adverse bloquant est édité par `EditEnemyCone`, `EditEnemyRamp`
-  ou l'édition de mur existante.
+  ligne déclenche `Edit` (mur par `CustomBotsWallEditTick`, cône par
+  `EditOwnCone` avec la classe `RoofA` ; un cône propre n'est pas retiré si
+  cette classe manque). La pièce éditée est reposée avant le tir suivant
+  (`NextCustomBuildFightRestoreAt`, 0,10 s) : dès qu'un tir part à travers
+  elle, `RestoreEditedWall` remet la classe solide d'origine avec la même
+  équipe. Les fenêtres de build fight sautent le long cooldown de repos et
+  rouvrent au plus vite. Un cône (`RoofC`/`RoofS`), une rampe
+  (`StairW`/`StairS`) ou un mur adverse bloquant est édité par
+  `EditEnemyCone`, `EditEnemyRamp` ou l'édition de mur existante, au lieu de
+  reculer.
 - **Cône et anti-rush** : au contact (≤ 300 uu), un cône sur l'ennemi ou sur
   soi part avant le premier tir (`ConeOnEnemy` prioritaire si le style l'a) ;
   il est retenté après 2 s ou si l'ennemi s'éloigne à plus de 420 uu. Une
   rampe, un cône ou un mur adverse qui rush est édité ou cassé au lieu de
   reculer.
-- **Stabilité** : chaque action a son cooldown (0,25 à 0,45 s) et les appels
-  `ReplaceBuildingActor`, `NeedsRepair`, `RepairBuilding` gardent les gardes
-  d'existence et de style.
+- **Fin d'échange** : ennemi mort, fui ou hors de portée, ou mode `None` :
+  `CustomBotsResetBuildFight` vide la file, relâche la gâchette et arrête
+  toutes les actions de build fight ; le bot reprend le butin, la rotation ou
+  l'objectif de manche en cours, sans pièce posée après le combat.
+- **Stabilité** : `ReplaceBuildingActor`, `NeedsRepair` et `RepairBuilding`
+  gardent leurs gardes d'existence et de style ; la hauteur de chaque pièce
+  est vérifiée (`CanPlaceAtBuildLevel`), une pièce occupée ou refusée vide la
+  file et prend le pattern suivant du style (`NextBuildStyleSlot`), et une
+  file sans progrès depuis plus de 0,3 s est abandonnée de la même façon.
 
 ## 6. Exécution dans le contrôleur
 
@@ -197,24 +231,40 @@ Règles de la boucle :
   case, le support et le coût avant chaque pose ; une pièce occupée, sans
   support ou dans un allié n'est pas posée. Le matériau préféré vient de
   `ChooseBuildMaterial`.
-- **Hauteur** : le rush rampe-mur-rampe est plafonné par
-  `MaxRushRampLevelsForBuild(maxRampFloors)` (1 à 3 niveaux, 384 uu par
-  niveau, 1 152 uu au maximum) et par `CustomBuildFightHeightLevel`.
+- **Hauteur** : chaque pièce passe par `CanPlaceAtBuildLevel(niveau,
+  maxRampFloors)` (niveaux 0 à 2, 384 uu par niveau, 1 152 uu au maximum) et
+  `BuildPiece` refuse tout niveau hors limites ; le plafond est aussi borné
+  par `CustomBuildFightHeightLevel`.
+- **Sûreté des poses** : `IsPiecePlaceClear` refuse une pièce dans la cellule
+  ou sur le bord d'un coéquipier (bots et joueurs), exige un sol à moins de
+  50 uu sous un mur ou une rampe de niveau 0, laisse le support des niveaux
+  supérieurs à la grille structurelle (ou à une trace sous la pièce quand la
+  grille n'est pas disponible), puis `BuildPiece` revérifie le niveau, la
+  grille et les accesseurs natifs. Une pièce occupée, refusée ou une case
+  indisponible vide la file et passe au pattern suivant du style.
+- **File** : `CustomBotsBuildFightNextPattern` note le prochain pattern du
+  style (`NextBuildStyleSlot`), vide la file et refixe la décision à 0,04 s ;
+  une file sans progrès depuis plus de 0,3 s est abandonnée de la même façon,
+  et une boîte encore en recharge laisse la place au pattern suivant.
 - **Déplacement** : après chaque beat, le bot pousse (`Push`) ou saute et
-  pousse (`PushJump`) pendant la fenêtre du pas ; `RangeAttack` continue de
-  tirer. Le strafe et le saut de la boucle prennent le relais quand la vue
-  est masquée ou qu'une file s'écoule.
+  pousse (`PushJump`) pendant la fenêtre du pas (0,05 à 0,30 s) ; `RangeAttack`
+  continue de tirer. Le strafe et le saut de la boucle prennent le relais
+  quand la vue est masquée ou qu'une file s'écoule.
 - **Édition de mur** : `CustomBotsWallEditTick` ouvre la fenêtre ou le
   triangle dans `AllPlayerBuildableClasses` ; le mur ou le cône édité est
-  reposé immédiatement en pièce pleine dès le premier tir ou dès que le bot
-  est touché ou critique.
+  reposé immédiatement en pièce pleine dès le premier tir, avant le tir
+  suivant (`RestoreEditedWall`). L'action `EditWallWindow` du build fight
+  vide la file en cours et saute le cooldown de repos pour rouvrir vite.
 - **Édition d'un cône ou d'une rampe adverse** : la pièce bloquante est
   remplacée via `ReplaceBuildingActor` (type 1 avec la classe éditée
   correspondante si elle existe dans `AllPlayerBuildableClasses`, sinon type 2
-  pour ouvrir le passage). L'équipe de la pièce est conservée.
+  pour ouvrir le passage). Seuls `RoofC`/`RoofS` et `StairW`/`StairS` sont
+  édités ; l'équipe de la pièce est conservée. Un cône propre n'est jamais
+  retiré si la classe `RoofA` manque.
 - **Réparation** : une pièce alliée proche et endommagée est réparée via
   `NeedsRepair` puis `RepairBuilding` avec le coût d'une pièce déduit des
-  matériaux du bot, uniquement sous tir et avec un matériau payable.
+  matériaux du bot, uniquement sous tir et avec un matériau payable ; les
+  index natifs manquants font sortir l'action sans erreur.
 - **Combat en saut** et **sniper posté** restent actifs : le sniper reste en
   place sur une tour défensive visible à distance ; les sauts de combat
   gardent leur cadence et leur erreur de visée en l'air.
@@ -238,22 +288,30 @@ Le test portable unique (`tools/tests/custombots/run_tests.sh`) couvre :
   (boîte à 40 PV ou sans bouclier, mur/cône/rampe bloquant, mur édité,
   réparation, rush pompe, ennemi surélevé, contact, matériau de secours) ;
 - `TestBuildFightCombat` : les sept modes, la cadence pompe/fusil, la pose du
-  cône de contact avant le tir, la construction entre deux rafales, la
-  défense à 40 PV ou sans bouclier, le saut et le strafe sous feu, la
-  réparation, l'édition de son mur et de son propre cône, la repose après le
-  tir, l'édition des pièces adverses (mur, rampe, cône) contre un rush,
-  l'intérieur et le toit sans rampes, le plafond de hauteur, la descente au
-  contact, le repli sans matériaux, l'interdiction de tir sans ligne de vue,
-  sans arme ou sur un allié, et l'enchaînement complet cône → tir → défense →
-  édition → repose → anti-rush ;
+  cône de contact avant le tir, l'espacement des tirs sans retard de
+  construction, la défense à 40 PV ou sans bouclier, le saut et le strafe
+  sous feu, la réparation, l'édition de son mur et de son propre cône, la
+  repose après le tir, l'édition des pièces adverses (mur, rampe, cône)
+  contre un rush, l'intérieur et le toit sans rampes, le plafond de hauteur,
+  la descente au contact, le repli sans matériaux, l'interdiction de tir sans
+  ligne de vue, sans arme ou sur un allié, et l'enchaînement complet
+  cône → tir → défense → édition → repose → anti-rush ;
+- `TestBuildFightHardening` : plafond de hauteur (`CanPlaceAtBuildLevel`),
+  rôles de style (`Box`, `Rush`, `ConeEdit`) et trois patterns différents
+  dans la même situation, hauteur puis fin à la pompe du style rush, contact
+  du style cône et édition, boîte et soin à 40 PV ou sans bouclier puis
+  retour au combat, arrêt complet en fin d'échange, espacement des tirs sans
+  retard de construction et plafond de 0,4 s pour tous les délais ;
 - `TestLoad100Bots` : 100 bots sur 1 800 ticks avec le cerveau, le choix de
-  pattern et la boucle de buildfight à chaque tick, moyenne sous 0,05 ms par
-  tick, p99 et max sous le budget de 15 ms. Run final : 180 000 mises à jour
-  cerveau, tick moyen 0,0088 ms, p99 0,0200 ms, max 0,1192 ms, budget 15 ms,
-  0 report.
+  pattern et la boucle de buildfight à chaque tick, les trois rôles de style,
+  moyenne sous 0,05 ms par tick, p99 et max sous le budget de 15 ms. Run
+  final : 180 000 mises à jour cerveau, tick moyen 0,0077 ms, p99 0,0124 ms,
+  max 0,0438 ms, budget 15 ms, 0 report.
 
 Non vérifié en jeu : la pose réelle des quatre orientations de rampe, la
 boîte avec rampe ou cône, la tour, le plafond, le cône sur l'ennemi, les
 éditions de mur, de cône propre et de cône/rampe adverses, la réparation sous
-tir, la repose immédiate après tir, la descente de rampe au contact et le
-ressenti du build fight demandent un boot Windows/Fortnite.
+tir, la repose immédiate après tir, la descente de rampe au contact, la
+sortie de boîte et le retour au combat après soin, la reprise de tir après
+masquage par sa propre pièce et le ressenti du build fight demandent un boot
+Windows/Fortnite.

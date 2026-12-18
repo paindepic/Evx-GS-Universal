@@ -1042,6 +1042,39 @@ namespace
             && StyleHasPattern(Style, EBuildPatternKind::RepairDamaged) && StyleHasPattern(Style, EBuildPatternKind::EnemyConeEdit)
             && StyleHasPattern(Style, EBuildPatternKind::EnemyRampEdit) && StyleHasPattern(Style, EBuildPatternKind::WallWindowEdit),
             "style keeps the mandatory buildfight patterns", __LINE__);
+        FBuildStyle BoxStyle = Style;
+        FBuildStyle RushStyle = Style;
+        FBuildStyle ConeEditStyle = Style;
+        {
+            bool bHaveBox = false;
+            bool bHaveRush = false;
+            bool bHaveConeEdit = false;
+            for (int32_t Lane = 0; Lane < 64; ++Lane)
+            {
+                const FBuildStyle Candidate = BuildStyleForBot(BuildSeedForBot(Lane, 0x2E80000u));
+                const EBuildStyleRole Role = BuildStyleRole(Candidate);
+                if (Role == EBuildStyleRole::Box && !bHaveBox)
+                {
+                    BoxStyle = Candidate;
+                    bHaveBox = true;
+                }
+                else if (Role == EBuildStyleRole::Rush && !bHaveRush)
+                {
+                    RushStyle = Candidate;
+                    bHaveRush = true;
+                }
+                else if (Role == EBuildStyleRole::ConeEdit && !bHaveConeEdit)
+                {
+                    ConeEditStyle = Candidate;
+                    bHaveConeEdit = true;
+                }
+                if (bHaveBox && bHaveRush && bHaveConeEdit)
+                {
+                    break;
+                }
+            }
+            Check(bHaveBox && bHaveRush && bHaveConeEdit, "style roles cover box, rush and cone-edit", __LINE__);
+        }
 
         FBuildFightSituation Situation;
         Situation.EnemyDistance = 1200.0f;
@@ -1054,7 +1087,7 @@ namespace
         Situation.HeldWeapon = EHeldWeapon::Rifle;
         FBuildFightCombatState Combat;
 
-        // Rifle at range: ramp and shoot from high; the rifle cadence is slower than the shotgun's.
+        // Rifle at range: ramp and shoot from high; the shot spacing is due before the first shot.
         FBuildFightLoopDecision Loop = ChooseBuildFightLoop(Situation, Combat, Style, 25.0f, 4500.0f);
         Check(Loop.Mode == EBuildFightMode::Height, "rifle at range takes height", __LINE__);
         Check(Loop.bShoot && Loop.bStrafe && Loop.bTakeHeight && Loop.bBuildPiece, "height loop shoots, strafes and builds", __LINE__);
@@ -1062,15 +1095,17 @@ namespace
             || Loop.Pattern == EBuildPatternKind::RampToEnemy || Loop.Pattern == EBuildPatternKind::RushRampWallRamp;
         Check(bRampPattern, "height loop picks a ramp pattern", __LINE__);
         const float RifleStrafe = Loop.StrafeInterval;
-        const float RifleSpacing = Loop.BuildSpacing;
+        const float RifleSpacing = Loop.ShotSpacing;
+        Check(RifleStrafe <= 0.40f && Loop.MaxActionGap <= 0.40f, "rifle loop delays stay under 0.4 s", __LINE__);
 
-        // Construction waits for the burst spacing; the shot is never cancelled.
+        // Shot spacing guards the trigger only: construction starts right after a shot, never delayed by the spacing.
         Combat.TimeSinceLastShot = 0.02f;
         Loop = ChooseBuildFightLoop(Situation, Combat, Style, 25.0f, 4500.0f);
-        Check(Loop.bShoot && !Loop.bBuildPiece, "construction waits between bursts", __LINE__);
+        Check(!Loop.bShoot && Loop.bBuildPiece, "shot spacing holds fire without delaying construction", __LINE__);
         Combat.TimeSinceLastShot = RifleSpacing + 0.01f;
         Loop = ChooseBuildFightLoop(Situation, Combat, Style, 25.0f, 4500.0f);
-        Check(Loop.bShoot && Loop.bBuildPiece, "construction resumes after the burst spacing", __LINE__);
+        Check(Loop.bShoot && Loop.bBuildPiece, "construction and fire both run after the shot spacing", __LINE__);
+        Check(RifleSpacing > 0.10f && RifleSpacing <= 0.24f, "rifle shot spacing within its bounds", __LINE__);
 
         // Shotgun contact: cone on the enemy or self before the shot, then rush and jump.
         Combat = FBuildFightCombatState();
@@ -1086,7 +1121,7 @@ namespace
         Combat.bContactConePlaced = true;
         Combat.TimeSinceLastShot = 0.15f;
         Loop = ChooseBuildFightLoop(Situation, Combat, Style, 25.0f, 4500.0f);
-        Check(Loop.bShoot && Loop.bBuildPiece && !Loop.bConeRequired, "shotgun fires and builds between bursts after the cone", __LINE__);
+        Check(Loop.bShoot && !Loop.bConeRequired && Loop.StrafeInterval <= 0.40f, "shotgun fires after the contact cone", __LINE__);
 
         // Defense under fire: 40 HP or no shield boxes up, jumps and strafes; 41 HP with shield and no hit is not critical.
         Combat = FBuildFightCombatState();
@@ -1287,6 +1322,223 @@ namespace
         }
     }
 
+    void TestBuildFightHardening()
+    {
+        using namespace CustomBots;
+        // Height cap helper: levels 0 to MaxBuildHeightLevels - 1 only, and never beyond maxRampFloors.
+        Check(CanPlaceAtBuildLevel(0, 3) && CanPlaceAtBuildLevel(2, 3), "build levels 0 and 2 allowed under 3 floors", __LINE__);
+        Check(!CanPlaceAtBuildLevel(3, 3) && !CanPlaceAtBuildLevel(-1, 3), "level 3 and negative levels refused", __LINE__);
+        Check(CanPlaceAtBuildLevel(0, 1) && !CanPlaceAtBuildLevel(1, 1), "one floor cap refuses level 1", __LINE__);
+        Check(static_cast<int32_t>(EBuildStyleRole::Count) == 3, "style role count", __LINE__);
+        Check(std::wstring(BuildStyleRoleName(EBuildStyleRole::Box)) == L"box" && std::wstring(BuildStyleRoleName(EBuildStyleRole::Rush)) == L"rush"
+            && std::wstring(BuildStyleRoleName(EBuildStyleRole::ConeEdit)) == L"cone-edit", "style role names", __LINE__);
+        FBuildStyle BoxStyle;
+        FBuildStyle RushStyle;
+        FBuildStyle ConeStyle;
+        bool bHaveBox = false;
+        bool bHaveRush = false;
+        bool bHaveCone = false;
+        int32_t RoleHits[3] = {};
+        for (int32_t Lane = 0; Lane < 64; ++Lane)
+        {
+            const FBuildStyle Candidate = BuildStyleForBot(BuildSeedForBot(Lane, 0x2E90000u));
+            const EBuildStyleRole Role = BuildStyleRole(Candidate);
+            ++RoleHits[static_cast<int32_t>(Role)];
+            if (Role == EBuildStyleRole::Box && !bHaveBox)
+            {
+                BoxStyle = Candidate;
+                bHaveBox = true;
+            }
+            else if (Role == EBuildStyleRole::Rush && !bHaveRush)
+            {
+                RushStyle = Candidate;
+                bHaveRush = true;
+            }
+            else if (Role == EBuildStyleRole::ConeEdit && !bHaveCone)
+            {
+                ConeStyle = Candidate;
+                bHaveCone = true;
+            }
+        }
+        Check(bHaveBox && bHaveRush && bHaveCone && RoleHits[0] > 0 && RoleHits[1] > 0 && RoleHits[2] > 0, "styles cover the three combat roles", __LINE__);
+        Check(StyleHasPattern(BoxStyle, EBuildPatternKind::RetreatBox) && StyleHasPattern(RushStyle, EBuildPatternKind::RushRampWallRamp)
+            && StyleHasPattern(ConeStyle, EBuildPatternKind::ConeOnSelf), "each role style keeps its mandatory pattern", __LINE__);
+        Check(NextBuildStyleSlot(BoxStyle, FindStylePattern(BoxStyle, EBuildPatternKind::RetreatBox), false) >= 0, "next style slot wraps", __LINE__);
+        {
+            const int32_t StartSlot = FindStylePattern(RushStyle, EBuildPatternKind::RushRampWallRamp);
+            const int32_t NextSlot = NextBuildStyleSlot(RushStyle, StartSlot, false);
+            Check(NextSlot >= 0 && NextSlot != StartSlot, "next style slot changes pattern", __LINE__);
+            const EBuildPatternKind NextKind = RushStyle.Order[NextSlot];
+            Check(static_cast<uint8_t>(NextKind) <= static_cast<uint8_t>(EBuildPatternKind::RushRampWallRamp) || NextKind == EBuildPatternKind::SlowEnemy,
+                "next style slot is a piece pattern", __LINE__);
+            const int32_t SkipBoxSlot = NextBuildStyleSlot(BoxStyle, FindStylePattern(BoxStyle, EBuildPatternKind::RetreatBox), true);
+            Check(SkipBoxSlot >= 0 && BoxStyle.Order[SkipBoxSlot] != EBuildPatternKind::RetreatBox, "next style slot skips the box on cooldown", __LINE__);
+        }
+
+        // Same situation under fire, three styles: three different piece patterns, all firing and building.
+        FBuildFightSituation Shared;
+        Shared.EnemyDistance = 800.0f;
+        Shared.bEnemyVisible = true;
+        Shared.bHasWeapon = true;
+        Shared.Health = 80.0f;
+        Shared.Shield = 50.0f;
+        Shared.Wood = 200;
+        Shared.Materials = 200;
+        Shared.HeldWeapon = EHeldWeapon::Rifle;
+        Shared.bBeingShot = true;
+        FBuildFightCombatState SharedMemory;
+        SharedMemory.bSameAttacker = true;
+        SharedMemory.TimeSinceDamage = 0.1f;
+        SharedMemory.TimeSinceLastShot = 1.0f;
+        const FBuildFightLoopDecision BoxLoop = ChooseBuildFightLoop(Shared, SharedMemory, BoxStyle, 25.0f, 4500.0f);
+        const FBuildFightLoopDecision RushLoop = ChooseBuildFightLoop(Shared, SharedMemory, RushStyle, 25.0f, 4500.0f);
+        const FBuildFightLoopDecision ConeLoop = ChooseBuildFightLoop(Shared, SharedMemory, ConeStyle, 25.0f, 4500.0f);
+        Check(BoxLoop.Mode == EBuildFightMode::Defense && BoxLoop.Pattern == EBuildPatternKind::RetreatBox && BoxLoop.bBuildPiece && BoxLoop.bShoot,
+            "box style defends and fires from its box", __LINE__);
+        Check(RushLoop.Mode == EBuildFightMode::Defense && RushLoop.Pattern == EBuildPatternKind::RushRampWallRamp && RushLoop.bBuildPiece && RushLoop.bShoot,
+            "rush style answers fire with a rush ramp", __LINE__);
+        Check(ConeLoop.Mode == EBuildFightMode::Defense && ConeLoop.Pattern == EBuildPatternKind::ConeOnSelf && ConeLoop.bBuildPiece && ConeLoop.bShoot,
+            "cone/edit style answers fire with a cone and contact", __LINE__);
+        Check(BoxLoop.Pattern != RushLoop.Pattern && RushLoop.Pattern != ConeLoop.Pattern && BoxLoop.Pattern != ConeLoop.Pattern,
+            "three styles choose three different patterns in the same situation", __LINE__);
+
+        // Rush style: climbs with the shotgun (height), then descends at contact to finish with the shotgun.
+        FBuildFightSituation Climb;
+        Climb.EnemyDistance = 800.0f;
+        Climb.bEnemyVisible = true;
+        Climb.bHasWeapon = true;
+        Climb.Health = 100.0f;
+        Climb.Shield = 50.0f;
+        Climb.Wood = 200;
+        Climb.Materials = 200;
+        Climb.HeldWeapon = EHeldWeapon::Shotgun;
+        Climb.bShotgunRush = true;
+        FBuildFightCombatState ClimbMemory;
+        ClimbMemory.TimeSinceLastShot = 1.0f;
+        FBuildFightLoopDecision ClimbLoop = ChooseBuildFightLoop(Climb, ClimbMemory, RushStyle, 25.0f, 4500.0f);
+        Check(ClimbLoop.Mode == EBuildFightMode::Height && ClimbLoop.Pattern == EBuildPatternKind::RushRampWallRamp && ClimbLoop.bTakeHeight,
+            "rush style climbs before the shotgun finish", __LINE__);
+        Climb.EnemyDistance = 300.0f;
+        ClimbMemory.bContactConePlaced = true;
+        ClimbMemory.RushLevel = MaxBuildHeightLevels;
+        ClimbLoop = ChooseBuildFightLoop(Climb, ClimbMemory, RushStyle, 25.0f, 4500.0f);
+        Check(ClimbLoop.Mode == EBuildFightMode::Rush && ClimbLoop.bDescend && !ClimbLoop.bTakeHeight && !ClimbLoop.bBuildPiece && ClimbLoop.bShoot,
+            "rush style finishes at contact with the shotgun", __LINE__);
+
+        // Cone/edit style: plays contact at close range and finishes with the cone and the weapon, no new ramp.
+        FBuildFightSituation Close;
+        Close.EnemyDistance = 600.0f;
+        Close.bEnemyVisible = true;
+        Close.bHasWeapon = true;
+        Close.Health = 100.0f;
+        Close.Shield = 50.0f;
+        Close.Wood = 200;
+        Close.Materials = 200;
+        Close.HeldWeapon = EHeldWeapon::Rifle;
+        FBuildFightCombatState CloseMemory;
+        CloseMemory.TimeSinceLastShot = 1.0f;
+        FBuildFightLoopDecision CloseLoop = ChooseBuildFightLoop(Close, CloseMemory, ConeStyle, 25.0f, 4500.0f);
+        Check(CloseLoop.Mode == EBuildFightMode::Rush, "cone/edit style chooses contact at close range", __LINE__);
+        Close.EnemyDistance = 250.0f;
+        Close.HeldWeapon = EHeldWeapon::Shotgun;
+        CloseMemory.bContactConePlaced = true;
+        CloseLoop = ChooseBuildFightLoop(Close, CloseMemory, ConeStyle, 25.0f, 4500.0f);
+        Check(CloseLoop.Mode == EBuildFightMode::Rush && !CloseLoop.bBuildPiece && CloseLoop.bShoot
+            && (CloseLoop.Pattern == EBuildPatternKind::ConeOnEnemy || CloseLoop.Pattern == EBuildPatternKind::ConeOnSelf),
+            "cone/edit style finishes contact with the cone and the weapon", __LINE__);
+
+        // Low health or no shield in a buildfight: the bot boxes, holds a heal item and shoots; it returns to combat after.
+        FBuildFightSituation Heal;
+        Heal.EnemyDistance = 700.0f;
+        Heal.bEnemyVisible = true;
+        Heal.bHasWeapon = true;
+        Heal.Health = 40.0f;
+        Heal.Shield = 0.0f;
+        Heal.Wood = 200;
+        Heal.Materials = 200;
+        Heal.HeldWeapon = EHeldWeapon::Rifle;
+        Heal.bBeingShot = true;
+        Heal.bHasHealItem = true;
+        FBuildFightCombatState HealMemory;
+        HealMemory.bSameAttacker = true;
+        HealMemory.TimeSinceDamage = 0.1f;
+        HealMemory.TimeSinceLastShot = 1.0f;
+        const FBuildStyle AllStyles[3] = { BoxStyle, RushStyle, ConeStyle };
+        for (const FBuildStyle& Candidate : AllStyles)
+        {
+            const FBuildFightLoopDecision HealLoop = ChooseBuildFightLoop(Heal, HealMemory, Candidate, 25.0f, 4500.0f);
+            Check(HealLoop.Mode == EBuildFightMode::Defense && HealLoop.Pattern == EBuildPatternKind::RetreatBox && HealLoop.bHeal
+                && HealLoop.bBuildPiece && HealLoop.bShoot, "40 health with heal and wood boxes, heals and keeps firing", __LINE__);
+        }
+        Heal.Health = 100.0f;
+        Heal.Shield = 0.0f;
+        FBuildFightLoopDecision NoShieldLoop = ChooseBuildFightLoop(Heal, HealMemory, ConeStyle, 25.0f, 4500.0f);
+        Check(NoShieldLoop.Mode == EBuildFightMode::Defense && NoShieldLoop.Pattern == EBuildPatternKind::RetreatBox && NoShieldLoop.bHeal && NoShieldLoop.bBuildPiece,
+            "no shield boxes and heals even at full health", __LINE__);
+        Heal.Health = 80.0f;
+        Heal.Shield = 50.0f;
+        Heal.bBeingShot = false;
+        FBuildFightCombatState AfterHeal;
+        AfterHeal.TimeSinceLastShot = 1.0f;
+        const FBuildFightLoopDecision AfterLoop = ChooseBuildFightLoop(Heal, AfterHeal, ConeStyle, 25.0f, 4500.0f);
+        Check(AfterLoop.Mode != EBuildFightMode::None && AfterLoop.Mode != EBuildFightMode::Defense && !AfterLoop.bHeal && AfterLoop.bShoot,
+            "after the heal the bot returns to the fight at range", __LINE__);
+        Heal.Health = 40.0f;
+        Heal.Shield = 0.0f;
+        Heal.bBeingShot = true;
+        Heal.bHasHealItem = false;
+        const FBuildFightLoopDecision NoHealLoop = ChooseBuildFightLoop(Heal, HealMemory, BoxStyle, 25.0f, 4500.0f);
+        Check(NoHealLoop.Mode == EBuildFightMode::Defense && NoHealLoop.Pattern == EBuildPatternKind::RetreatBox && !NoHealLoop.bHeal && NoHealLoop.bBuildPiece,
+            "without a heal item the bot still boxes and keeps the fight", __LINE__);
+
+        // End of exchange: enemy dead, fled or out of reach stops every action and every piece.
+        FBuildFightSituation Over;
+        Over.EnemyDistance = 6000.0f;
+        Over.bEnemyVisible = false;
+        Over.bHasWeapon = true;
+        Over.Health = 100.0f;
+        Over.Shield = 50.0f;
+        Over.Wood = 200;
+        Over.Materials = 200;
+        FBuildFightCombatState OverMemory;
+        OverMemory.TimeSinceLastShot = 1.0f;
+        const auto IsIdleLoop = [](const FBuildFightLoopDecision& Idle)
+        {
+            return Idle.Mode == EBuildFightMode::None && !Idle.bShoot && !Idle.bBuildPiece && !Idle.bEdit && !Idle.bRestore && !Idle.bRepair
+                && !Idle.bStrafe && !Idle.bJump && !Idle.bHeal && !Idle.bConeRequired && !Idle.bTakeHeight && !Idle.bDescend;
+        };
+        Check(IsIdleLoop(ChooseBuildFightLoop(Over, OverMemory, BoxStyle, 25.0f, 4500.0f)), "dead or hidden enemy far away stops buildfight", __LINE__);
+        Over.bEnemyVisible = true;
+        Check(IsIdleLoop(ChooseBuildFightLoop(Over, OverMemory, RushStyle, 25.0f, 4500.0f)), "enemy out of reach stops buildfight", __LINE__);
+        Over.EnemyDistance = 250.0f;
+        FBuildFightCombatState OverCone;
+        OverCone.TimeSinceLastShot = 1.0f;
+        OverCone.bContactConePlaced = true;
+        Over.bEnemyVisible = true;
+        Over.HeldWeapon = EHeldWeapon::Shotgun;
+        Check(!IsIdleLoop(ChooseBuildFightLoop(Over, OverCone, BoxStyle, 25.0f, 4500.0f)), "in-reach enemy keeps the buildfight active", __LINE__);
+
+        // Every weapon: all delays stay under 0.4 s and the shot spacing is defined.
+        for (const EHeldWeapon Weapon : { EHeldWeapon::Shotgun, EHeldWeapon::Rifle, EHeldWeapon::Sniper, EHeldWeapon::None })
+        {
+            FBuildFightSituation Timing;
+            Timing.EnemyDistance = 800.0f;
+            Timing.bEnemyVisible = true;
+            Timing.bHasWeapon = true;
+            Timing.Health = 100.0f;
+            Timing.Shield = 50.0f;
+            Timing.Wood = 200;
+            Timing.Materials = 200;
+            Timing.HeldWeapon = Weapon;
+            FBuildFightCombatState TimingMemory;
+            TimingMemory.TimeSinceLastShot = 1.0f;
+            const FBuildFightLoopDecision TimingLoop = ChooseBuildFightLoop(Timing, TimingMemory, BoxStyle, 25.0f, 4500.0f);
+            Check(TimingLoop.MaxActionGap <= 0.40f && TimingLoop.StrafeInterval <= 0.40f && TimingLoop.ThinkDelay <= 0.40f,
+                "buildfight delays stay under 0.4 s", __LINE__);
+            Check(TimingLoop.ShotSpacing > 0.0f && TimingLoop.ShotSpacing <= 0.30f, "shot spacing is bounded", __LINE__);
+        }
+    }
+
     void TestLoad100Bots()
     {
         using namespace CustomBots;
@@ -1303,18 +1555,22 @@ namespace
         };
         FBotLoad Load[Bots];
         double TickTimes[Ticks] = {};
+        int32_t RoleCounts[3] = {};
         for (int32_t Bot = 0; Bot < Bots; ++Bot)
         {
             Load[Bot].Seed = BuildSeedForBot(Bot, 0x5EED0000u);
             Load[Bot].Style = BuildStyleForBot(Load[Bot].Seed);
             Load[Bot].Snapshot.bEnemyPresent = true;
             Load[Bot].Snapshot.bHasPOI = true;
+            ++RoleCounts[static_cast<int32_t>(BuildStyleRole(Load[Bot].Style))];
         }
+        Check(RoleCounts[0] > 0 && RoleCounts[1] > 0 && RoleCounts[2] > 0, "load run has the three style roles", __LINE__);
         double TotalBrainMs = 0.0;
         double TotalTickMs = 0.0;
         double MaxTickMs = 0.0;
         int32_t Reports = 0;
         int32_t BrainUpdates = 0;
+        int32_t ActiveLoops = 0;
         for (int32_t Tick = 0; Tick < Ticks; ++Tick)
         {
             const auto TickStart = std::chrono::steady_clock::now();
@@ -1354,14 +1610,22 @@ namespace
                 Combat.bContactConePlaced = ((Tick + Bot) % 5) != 0;
                 Combat.bIndoors = (Bot % 19) == 0;
                 const FBuildFightLoopDecision Loop = ChooseBuildFightLoop(Situation, Combat, Style, 25.0f, 4500.0f);
+                if (Loop.Mode != EBuildFightMode::None)
+                {
+                    ++ActiveLoops;
+                }
                 if (Decision.bEngage)
                 {
                     ++State.Counter;
                     const FBuildPattern Pattern = BuildPatternForSeed(Decision.Seed, Decision.PatternIndex);
                     const uint64_t Signature = TestPatternSignature(Pattern);
                     (void)Signature;
+                    if ((Tick + Bot) % 10 == 0)
+                    {
+                        const int32_t NextSlot = NextBuildStyleSlot(Style, Decision.PatternIndex, false);
+                        Check(NextSlot >= 0, "load next style slot", __LINE__);
+                    }
                 }
-                (void)Loop;
                 const auto BrainEnd = std::chrono::steady_clock::now();
                 TotalBrainMs += std::chrono::duration<double, std::milli>(BrainEnd - BrainStart).count();
                 ++BrainUpdates;
@@ -1391,6 +1655,7 @@ namespace
         Check(P99TickMs < BudgetMs, "load p99 tick under budget", __LINE__);
         Check(MaxTickMs < BudgetMs, "load max tick under budget", __LINE__);
         Check(Reports == 0, "load no budget reports", __LINE__);
+        Check(ActiveLoops > (Ticks * Bots) / 2, "load runs the buildfight loop on most bot ticks", __LINE__);
     }
 
     void TestMissingActorsAndInvalidInputs()
@@ -2090,7 +2355,7 @@ void TestPass4SeasonGameplay()
     void TestPass5StabilityAndDiagnostics()
     {
         using namespace CustomBots;
-        Check(std::wstring(VersionName()) == L"2.7.0", "version 2.7.0", __LINE__);
+        Check(std::wstring(VersionName()) == L"2.8.0", "version 2.8.0", __LINE__);
         FMatchSummary Summary;
         Summary.MatchSeed = 0x5EED0000u;
         Summary.DurationSeconds = 612.0f;
@@ -2109,7 +2374,7 @@ void TestPass4SeasonGameplay()
         Summary.ObjectiveCompletions[static_cast<int32_t>(ESeasonObjective::Eliminations)] = 2;
         Summary.ObjectiveCompletions[static_cast<int32_t>(ESeasonObjective::Chest)] = 1;
         const std::wstring SummaryLine = FormatMatchSummaryLine(Summary).ToStdString();
-        Check(SummaryLine.find(L"v2.7.0") != std::wstring::npos, "summary line has version", __LINE__);
+        Check(SummaryLine.find(L"v2.8.0") != std::wstring::npos, "summary line has version", __LINE__);
         Check(SummaryLine.find(L"seed 0x5EED0000") != std::wstring::npos, "summary line has seed", __LINE__);
         Check(SummaryLine.find(L"duration 612s") != std::wstring::npos, "summary line has duration", __LINE__);
         Check(SummaryLine.find(L"100 bots") != std::wstring::npos, "summary line has bots", __LINE__);
@@ -2159,6 +2424,7 @@ int main()
     TestBuildFight();
     TestBuildPatternLibrary();
     TestBuildFightCombat();
+    TestBuildFightHardening();
     TestLoad100Bots();
     TestMissingActorsAndInvalidInputs();
     TestReactionsAndSummary();

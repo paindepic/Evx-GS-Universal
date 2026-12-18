@@ -954,6 +954,7 @@ private:
     void CustomBotsFillBuildFightSituation(const FVector& Location, const FVector& TargetLocation, AFortPawn* Target, CustomBots::FBuildFightSituation& Situation) const;
     // Executes one edit/restore/repair pattern of the build library on the piece in front of the bot.
     bool CustomBotsBuildFightAction(float Now, AFortPawn* Target, int32_t Action);
+    void CustomBotsBuildFightNextPattern(float Now, int32_t FromSlot);
     void CustomBotsResetBuildFight();
     // Starts a build: the origin cell is the bot's, forward the grid axis nearest the way to Towards. Pieces the bot can't
     // afford or whose place isn't clear are left out; false when none is left.
@@ -1259,6 +1260,11 @@ private:
     bool bCustomBuildFightHoldFire = false;
     bool bCustomBuildFightContactConePlaced = false;
     bool bCustomBuildFightShotSinceEdit = false;
+    // Hardening (v2.8.0): next style pattern after a blocked cell, queue progress timeout, immediate restore, action gap.
+    int32_t CustomBuildFightForcedSlot = -1;
+    float CustomBuildFightLastActionAt = 0.0f;
+    float CustomBuildFightQueueProgressAt = 0.0f;
+    float NextCustomBuildFightRestoreAt = 0.0f;
     // CustomBots Lot A/D: sprint-jump cadence, and Lot B close-range combo state (pump shot then SMG, crouch jiggle).
     float NextCustomSprintJumpTime = 0.0f;
     bool bCustomComboUsingSmg = false;
@@ -1269,6 +1275,8 @@ private:
     float NextCustomComboCrouchAt = 0.0f;
     // CustomBots Lot C: critical-health retreat box cooldown.
     float NextCustomRetreatBoxAt = 0.0f;
+    float CustomRetreatFleeUntil = 0.0f;
+    FVector CustomRetreatFleeLocation = FVector();
     // UFortAthenaAIBotBuildingComponent: the build under way (BuildQueue), the next piece's index, when the last piece went
     // up (LastBuildTime) and the wait before the next (DelayBeforeNextBuildPiece).
     FCoreAthenaBotBuildingQueue BuildQueue;

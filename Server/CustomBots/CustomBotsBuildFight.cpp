@@ -343,6 +343,11 @@ namespace CustomBots
         return ClampInt(MaxFloors, 1, MaxBuildHeightLevels);
     }
 
+    bool CanPlaceAtBuildLevel(int32_t Level, int32_t MaxFloors)
+    {
+        return Level >= 0 && Level < MaxRushRampLevelsForBuild(MaxFloors);
+    }
+
     bool CanRaiseRushRamp(int32_t CurrentLevel, int32_t MaxLevel)
     {
         return CurrentLevel >= 0 && CurrentLevel < MaxRushRampLevelsForBuild(MaxLevel);
@@ -761,6 +766,52 @@ namespace CustomBots
         return -1;
     }
 
+    const wchar_t* BuildStyleRoleName(EBuildStyleRole Role)
+    {
+        switch (Role)
+        {
+        case EBuildStyleRole::Box: return L"box";
+        case EBuildStyleRole::Rush: return L"rush";
+        case EBuildStyleRole::ConeEdit: return L"cone-edit";
+        default: return L"box";
+        }
+    }
+
+    EBuildStyleRole BuildStyleRole(const FBuildStyle& Style)
+    {
+        const uint32_t Hash = Hash32(Style.Seed ^ 0x51ED270Bu);
+        return static_cast<EBuildStyleRole>(Hash % static_cast<uint32_t>(EBuildStyleRole::Count));
+    }
+
+    namespace
+    {
+        bool IsPiecePatternKind(EBuildPatternKind Kind)
+        {
+            return static_cast<uint8_t>(Kind) <= static_cast<uint8_t>(EBuildPatternKind::RushRampWallRamp) || Kind == EBuildPatternKind::SlowEnemy;
+        }
+    }
+
+    int32_t NextBuildStyleSlot(const FBuildStyle& Style, int32_t CurrentSlot, bool bSkipBox)
+    {
+        const int32_t Count = ClampInt(Style.PatternCount, 0, BuildStyleMaxPatterns);
+        if (Count <= 0)
+        {
+            return -1;
+        }
+        const int32_t Start = ((CurrentSlot % Count) + Count) % Count;
+        for (int32_t Step = 1; Step <= Count; ++Step)
+        {
+            const int32_t Slot = (Start + Step) % Count;
+            const EBuildPatternKind Kind = Style.Order[Slot];
+            if (!IsPiecePatternKind(Kind) || (bSkipBox && Kind == EBuildPatternKind::RetreatBox))
+            {
+                continue;
+            }
+            return Slot;
+        }
+        return -1;
+    }
+
     FBuildPattern BuildPatternForSeed(uint32_t Seed, int32_t Index)
     {
         const FBuildStyle Style = BuildStyleForBot(Seed);
@@ -1101,10 +1152,11 @@ namespace CustomBots
         const int32_t Available = MaterialSum > 0 ? MaterialSum : Situation.Materials;
         const bool bCanPay = Available >= BuildPieceCost;
         const float SafeBoxHealth = ClampFloat(BoxHealth > 40.0f ? BoxHealth : 40.0f, 1.0f, 100.0f);
-        const bool bCritical = Situation.Health <= SafeBoxHealth || (Situation.Shield <= 0.0f && Situation.Health < 100.0f);
+        const bool bCritical = Situation.Health <= SafeBoxHealth || Situation.Shield <= 0.0f;
         const bool bUnderFire = bHitByEnemy || Situation.bBeingShot;
         const int32_t MaxRush = ClampInt(State.MaxRushLevels, 0, MaxBuildHeightLevels);
         const bool bIndoor = Situation.bIndoors || State.bIndoors || State.bUnderRoof;
+        const EBuildStyleRole Role = BuildStyleRole(Style);
 
         // An edited piece is restored as soon as the bot has fired through it.
         if (State.bEditedPieceOpen && State.bShotSinceEdit && StyleHasPattern(Style, EBuildPatternKind::RestoreEditedWall))
@@ -1134,18 +1186,24 @@ namespace CustomBots
         {
             return EBuildFightMode::Fallback;
         }
+        // Cone/edit style plays contact: close range goes before the height climb, whatever the held weapon.
+        if (Role == EBuildStyleRole::ConeEdit && Situation.EnemyDistance <= 700.0f)
+        {
+            return EBuildFightMode::Rush;
+        }
         if (!bIndoor && MaxRush > 0 && State.RushLevel < MaxRush
             && HasStylePattern(Style, EBuildPatternKind::RampUp, EBuildPatternKind::DefensiveTower, EBuildPatternKind::RushRampWallRamp))
         {
             const bool bRifleHigh = Situation.HeldWeapon == EHeldWeapon::Rifle || Situation.HeldWeapon == EHeldWeapon::Sniper;
             const bool bFarEnough = Situation.EnemyDistance >= 450.0f || Situation.bEnemyAbove || Situation.HeightDelta > 100.0f;
-            if (bFarEnough && (bRifleHigh || Situation.HeldWeapon != EHeldWeapon::Shotgun || Situation.EnemyDistance >= 900.0f))
+            // A rush style climbs before the shotgun finish, even with the shotgun in hand.
+            if (bFarEnough && (bRifleHigh || Role == EBuildStyleRole::Rush || Situation.HeldWeapon != EHeldWeapon::Shotgun || Situation.EnemyDistance >= 900.0f))
             {
                 return EBuildFightMode::Height;
             }
         }
         if (State.bEnemyRushing || Situation.bEnemyRushing || Situation.bShotgunRush || Situation.HeldWeapon == EHeldWeapon::Shotgun
-            || Situation.EnemyDistance <= 900.0f)
+            || Situation.EnemyDistance <= 900.0f || (Role == EBuildStyleRole::ConeEdit && Situation.EnemyDistance <= 1200.0f))
         {
             return EBuildFightMode::Rush;
         }
@@ -1165,42 +1223,46 @@ namespace CustomBots
         const int32_t Available = MaterialSum > 0 ? MaterialSum : Situation.Materials;
         const bool bCanPay = Available >= BuildPieceCost;
         const float SafeBoxHealth = ClampFloat(BoxHealth > 40.0f ? BoxHealth : 40.0f, 1.0f, 100.0f);
-        const bool bCritical = Situation.Health <= SafeBoxHealth || (Situation.Shield <= 0.0f && Situation.Health < 100.0f);
+        const bool bCritical = Situation.Health <= SafeBoxHealth || Situation.Shield <= 0.0f;
         const bool bIndoor = Situation.bIndoors || State.bIndoors || State.bUnderRoof;
         const int32_t MaxRush = ClampInt(State.MaxRushLevels, 0, MaxBuildHeightLevels);
+        const EBuildStyleRole Role = BuildStyleRole(Style);
+        bool bNoBuildThisTick = false;
 
         // Guard the trigger: a cone on the enemy or on self goes up before the shot at contact.
         const bool bContact = Situation.EnemyDistance <= 300.0f;
         const bool bHasCone = HasStylePattern(Style, EBuildPatternKind::ConeOnEnemy, EBuildPatternKind::ConeOnSelf);
         const bool bConeNeeded = (Loop.Mode == EBuildFightMode::Rush || Loop.Mode == EBuildFightMode::Defense) && bContact && bHasCone
             && !State.bContactConePlaced;
-        // Never fire without line of sight, without a weapon, or through an ally.
-        const bool bShootNow = Situation.bEnemyVisible && Situation.bHasWeapon && !State.bAllyInLine;
 
-        // Weapon and distance cadence: shotgun rushes with short bursts, rifle builds between aimed shots from height.
+        // Weapon and distance cadence: every action delay stays under 0.4 s. The shot spacing below guards the trigger
+        // only; construction never waits for it.
         switch (Situation.HeldWeapon)
         {
         case EHeldWeapon::Shotgun:
-            Loop.StrafeInterval = Situation.EnemyDistance <= 450.0f ? 0.24f : 0.30f;
-            Loop.BuildSpacing = 0.12f;
+            Loop.StrafeInterval = Situation.EnemyDistance <= 450.0f ? 0.24f : 0.28f;
+            Loop.ShotSpacing = 0.12f;
             Loop.ThinkDelay = 0.08f;
             break;
         case EHeldWeapon::Rifle:
-            Loop.StrafeInterval = 0.45f;
-            Loop.BuildSpacing = 0.20f;
-            Loop.ThinkDelay = 0.12f;
-            break;
-        case EHeldWeapon::Sniper:
-            Loop.StrafeInterval = 0.55f;
-            Loop.BuildSpacing = 0.24f;
-            Loop.ThinkDelay = 0.15f;
-            break;
-        default:
-            Loop.StrafeInterval = 0.36f;
-            Loop.BuildSpacing = 0.16f;
+            Loop.StrafeInterval = 0.32f;
+            Loop.ShotSpacing = 0.20f;
             Loop.ThinkDelay = 0.10f;
             break;
+        case EHeldWeapon::Sniper:
+            Loop.StrafeInterval = 0.38f;
+            Loop.ShotSpacing = 0.24f;
+            Loop.ThinkDelay = 0.12f;
+            break;
+        default:
+            Loop.StrafeInterval = 0.30f;
+            Loop.ShotSpacing = 0.16f;
+            Loop.ThinkDelay = 0.09f;
+            break;
         }
+        Loop.MaxActionGap = 0.35f;
+        // Never fire without line of sight, without a weapon, through an ally, or before the shot spacing is due.
+        const bool bShootNow = Situation.bEnemyVisible && Situation.bHasWeapon && !State.bAllyInLine && State.TimeSinceLastShot >= Loop.ShotSpacing;
         Loop.bStrafe = true;
         Loop.bJump = Situation.bBeingShot || Situation.bEnemyRushing || (Loop.Mode == EBuildFightMode::Rush && Situation.EnemyDistance <= 450.0f);
         Loop.bHeal = Loop.Mode == EBuildFightMode::Defense && bCritical && Situation.bHasHealItem;
@@ -1290,13 +1352,28 @@ namespace CustomBots
 
         if (Loop.Mode == EBuildFightMode::Defense)
         {
-            if (bCritical && StyleHasPattern(Style, EBuildPatternKind::RetreatBox) && !bIndoor)
+            if (bCritical && StyleHasPattern(Style, EBuildPatternKind::RetreatBox))
             {
                 Loop.Pattern = EBuildPatternKind::RetreatBox;
             }
             else if (bIndoor)
             {
                 Loop.Pattern = FirstStylePattern(Style, EBuildPatternKind::SimpleWall, EBuildPatternKind::ConeOnSelf, EBuildPatternKind::CeilingBlock, EBuildPatternKind::FloorUnder);
+            }
+            else if (Role == EBuildStyleRole::Box && StyleHasPattern(Style, EBuildPatternKind::RetreatBox))
+            {
+                // Box style: holds the box and fires from it under fire, before the health is critical.
+                Loop.Pattern = EBuildPatternKind::RetreatBox;
+            }
+            else if (Role == EBuildStyleRole::Rush && StyleHasPattern(Style, EBuildPatternKind::RushRampWallRamp))
+            {
+                // Rush style: answers fire by pushing a new ramp-wall-ramp.
+                Loop.Pattern = EBuildPatternKind::RushRampWallRamp;
+            }
+            else if (Role == EBuildStyleRole::ConeEdit && StyleHasPattern(Style, EBuildPatternKind::ConeOnSelf))
+            {
+                // Cone/edit style: closes the distance behind a cone.
+                Loop.Pattern = EBuildPatternKind::ConeOnSelf;
             }
             else if (State.bEnemyRushing && StyleHasPattern(Style, EBuildPatternKind::ConeOnSelf))
             {
@@ -1314,6 +1391,18 @@ namespace CustomBots
                 Loop.bTakeHeight = false;
                 Loop.Pattern = EBuildPatternKind::CeilingBlock;
             }
+            else if (Role == EBuildStyleRole::Rush && StyleHasPattern(Style, EBuildPatternKind::RushRampWallRamp))
+            {
+                Loop.Pattern = EBuildPatternKind::RushRampWallRamp;
+            }
+            else if (Role == EBuildStyleRole::Box && StyleHasPattern(Style, EBuildPatternKind::DefensiveTower))
+            {
+                Loop.Pattern = EBuildPatternKind::DefensiveTower;
+            }
+            else if (Role == EBuildStyleRole::ConeEdit && StyleHasPattern(Style, EBuildPatternKind::RampToEnemy))
+            {
+                Loop.Pattern = EBuildPatternKind::RampToEnemy;
+            }
             else
             {
                 Loop.Pattern = FirstStylePattern(Style, EBuildPatternKind::RampUp, EBuildPatternKind::DefensiveTower, EBuildPatternKind::RampToEnemy, EBuildPatternKind::SimpleWall);
@@ -1330,12 +1419,31 @@ namespace CustomBots
             }
             else if (Loop.bDescend)
             {
-                Loop.bBuildPiece = false;
+                // At the height cap and close: drop to the shotgun, no new piece.
+                bNoBuildThisTick = true;
+                Loop.Pattern = FirstStylePattern(Style, EBuildPatternKind::RushRampWallRamp, EBuildPatternKind::ConeOnSelf, EBuildPatternKind::SimpleWall, EBuildPatternKind::SlowEnemy);
             }
             else if (bIndoor || MaxRush == 0)
             {
                 Loop.bTakeHeight = false;
                 Loop.Pattern = FirstStylePattern(Style, EBuildPatternKind::SimpleWall, EBuildPatternKind::ConeOnSelf, EBuildPatternKind::ConeOnEnemy, EBuildPatternKind::SlowEnemy);
+            }
+            else if (Role == EBuildStyleRole::ConeEdit && Situation.EnemyDistance <= 450.0f && State.bContactConePlaced)
+            {
+                // Cone/edit style at contact: no new ramp, the cone and the weapon finish the exchange.
+                bNoBuildThisTick = true;
+                Loop.Pattern = StyleHasPattern(Style, EBuildPatternKind::ConeOnEnemy) ? EBuildPatternKind::ConeOnEnemy : EBuildPatternKind::ConeOnSelf;
+            }
+            else if (Role == EBuildStyleRole::Rush && Situation.EnemyDistance <= 450.0f)
+            {
+                // Rush style at contact: shotgun finish without a ramp behind the bot.
+                bNoBuildThisTick = true;
+                Loop.Pattern = StyleHasPattern(Style, EBuildPatternKind::RushRampWallRamp) ? EBuildPatternKind::RushRampWallRamp : EBuildPatternKind::SimpleWall;
+            }
+            else if (Role == EBuildStyleRole::Rush && StyleHasPattern(Style, EBuildPatternKind::RushRampWallRamp))
+            {
+                Loop.bTakeHeight = State.RushLevel < MaxRush;
+                Loop.Pattern = EBuildPatternKind::RushRampWallRamp;
             }
             else
             {
@@ -1357,16 +1465,11 @@ namespace CustomBots
 
         const bool bPiecePattern = !Loop.bEdit && Loop.Pattern != EBuildPatternKind::WallWindowEdit && Loop.Pattern != EBuildPatternKind::EnemyConeEdit
             && Loop.Pattern != EBuildPatternKind::EnemyRampEdit && Loop.Pattern != EBuildPatternKind::RestoreEditedWall && Loop.Pattern != EBuildPatternKind::RepairDamaged;
-        Loop.bBuildPiece = bPiecePattern;
+        Loop.bBuildPiece = bPiecePattern && !bNoBuildThisTick;
         if (!bCanPay)
         {
             Loop.bBuildPiece = false;
             Loop.bTakeHeight = false;
-        }
-        else if (Loop.bBuildPiece)
-        {
-            // Construction slots between bursts: wait for the weapon's spacing since the last shot, unless a cone is due.
-            Loop.bBuildPiece = !Situation.bHasWeapon || State.TimeSinceLastShot >= Loop.BuildSpacing;
         }
         return Loop;
     }

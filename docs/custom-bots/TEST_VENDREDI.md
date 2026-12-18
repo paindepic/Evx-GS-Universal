@@ -309,6 +309,54 @@ visible, ce qui était attendu et la ligne de journal correspondante.
 
 ---
 
+## Bêta v2.8.0 — protocole de test en jeu d'Orlan (dans l'ordre, court)
+
+Builds exacts : **10.40**, **12.41**, **13.40**, **14.60**, puis **14.30**
+s'il est disponible. `bots_config.json` par défaut (`debug: false`), journal
+serveur ouvert. Objectif : le **buildfight durci** (timings, styles, soins,
+fin d'échange).
+
+1. **Rampes orientées** — un bot qui monte pose ses rampes dans les quatre
+   orientations (avant, droite, arrière, gauche), au bon niveau, sans pièce
+   dans le vide, dans un allié ou au-delà de 3 niveaux. À noter : rampe
+   flottante, pièce traversant un coéquipier, montée au-delà du plafond.
+2. **Mur et cône** — un mur ou un cône bloque la ligne puis une fenêtre
+   s'ouvre et la pièce est reposée ; au contact, le cône sur l'ennemi ou sur
+   soi part avant le tir. À noter : mur sans sol, cône dans un allié, cône
+   manquant, fenêtre jamais reposée.
+3. **Boîte de retraite** — sous le feu, le style boîte pose sa boîte et tire
+   depuis ; à 40 PV ou sans bouclier avec un soin et du bois, le bot se met en
+   boîte, se soigne, puis revient au combat sans fuir indéfiniment. À noter :
+   bot qui fuit sans fin, boîte sans toit, soin à découvert, ennemi abandonné
+   à portée.
+4. **Édition de son mur et du mur adverse** — le bot ouvre une fenêtre dans
+   son propre mur ou son cône, tire, puis repose la pièce avant le tir
+   suivant ; contre une pièce adverse qui rush, il l'édite au lieu de
+   reculer. À noter : pièce non reposée, édition en boucle, mur adverse
+   ignoré.
+5. **Réparation** — une pièce alliée fissurée sous tir est réparée avec un
+   matériau payable, sans couper le tir ni le déplacement. À noter :
+   réparation sans matériau, bot figé, pièce ennemie réparée.
+6. **Cône avant tir** — au contact (≤ 300 uu), le cône sur l'ennemi ou sur soi
+   part avant la première salve, retenté après 2 s ou au-delà de 420 uu. À
+   noter : tir avant le cône, cône posé deux fois, bot qui reste sans tirer.
+7. **Hauteur au fusil** — au fusil ou au sniper, le bot pose une rampe, monte
+   jusqu'à 3 niveaux, reprend le tir dès que la ligne revient et redescend au
+   contact pour finir à la pompe ; le style rush monte aussi à la pompe puis
+   redescend. En intérieur ou sous un toit, murs, plafond et cônes seulement.
+   À noter : rampe en intérieur, bot figé en hauteur, tir jamais repris.
+8. **Fin d'échange** — ennemi mort, fui ou hors de portée : la file se vide,
+   les actions de buildfight s'arrêtent, plus aucune pièce n'est posée et le
+   bot reprend le butin, la rotation ou l'objectif de manche. À noter : pièce
+   posée après le combat, bot qui reste en mode buildfight, butin ou rotation
+   bloqués.
+9. **Vérification statique** — 10.40, 12.41, 13.40, 14.60 (proxy 14.30) :
+   nouveaux chemins sous `WITH_SERVER_CODE`, aucune nouvelle API versionnée ;
+   refaire aussi les points des bêtas v2.7.0 et v2.6.0 (boucle, patterns,
+   édition, butin, POI, Phoebe, bilan).
+
+---
+
 ## Bêta v2.7.0 — protocole de test en jeu d'Orlan (dans l'ordre, court)
 
 Builds exacts : **10.40**, **12.41**, **13.40**, **14.60**, puis **14.30**

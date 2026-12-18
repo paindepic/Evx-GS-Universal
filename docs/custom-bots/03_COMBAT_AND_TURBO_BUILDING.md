@@ -780,7 +780,7 @@ mettre `boxEditEnabled: false` pour la désactiver. `BoxEditPoint` reste le
 helper de point de visée de la prise de boîte. La compilation et les tests
 portables sont faits par la CI ; aucun boot en match n'a été réalisé ici.
 
-## 6. Build fight (bibliothèque de patterns et boucle de combat, v2.7.0)
+## 6. Build fight (bibliothèque de patterns et boucle de combat, v2.8.0)
 
 Module `CustomBotsBuildFight.h/.cpp` et exécuteur `CustomBotsBuildFightTick`
 dans le contrôleur de base, détaillés dans
@@ -796,31 +796,50 @@ Le bois reste prioritaire ; pierre et métal prennent le relais quand le bois
 manque ou que l'ennemi est loin ou lourdement armé, avec changement de
 matériau sous 30 pièces.
 
-**Boucle de combat (v2.7.0)** : `ChooseBuildFightMode` et
-`ChooseBuildFightLoop` décident à chaque tick du mode (`Rush`, `Defense`,
-`Height`, `Edit`, `Repair`, `Fallback`, `None`) selon la distance, les PV
-(40 PV ou moins), le bouclier (sans bouclier sous 100 PV), les matériaux
-payables, l'arme tenue, le temps depuis le dernier tir, le temps depuis les
-dégâts du même ennemi, le toit ou l'intérieur, le niveau de hauteur et le
-style du bot. La cadence de strafe et l'espacement des pièces dépendent de
-l'arme : pompe 0,24 à 0,30 s et 0,12 s, fusil 0,45 s et 0,20 s, sniper
-0,55 s et 0,24 s. Une construction ne coupe jamais le tir : la file du build
-fight (`bCustomBuildFightQueue`) n'est pas bloquante, `Tick` continue vers
+**Boucle de combat (v2.8.0)** : `ChooseBuildFightMode` et
+`ChooseBuildFightLoop` décident à chaque tick des **7 modes** (`None`,
+`Rush`, `Defense`, `Height`, `Edit`, `Repair`, `Fallback`) selon la distance,
+les PV (40 PV ou moins), le bouclier (sans bouclier, même à 100 PV), les
+matériaux payables, l'arme tenue, le temps depuis le dernier tir, le temps
+depuis les dégâts du même ennemi, le toit ou l'intérieur, le niveau de
+hauteur et le style du bot. Chaque style reçoit un rôle (`BuildStyleRole` :
+`Box`, `Rush`, `ConeEdit`) : le style boîte défend et tire depuis sa boîte,
+le style rush monte à la hauteur puis finit à la pompe, le style cône et
+édition joue le contact (mode `Rush` à 700 uu ou moins, cône et tir au
+contact). L'espacement des tirs (`ShotSpacing` : pompe 0,12 s, fusil 0,20 s,
+sniper 0,24 s, autre 0,16 s) garde la gâchette sans retarder la
+construction ; la cadence de strafe reste sous 0,4 s (pompe 0,24 à 0,28 s,
+fusil 0,32 s, sniper 0,38 s, autre 0,30 s) et tous les autres délais aussi
+(décision 0,05 à 0,12 s, pattern 0,10 à 0,28 s, déplacement 0,05 à 0,30 s,
+action 0,10 à 0,28 s, délai de repose 0,10 s, garde-fou 0,35 s).
+
+Une construction ne coupe jamais le tir : la file du build fight
+(`bCustomBuildFightQueue`) n'est pas bloquante, `Tick` continue vers
 `RangeAttack`, et `TickBuildingQueue` laisse le bot strafer, sauter et
-pousser pendant que la pièce monte. Le tir exige toujours une ligne de vue,
-une arme utilisable et aucun allié sur la ligne ; au contact, un cône sur
-l'ennemi ou sur soi part avant la première salve. Sous le feu, le bot pose
-un mur, une rampe ou une boîte, saute, strafe, répare une pièce fissurée et
-remplace une pièce détruite. Au fusil il prend la hauteur avec une rampe
-(plafonnée à 3 niveaux), se replace et redescend au contact pour finir à la
-pompe ; en intérieur ou sous un toit, il n'utilise que murs, plafond et
+pousser pendant que la pièce monte. Une pièce occupée, refusée ou une file
+sans progrès depuis plus de 0,3 s vide la file et passe au pattern suivant
+du style (`NextBuildStyleSlot`, `CustomBotsBuildFightNextPattern`) ; chaque
+pièce est bornée au plafond de hauteur (`CanPlaceAtBuildLevel`) et jamais
+posée dans le vide, dans un allié ou au-delà de la limite. Le tir exige
+toujours une ligne de vue, une arme utilisable et aucun allié sur la ligne ;
+au contact, un cône sur l'ennemi ou sur soi part avant la première salve, et
+la réaction de tir d'une cible du build fight est conservée 2,5 s pour
+repartir dès que la ligne revient. Sous le feu, le bot pose un mur, une
+rampe ou une boîte, saute, strafe, répare une pièce fissurée et remplace une
+pièce détruite. À 40 PV ou sans bouclier avec un soin utile et du bois, il se
+met en boîte, se soigne sous couvert puis revient au combat ; sans bois, la
+fuite est bornée à 2 s. Au fusil ou au sniper il prend la hauteur avec une
+rampe (plafonnée à 3 niveaux), se replace et redescend au contact pour finir
+à la pompe ; en intérieur ou sous un toit, il n'utilise que murs, plafond et
 cônes. Il ouvre une fenêtre dans son mur (`CustomBotsWallEditTick`) ou son
-cône (`EditOwnCone`), repose la pièce dès le premier tir, et édite un mur,
-une rampe ou un cône adverse qui rush. Les éditions, la repose immédiate,
-l'édition d'un cône ou d'une rampe adverse et la réparation d'une pièce
-endommagée passent par les accesseurs natifs existants, sous
-`WITH_SERVER_CODE`, sans nouvelle API versionnée. Les logs de debug par
-pattern restent absents.
+cône (`EditOwnCone`), repose la pièce avant le tir suivant, et édite un mur,
+une rampe ou un cône adverse qui rush. En fin d'échange (ennemi mort, fui ou
+hors de portée), la file est vidée, les actions de build fight s'arrêtent et
+le bot reprend le butin, la rotation ou l'objectif de manche. Les éditions,
+la repose immédiate, l'édition d'un cône ou d'une rampe adverse et la
+réparation d'une pièce endommagée passent par les accesseurs natifs
+existants, sous `WITH_SERVER_CODE`, sans nouvelle API versionnée. Les logs
+de debug par pattern restent absents.
 
 ## 12. Chasse aux boss et sbires MANG (v1.4.0)
 

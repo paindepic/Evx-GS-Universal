@@ -873,17 +873,22 @@ Intégration des exécuteurs (mise à jour) :
   Tremplin, Grappin, **Bulle protectrice** via l'`AbilitySet` du gadget) et
   `CustomBotsTrapTick` pose les pièges au sol, sur un mur entre le bot et
   l'ennemi ou sous un plafond (`TrapKindOf`, doc 04) ;
-- **construction par bot (v2.6.0, boucle de combat v2.7.0)** : bibliothèque de
+- **construction par bot (v2.6.0, boucle de combat v2.8.0)** : bibliothèque de
   18 patterns et 10 000 combinaisons communes/rares/épiques
   (`BuildPatternForCombo`, `ChooseBuildPattern`), style ordonné de 14 à 16
   patterns tiré par bot (toujours une boîte, un rush, un cône et les actions
   d'édition/repose/réparation), matériaux bois prioritaire puis pierre/métal,
   phases par vivants (`buildPhaseLightAlive` 50, `buildPhaseFullAlive` 20) ;
-  en v2.7.0, `ChooseBuildFightMode` et `ChooseBuildFightLoop` décident à
-  chaque tick du mode (rush, défense, hauteur, édition, réparation, repli),
-  du tir, du saut, du strafe, de l'édition/repose et de la cadence, et la file
-  de build fight laisse le bot se déplacer et tirer pendant qu'elle se vide
-  (doc 06) ; les logs de debug par pattern restent retirés ;
+  en v2.8.0, `ChooseBuildFightMode` et `ChooseBuildFightLoop` décident à
+  chaque tick des 7 modes (rush, défense, hauteur, édition, réparation,
+  repli, aucun), du tir espacé sans retard de construction, du saut, du
+  strafe, de l'édition/repose, de la réparation et de la cadence sous 0,4 s ;
+  chaque style a un rôle de combat (`Box`, `Rush`, `ConeEdit`), une pièce
+  occupée ou une file bloquée plus de 0,3 s passe au pattern suivant, la
+  hauteur et les alliés sont contrôlés avant chaque pose, le bot se met en
+  boîte et se soigne à 40 PV ou sans bouclier, et la fin d'échange vide la
+  file et rend la main au butin, à la rotation ou à l'objectif (doc 06) ; les
+  logs de debug par pattern restent retirés ;
 - **réaction aux joueurs, tirs et bruit (v1.8.0)** : tirs captés par les
   délégués natifs `OnWeaponEquippedDelegate` / `OnLocalAmmoChanged` et par le
   balayage `AmmoCount` de secours, bruits de pas lus dans `NoiseEvents`,
