@@ -842,6 +842,36 @@ namespace CustomBots
         return static_cast<EBuildStyleRole>(Hash % static_cast<uint32_t>(EBuildStyleRole::Count));
     }
 
+    FBuildStyleCombatProfile BuildStyleCombatProfile(EBuildStyleRole Role)
+    {
+        FBuildStyleCombatProfile Profile;
+        Profile.Role = Role;
+        switch (Role)
+        {
+        case EBuildStyleRole::Box:
+            Profile.EngageDistanceScale = 0.85f;
+            Profile.PiecesBeforeShot = 3;
+            Profile.DefenseShare = 0.70f;
+            Profile.HealShare = 0.60f;
+            break;
+        case EBuildStyleRole::Rush:
+            Profile.EngageDistanceScale = 1.15f;
+            Profile.PiecesBeforeShot = 1;
+            Profile.DefenseShare = 0.30f;
+            Profile.HealShare = 0.25f;
+            break;
+        case EBuildStyleRole::ConeEdit:
+        default:
+            Profile.Role = EBuildStyleRole::ConeEdit;
+            Profile.EngageDistanceScale = 1.00f;
+            Profile.PiecesBeforeShot = 2;
+            Profile.DefenseShare = 0.50f;
+            Profile.HealShare = 0.40f;
+            break;
+        }
+        return Profile;
+    }
+
     namespace
     {
         bool IsPiecePatternKind(EBuildPatternKind Kind)
@@ -1167,6 +1197,18 @@ namespace CustomBots
         }
     }
 
+    const wchar_t* BuildFightExitReasonName(EBuildFightExitReason Reason)
+    {
+        switch (Reason)
+        {
+        case EBuildFightExitReason::NoMaterials: return L"no-materials";
+        case EBuildFightExitReason::LowHealth: return L"low-health";
+        case EBuildFightExitReason::OutOfReach: return L"out-of-reach";
+        case EBuildFightExitReason::ThirdParty: return L"third-party";
+        default: return L"none";
+        }
+    }
+
     namespace
     {
         bool HasStylePattern(const FBuildStyle& Style, EBuildPatternKind A, EBuildPatternKind B = EBuildPatternKind::Count, EBuildPatternKind C = EBuildPatternKind::Count)
@@ -1200,10 +1242,17 @@ namespace CustomBots
     EBuildFightMode ChooseBuildFightMode(const FBuildFightSituation& Situation, const FBuildFightCombatState& State, const FBuildStyle& Style,
         float BoxHealth, float TriggerDistance)
     {
-        const float Reach = TriggerDistance > 0.0f ? TriggerDistance : 0.0f;
+        const EBuildStyleRole Role = BuildStyleRole(Style);
+        const FBuildStyleCombatProfile Profile = BuildStyleCombatProfile(Role);
+        const float Reach = (TriggerDistance > 0.0f ? TriggerDistance : 0.0f) * Profile.EngageDistanceScale;
         const bool bHitByEnemy = Situation.bBeingShot || (State.bSameAttacker && State.TimeSinceDamage <= 2.0f);
-        const bool bEnemyKnown = Situation.bEnemyVisible || bHitByEnemy || State.bEnemyRushing || State.bDamagedPieceNearby;
+        const bool bEnemyKnown = Situation.bEnemyVisible || bHitByEnemy || State.bEnemyRushing || State.bDamagedPieceNearby || State.bEnemyPieceBlocks;
         if (!bEnemyKnown || Situation.EnemyDistance > Reach)
+        {
+            return EBuildFightMode::None;
+        }
+        // End of exchange: a third enemy close or low health without a heal leaves the buildfight to the brain.
+        if (Situation.bThirdPartyNearby)
         {
             return EBuildFightMode::None;
         }
@@ -1211,16 +1260,20 @@ namespace CustomBots
         const int32_t Available = MaterialSum > 0 ? MaterialSum : Situation.Materials;
         const bool bCanPay = Available >= BuildPieceCost;
         const float SafeBoxHealth = ClampFloat(BoxHealth > 40.0f ? BoxHealth : 40.0f, 1.0f, 100.0f);
-        const bool bCritical = Situation.Health <= SafeBoxHealth || Situation.Shield <= 0.0f;
+        const bool bLowHealth = Situation.Health <= SafeBoxHealth;
+        const bool bCritical = bLowHealth || Situation.Shield <= 0.0f;
         const bool bUnderFire = bHitByEnemy || Situation.bBeingShot;
         const int32_t MaxRush = ClampInt(State.MaxRushLevels, 0, MaxBuildHeightLevels);
         const bool bIndoor = Situation.bIndoors || State.bIndoors || State.bUnderRoof;
-        const EBuildStyleRole Role = BuildStyleRole(Style);
 
-        // An edited piece is restored as soon as the bot has fired through it.
-        if (State.bEditedPieceOpen && State.bShotSinceEdit && StyleHasPattern(Style, EBuildPatternKind::RestoreEditedWall))
+        // An open edited piece is a short attack window (one shot then restore, or restore when the window closes).
+        if (State.bEditedPieceOpen && StyleHasPattern(Style, EBuildPatternKind::RestoreEditedWall))
         {
             return EBuildFightMode::Edit;
+        }
+        if (bLowHealth && !Situation.bHasHealItem)
+        {
+            return EBuildFightMode::None;
         }
         // A damaged piece under fire is repaired before any new piece, when the style can and material is left.
         if ((State.bDamagedPieceNearby || Situation.bDamagedPieceNearby) && bUnderFire && bCanPay
@@ -1228,7 +1281,7 @@ namespace CustomBots
         {
             return EBuildFightMode::Repair;
         }
-        // Edit to shoot: an own wall or cone in the line opens a window; an enemy cone, ramp or wall in a rush is edited to break it.
+        // Edit to shoot: an own wall or cone in the line opens a window; an enemy cone, ramp or wall is edited to break it.
         if ((State.bOwnWallBlocks || State.bOwnConeBlocks) && HasStylePattern(Style, EBuildPatternKind::WallWindowEdit, EBuildPatternKind::EnemyConeEdit))
         {
             return EBuildFightMode::Edit;
@@ -1243,13 +1296,18 @@ namespace CustomBots
         {
             return EBuildFightMode::Height;
         }
-        if (bCritical || bUnderFire)
-        {
-            return EBuildFightMode::Defense;
-        }
         if (!bCanPay)
         {
             return EBuildFightMode::Fallback;
+        }
+        // Style defense share: the prudent box answers a visible enemy before being hit; balanced covers while reloading.
+        const float PreemptDistance = 400.0f + 900.0f * Profile.DefenseShare;
+        const bool bStyleDefense = Situation.bEnemyVisible && Situation.EnemyDistance > 450.0f && !Situation.bShotgunRush
+            && Situation.HeldWeapon != EHeldWeapon::Shotgun && Situation.EnemyDistance <= PreemptDistance
+            && (Role == EBuildStyleRole::Box || (Role == EBuildStyleRole::ConeEdit && Situation.bReloading));
+        if (bCritical || bUnderFire || bStyleDefense)
+        {
+            return EBuildFightMode::Defense;
         }
         // Cone/edit style plays contact: close range goes before the height climb, whatever the held weapon.
         if (Role == EBuildStyleRole::ConeEdit && Situation.EnemyDistance <= 700.0f)
@@ -1279,20 +1337,27 @@ namespace CustomBots
         float BoxHealth, float TriggerDistance)
     {
         FBuildFightLoopDecision Loop;
+        const EBuildStyleRole Role = BuildStyleRole(Style);
+        const FBuildStyleCombatProfile Profile = BuildStyleCombatProfile(Role);
+        const float SafeBoxHealth = ClampFloat(BoxHealth > 40.0f ? BoxHealth : 40.0f, 1.0f, 100.0f);
+        const bool bLowHealth = Situation.Health <= SafeBoxHealth;
         Loop.Mode = ChooseBuildFightMode(Situation, State, Style, BoxHealth, TriggerDistance);
         if (Loop.Mode == EBuildFightMode::None)
         {
+            Loop.bDisengage = true;
+            Loop.ExitReason = Situation.bThirdPartyNearby ? EBuildFightExitReason::ThirdParty
+                : (bLowHealth && !Situation.bHasHealItem ? EBuildFightExitReason::LowHealth : EBuildFightExitReason::OutOfReach);
             return Loop;
         }
         const EBuildMaterialPressure Pressure = MaterialPressureOf(Situation);
         Loop.MaterialKind = ChooseBuildMaterial(Situation.Wood, Situation.Stone, Situation.Metal, BuildPieceCost, Pressure,
             Situation.EnemyDistance >= 1500.0f, Situation.bEnemyHeavyArmed);
         const bool bCanPay = Loop.MaterialKind >= 0;
-        const float SafeBoxHealth = ClampFloat(BoxHealth > 40.0f ? BoxHealth : 40.0f, 1.0f, 100.0f);
-        const bool bCritical = Situation.Health <= SafeBoxHealth || Situation.Shield <= 0.0f;
+        const bool bCritical = bLowHealth || Situation.Shield <= 0.0f;
         const bool bIndoor = Situation.bIndoors || State.bIndoors || State.bUnderRoof;
         const int32_t MaxRush = ClampInt(State.MaxRushLevels, 0, MaxBuildHeightLevels);
-        const EBuildStyleRole Role = BuildStyleRole(Style);
+        const int32_t MaterialSum = TotalMaterials(Situation.Wood, Situation.Stone, Situation.Metal);
+        const int32_t Available = MaterialSum > 0 ? MaterialSum : Situation.Materials;
         bool bNoBuildThisTick = false;
 
         // Guard the trigger: a cone on the enemy or on self goes up before the shot at contact, and a cone overhead
@@ -1329,24 +1394,64 @@ namespace CustomBots
             break;
         }
         Loop.MaxActionGap = 0.35f;
-        // Never fire without line of sight, without a weapon, through an ally, or before the shot spacing is due.
-        const bool bShootNow = Situation.bEnemyVisible && Situation.bHasWeapon && !State.bAllyInLine && State.TimeSinceLastShot >= Loop.ShotSpacing;
+        Loop.HealThreshold = ClampFloat(SafeBoxHealth + 10.0f * (Profile.HealShare / 0.60f), 1.0f, 100.0f);
+        // The style's pieces go up before its first shot; the shot spacing and the line of sight guard every later one.
+        const bool bFirstShotReady = State.bFirstShotFired || State.PiecesPlaced >= Profile.PiecesBeforeShot;
+        const bool bBlockedByPiece = State.bOwnWallBlocks || State.bOwnConeBlocks || State.bEnemyPieceBlocks;
+        // Never fire without line of sight, without a weapon, through an ally or a piece, or before the spacing is due.
+        const bool bShootNow = Situation.bEnemyVisible && Situation.bHasWeapon && !State.bAllyInLine && !bBlockedByPiece
+            && State.TimeSinceLastShot >= Loop.ShotSpacing && (bFirstShotReady || Loop.Mode == EBuildFightMode::Fallback);
         Loop.bStrafe = true;
         Loop.bJump = Situation.bBeingShot || Situation.bEnemyRushing || (Loop.Mode == EBuildFightMode::Rush && Situation.EnemyDistance <= 450.0f);
-        Loop.bHeal = Loop.Mode == EBuildFightMode::Defense && bCritical && Situation.bHasHealItem;
+        Loop.bHeal = Loop.Mode == EBuildFightMode::Defense && Situation.bHasHealItem
+            && (bCritical || Situation.Health <= Loop.HealThreshold);
         Loop.bTakeHeight = Loop.Mode == EBuildFightMode::Height && !bIndoor && State.RushLevel < MaxRush;
-        Loop.bDescend = Loop.Mode == EBuildFightMode::Rush && State.RushLevel > 0 && Situation.EnemyDistance <= 450.0f;
+        // Real pressure (heavy hit, critical health or heavy piece damage) or a material shortage is the only reason to
+        // come down from high ground; otherwise the bot keeps the height and its cone, edge walls and counter-ramps.
+        const bool bRealPressure = bCritical || Situation.RecentDamage >= 35.0f || Situation.bPieceHeavyDamage
+            || (Situation.bBeingShot && Situation.Health <= 60.0f);
+        const bool bMaterialShortage = !bCanPay || Available < BuildMaterialMinPieces;
+        Loop.bDescend = Loop.Mode == EBuildFightMode::Rush && State.RushLevel > 0 && Situation.EnemyDistance <= 450.0f
+            && (bRealPressure || bMaterialShortage);
+        const bool bEnemyHidden = !Situation.bEnemyVisible;
+        const bool bEnemyKnownInFight = Situation.bBeingShot || (State.bSameAttacker && State.TimeSinceDamage <= 2.0f) || State.bEnemyRushing
+            || State.bEnemyPieceBlocks || State.bDamagedPieceNearby || Situation.bEnemyRushing;
+        Loop.bPursue = bCanPay && !bCritical && !bIndoor && (Situation.bEnemyFleeing || Situation.bEnemyAbove)
+            && (Loop.Mode == EBuildFightMode::Height || Loop.Mode == EBuildFightMode::Rush || Loop.Mode == EBuildFightMode::Defense);
+        Loop.bHoldHeight = State.RushLevel > 0 && !Loop.bDescend && !Situation.bEnemyFleeing && !Situation.bEnemyAbove && !bIndoor
+            && (Loop.Mode == EBuildFightMode::Height || Loop.Mode == EBuildFightMode::Defense || Loop.Mode == EBuildFightMode::Rush);
+        Loop.bSeekAngle = !bCritical && (State.bEnemyPieceBlocks || (bEnemyHidden && bEnemyKnownInFight));
 
         switch (Loop.Mode)
         {
         case EBuildFightMode::Edit:
             Loop.bStrafe = true;
             Loop.bJump = Situation.bBeingShot;
-            if (State.bEditedPieceOpen && State.bShotSinceEdit && StyleHasPattern(Style, EBuildPatternKind::RestoreEditedWall))
+            Loop.bSeekAngle = !bCritical && (State.bEnemyPieceBlocks || (bEnemyHidden && bEnemyKnownInFight));
+            if (State.bEditedPieceOpen && StyleHasPattern(Style, EBuildPatternKind::RestoreEditedWall))
             {
-                Loop.Pattern = EBuildPatternKind::RestoreEditedWall;
-                Loop.bRestore = true;
-                Loop.bShoot = false;
+                if (State.bShotSinceEdit || State.TimeSinceEdit > 0.45f)
+                {
+                    Loop.Pattern = EBuildPatternKind::RestoreEditedWall;
+                    Loop.bRestore = true;
+                    Loop.bShoot = false;
+                    return Loop;
+                }
+                // Short attack window before the wall goes back: one shot when the line and the weapon cadence allow it.
+                Loop.Pattern = EBuildPatternKind::WallWindowEdit;
+                Loop.bAttackWindow = true;
+                if (!bFirstShotReady)
+                {
+                    // The style still owes pieces before its first shot: place the next piece of the style during the
+                    // window instead of waiting behind a restored wall with an empty queue.
+                    const int32_t FirstSlot = NextBuildStyleSlot(Style, -1, false);
+                    Loop.Pattern = FirstSlot >= 0 ? Style.Order[FirstSlot] : EBuildPatternKind::SimpleWall;
+                    Loop.bBuildPiece = true;
+                    Loop.bShoot = false;
+                    return Loop;
+                }
+                Loop.bShoot = Situation.bEnemyVisible && Situation.bHasWeapon && !State.bAllyInLine && !bBlockedByPiece
+                    && State.TimeSinceLastShot >= Loop.ShotSpacing;
                 return Loop;
             }
             Loop.bShoot = bShootNow;
@@ -1429,7 +1534,51 @@ namespace CustomBots
 
         if (Loop.Mode == EBuildFightMode::Defense)
         {
-            if (bCritical && StyleHasPattern(Style, EBuildPatternKind::RetreatBox))
+            if (Loop.bHeal && StyleHasPattern(Style, EBuildPatternKind::RetreatBox))
+            {
+                Loop.Pattern = EBuildPatternKind::RetreatBox;
+            }
+            else if (Loop.bSeekAngle && bCanPay && !bIndoor)
+            {
+                // Enemy sheltered or behind a fresh piece: ramp, wall, cone or tunnel to regain a shooting angle.
+                Loop.bHoldHeight = false;
+                Loop.bTakeHeight = State.RushLevel < MaxRush;
+                if (Role == EBuildStyleRole::Rush && StyleHasPattern(Style, EBuildPatternKind::RushRampWallRamp))
+                {
+                    Loop.Pattern = EBuildPatternKind::RushRampWallRamp;
+                    Loop.bTunnel = !bCritical && bCanPay;
+                }
+                else if (Role == EBuildStyleRole::Box)
+                {
+                    Loop.Pattern = FirstStylePattern(Style, EBuildPatternKind::RampToEnemy, EBuildPatternKind::WallRamp, EBuildPatternKind::DefensiveTower, EBuildPatternKind::SimpleWall);
+                }
+                else
+                {
+                    Loop.Pattern = FirstStylePattern(Style, EBuildPatternKind::RampToEnemy, EBuildPatternKind::WallRamp, EBuildPatternKind::ConeOnSelf, EBuildPatternKind::SimpleWall);
+                }
+            }
+            else if (Loop.bHoldHeight)
+            {
+                // High ground kept: overhead cone, edge wall and lateral ramp / counter-ramp, no descent.
+                Loop.bTakeHeight = false;
+                Loop.Pattern = FirstStylePattern(Style, EBuildPatternKind::SlowEnemy, EBuildPatternKind::WallRamp, EBuildPatternKind::ConeOnSelf, EBuildPatternKind::CeilingBlock);
+            }
+            else if (Loop.bPursue && !bIndoor)
+            {
+                // Chasing under fire: ramp and lateral protection stay between the bot and the enemy.
+                Loop.bHoldHeight = false;
+                Loop.bTakeHeight = State.RushLevel < MaxRush;
+                if (Role == EBuildStyleRole::Rush && StyleHasPattern(Style, EBuildPatternKind::RushRampWallRamp))
+                {
+                    Loop.Pattern = EBuildPatternKind::RushRampWallRamp;
+                    Loop.bTunnel = !bCritical && bCanPay;
+                }
+                else
+                {
+                    Loop.Pattern = FirstStylePattern(Style, EBuildPatternKind::RampToEnemy, EBuildPatternKind::WallRamp, EBuildPatternKind::RushRampWallRamp, EBuildPatternKind::SimpleWall);
+                }
+            }
+            else if (bCritical && StyleHasPattern(Style, EBuildPatternKind::RetreatBox))
             {
                 Loop.Pattern = EBuildPatternKind::RetreatBox;
             }
@@ -1469,6 +1618,20 @@ namespace CustomBots
                 Loop.bTakeHeight = false;
                 Loop.Pattern = EBuildPatternKind::CeilingBlock;
             }
+            else if (Situation.bEnemyFleeing && !Situation.bEnemyAbove)
+            {
+                // Enemy backing off: ramp and follow on the same level, lateral protection stays up.
+                Loop.bTakeHeight = State.RushLevel < MaxRush;
+                Loop.bPursue = true;
+                if (Role == EBuildStyleRole::Rush && StyleHasPattern(Style, EBuildPatternKind::RushRampWallRamp))
+                {
+                    Loop.Pattern = EBuildPatternKind::RushRampWallRamp;
+                }
+                else
+                {
+                    Loop.Pattern = FirstStylePattern(Style, EBuildPatternKind::RampToEnemy, EBuildPatternKind::WallRamp, EBuildPatternKind::RushRampWallRamp, EBuildPatternKind::DefensiveTower);
+                }
+            }
             else if (Role == EBuildStyleRole::Rush && StyleHasPattern(Style, EBuildPatternKind::RushRampWallRamp))
             {
                 Loop.Pattern = EBuildPatternKind::RushRampWallRamp;
@@ -1485,7 +1648,7 @@ namespace CustomBots
             {
                 Loop.Pattern = FirstStylePattern(Style, EBuildPatternKind::RampUp, EBuildPatternKind::DefensiveTower, EBuildPatternKind::RampToEnemy, EBuildPatternKind::SimpleWall);
             }
-            if (!bIndoor && State.RushLevel < MaxRush && (Situation.bEnemyAbove || Situation.bFireFromAbove))
+            if (!bIndoor && State.RushLevel < MaxRush && bCanPay && (Situation.bEnemyAbove || Situation.bFireFromAbove))
             {
                 // Retake height: climb with ramp and wall, cone under the feet and overhead protection.
                 Loop.bRetakeHeight = true;
@@ -1503,7 +1666,7 @@ namespace CustomBots
             }
             else if (Loop.bDescend)
             {
-                // At the height cap and close: drop to the shotgun, no new piece.
+                // Real pressure or a material shortage at close range: drop to the shotgun, no new piece.
                 bNoBuildThisTick = true;
                 Loop.Pattern = FirstStylePattern(Style, EBuildPatternKind::RushRampWallRamp, EBuildPatternKind::ConeOnSelf, EBuildPatternKind::SimpleWall, EBuildPatternKind::SlowEnemy);
             }
@@ -1511,6 +1674,22 @@ namespace CustomBots
             {
                 Loop.bTakeHeight = false;
                 Loop.Pattern = FirstStylePattern(Style, EBuildPatternKind::SimpleWall, EBuildPatternKind::ConeOnSelf, EBuildPatternKind::ConeOnEnemy, EBuildPatternKind::SlowEnemy);
+            }
+            else if (Loop.bHoldHeight)
+            {
+                // High ground kept: cone above, edge walls and counter-ramps before any contact shot.
+                Loop.bTakeHeight = false;
+                Loop.bHoldHeight = true;
+                Loop.Pattern = FirstStylePattern(Style, EBuildPatternKind::SlowEnemy, EBuildPatternKind::WallRamp, EBuildPatternKind::ConeOnSelf, EBuildPatternKind::CeilingBlock);
+            }
+            else if (Situation.bEnemyFleeing)
+            {
+                // Enemy running: follow with a ramp and a lateral wall instead of stopping in place.
+                Loop.bTakeHeight = State.RushLevel < MaxRush;
+                Loop.bPursue = true;
+                Loop.Pattern = Role == EBuildStyleRole::Rush && StyleHasPattern(Style, EBuildPatternKind::RushRampWallRamp)
+                    ? EBuildPatternKind::RushRampWallRamp
+                    : FirstStylePattern(Style, EBuildPatternKind::RampToEnemy, EBuildPatternKind::WallRamp, EBuildPatternKind::RushRampWallRamp, EBuildPatternKind::SimpleWall);
             }
             else if (Role == EBuildStyleRole::ConeEdit && Situation.EnemyDistance <= 450.0f && State.bContactConePlaced)
             {
@@ -1547,7 +1726,7 @@ namespace CustomBots
             }
         }
 
-        if (State.bBoxClosed && !bCritical && Loop.Mode != EBuildFightMode::Defense && Loop.Mode != EBuildFightMode::Edit
+        if (State.bBoxClosed && !bCritical && !Loop.bHeal && Loop.Mode != EBuildFightMode::Edit
             && Loop.Mode != EBuildFightMode::Repair)
         {
             // Leave the box cleanly: open the front wall and push out of the cell instead of staying trapped.
@@ -1557,6 +1736,9 @@ namespace CustomBots
             Loop.bBreakEnemyPiece = false;
             Loop.bEditOwnCone = false;
             Loop.bTakeHeight = false;
+            Loop.bHoldHeight = false;
+            Loop.bTunnel = false;
+            Loop.bRetakeHeight = false;
             Loop.Pattern = EBuildPatternKind::WallWindowEdit;
             Loop.bBuildPiece = false;
             Loop.bShoot = bShootNow;
@@ -1569,12 +1751,27 @@ namespace CustomBots
         {
             Loop.bBuildPiece = false;
             Loop.bTakeHeight = false;
+            Loop.bRetakeHeight = false;
+            Loop.bTunnel = false;
+            Loop.bOverheadCone = false;
+            Loop.bSideWall = false;
+            Loop.bConeRequired = false;
+            Loop.bHoldHeight = false;
+            Loop.bPursue = false;
+            Loop.bSeekAngle = false;
         }
-        Loop.bSideWall = Loop.bBuildPiece && bCanPay && !Loop.bOverheadCone && !Loop.bTunnel && !Loop.bRetakeHeight
+        Loop.bSideWall = Loop.bBuildPiece && bCanPay && !Loop.bOverheadCone && !Loop.bTunnel
+            && (!Loop.bRetakeHeight || Loop.bPursue)
             && (Loop.Pattern != EBuildPatternKind::RetreatBox || Loop.bHeal)
             && (Situation.bReloading || (Loop.bHeal && Loop.Pattern == EBuildPatternKind::RetreatBox)
-                || ((Loop.Mode == EBuildFightMode::Rush || Loop.Mode == EBuildFightMode::Height) && Situation.bEnemyVisible && !bIndoor));
+                || ((Loop.Mode == EBuildFightMode::Rush || Loop.Mode == EBuildFightMode::Height) && Situation.bEnemyVisible && !bIndoor)
+                || Loop.bSeekAngle || Loop.bPursue || Loop.bHoldHeight);
         Loop.SideWallOrientation = (Style.Seed & 1u) ? 1 : 3;
+        if (!bCanPay)
+        {
+            Loop.bDisengage = true;
+            Loop.ExitReason = EBuildFightExitReason::NoMaterials;
+        }
         return Loop;
     }
 }

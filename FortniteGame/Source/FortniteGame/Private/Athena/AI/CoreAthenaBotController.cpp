@@ -7285,8 +7285,12 @@ void FCoreAthenaBotController::FireShot(AFortPawn* Target, float Distance)
     {
         return;
     }
-    // CustomBots buildfight loop: shot time and the shot fired through an edited wall (restore follows).
+    // CustomBots buildfight loop: shot time, first shot of the exchange and the shot through an edited piece.
     LastCustomShotTime = LastTickTime;
+    if (CustomBuildFightTarget.Get() == Target)
+    {
+        bCustomBuildFightFirstShotFired = true;
+    }
     if (CustomEditedWall.Get())
     {
         bCustomBuildFightShotSinceEdit = true;
@@ -13633,6 +13637,12 @@ void FCoreAthenaBotController::CustomBotsResetBuildFight()
     CustomBuildFightOverheadConeAt = -100.0f;
     bCustomBuildFightShotSinceEdit = false;
     bCustomBuildFightHoldFire = false;
+    CustomBuildFightPiecesPlaced = 0;
+    bCustomBuildFightFirstShotFired = false;
+    CustomBuildFightPreviousEnemyDistance = 0.0f;
+    CustomBuildFightPursueCheckAt = 0.0f;
+    bCustomBuildFightEnemyFleeing = false;
+    CustomBuildFightHealThreshold = 0.0f;
     CustomBuildFightConeAt = -100.0f;
     CustomBuildFightForcedSlot = -1;
     CustomBuildFightLastActionAt = 0.0f;
@@ -13833,6 +13843,21 @@ void FCoreAthenaBotController::CustomBotsFillBuildFightSituation(const FVector& 
             }
         }
     }
+    // Third party: another enemy of the bot within 12 m ends the exchange cleanly.
+    Situation.bThirdPartyNearby = false;
+    if (Manager && Target)
+    {
+        for (const TWeakObjectPtr<AFortPawn>& WeakEnemy : Manager->GetEnemyPawns())
+        {
+            AFortPawn* Other = WeakEnemy.Get();
+            if (Other && Other != Target && Other != reinterpret_cast<AFortPawn*>(Pawn) && !Other->bIsDying && !Other->IsPendingKill() && !Other->IsDead()
+                && Manager->TeamOfPawn(Other) != Team && Dist2D(Location, LocationOf(Other)) <= 1200.0f)
+            {
+                Situation.bThirdPartyNearby = true;
+                break;
+            }
+        }
+    }
 #else
     (void)Location;
     (void)TargetLocation;
@@ -13910,6 +13935,15 @@ bool FCoreAthenaBotController::CustomBotsBuildFightTick(float Now, bool bHeading
     CustomBots::FBuildFightSituation LoopSituation;
     CustomBotsFillBuildFightSituation(LoopLocation, LoopTargetLocation, Target, LoopSituation);
     LoopSituation.bShotgunRush = bRushShotgun;
+    // Enemy moving away: sampled every 0.35 s, +80 uu or more while still in sight starts the construction pursuit.
+    if (Now >= CustomBuildFightPursueCheckAt)
+    {
+        bCustomBuildFightEnemyFleeing = CustomBuildFightPreviousEnemyDistance > 0.0f && LoopSituation.bEnemyVisible
+            && LoopSituation.EnemyDistance >= CustomBuildFightPreviousEnemyDistance + 80.0f;
+        CustomBuildFightPreviousEnemyDistance = LoopSituation.EnemyDistance;
+        CustomBuildFightPursueCheckAt = Now + 0.35f;
+    }
+    LoopSituation.bEnemyFleeing = bCustomBuildFightEnemyFleeing;
     CustomBuildFightHeightLevel = FMath::Clamp(FMath::FloorToInt((LoopLocation.Z - CustomBuildFightBaseZ) / CustomBots::BuildLevelHeight), 0, CustomBots::MaxBuildHeightLevels);
     if (LoopSituation.EnemyDistance > 420.0f || (bCustomBuildFightContactConePlaced && Now - CustomBuildFightConeAt > 2.0f))
     {
@@ -13937,6 +13971,9 @@ bool FCoreAthenaBotController::CustomBotsBuildFightTick(float Now, bool bHeading
     Combat.bContactConePlaced = bCustomBuildFightContactConePlaced;
     Combat.bOverheadConePlaced = bCustomBuildFightOverheadConePlaced;
     Combat.bBoxClosed = bCustomBuildFightBoxClosed;
+    Combat.PiecesPlaced = CustomBuildFightPiecesPlaced;
+    Combat.bFirstShotFired = bCustomBuildFightFirstShotFired;
+    Combat.TimeSinceEdit = Combat.bEditedPieceOpen ? FMath::Max(0.0f, Now - CustomEditedWallAt) : 0.0f;
     {
         const FVector AllyEye(LoopLocation.X, LoopLocation.Y, LoopLocation.Z + 60.0f);
         const FVector AllyAim(LoopTargetLocation.X, LoopTargetLocation.Y, LoopTargetLocation.Z + 40.0f);
@@ -13960,17 +13997,19 @@ bool FCoreAthenaBotController::CustomBotsBuildFightTick(float Now, bool bHeading
     // restored. Shot spacing is guarded here too; RangeAttack keeps its own weapon cadence. Construction never waits
     // for that spacing.
     bCustomBuildFightHoldFire = Loop.bConeRequired || !Loop.bShoot || bCustomBuildFightConeBuilding;
-    if (Loop.Mode == CustomBots::EBuildFightMode::None)
+    if (Loop.Mode == CustomBots::EBuildFightMode::None || Loop.bDisengage)
     {
-        // Enemy dead, fled or out of reach: no piece stays queued and every buildfight action stops at once.
+        // Enemy dead, fled, out of reach, third party near, low health without a heal or no material: no piece stays
+        // queued and every buildfight action stops at once; the brain resumes its existing action.
         CustomBotsResetBuildFight();
         return false;
     }
     if (Loop.bHeal && Config.bCriticalRetreat)
     {
-        // Critical health or no shield in the fight: the critical retreat builds the box and heals under cover, then
-        // RangeAttack and the buildfight loop resume on the same target.
+        // Critical health, no shield or the style heal threshold in the fight: the critical retreat builds the box and
+        // heals under cover, then RangeAttack and the buildfight loop resume on the same target.
         CustomBotsResetBuildFight();
+        CustomBuildFightHealThreshold = Loop.HealThreshold;
         return false;
     }
     if (bCustomBuildFightQueue && BuildQueue.Descriptors.Num() > 0 && Now - CustomBuildFightQueueProgressAt > 0.30f)
@@ -13990,8 +14029,13 @@ bool FCoreAthenaBotController::CustomBotsBuildFightTick(float Now, bool bHeading
         if (Movement && HasMoveInputFunction())
         {
             const FVector Toward = Direction2D(LoopLocation, LoopTargetLocation);
-            Pawn->AddMovementInput(FVector(-Toward.Y * CustomBuildFightStrafeSign, Toward.X * CustomBuildFightStrafeSign, 0.0f), 0.9f, false);
+            const float StrafeStrength = Loop.bSeekAngle ? 1.0f : Loop.bHoldHeight ? 0.75f : 0.9f;
+            Pawn->AddMovementInput(FVector(-Toward.Y * CustomBuildFightStrafeSign, Toward.X * CustomBuildFightStrafeSign, 0.0f), StrafeStrength, false);
             if (Loop.bDescend)
+            {
+                Pawn->AddMovementInput(Toward, 0.8f, false);
+            }
+            else if (Loop.bPursue)
             {
                 Pawn->AddMovementInput(Toward, 0.8f, false);
             }
@@ -14013,7 +14057,7 @@ bool FCoreAthenaBotController::CustomBotsBuildFightTick(float Now, bool bHeading
         CustomBuildFightLastActionAt = Now;
     }
     // The edited window goes back at once after the first shot, before any next shot can go through it.
-    if (Loop.bRestore && Now >= NextCustomBuildFightRestoreAt)
+    if (Loop.bRestore && !Loop.bAttackWindow && Now >= NextCustomBuildFightRestoreAt)
     {
         if (CustomBotsBuildFightAction(Now, Target, static_cast<int32_t>(CustomBots::EBuildAction::RestoreEditedWall)))
         {
@@ -14031,7 +14075,7 @@ bool FCoreAthenaBotController::CustomBotsBuildFightTick(float Now, bool bHeading
         }
         NextCustomBuildFightActionAt = Now + 0.25f;
     }
-    if (Loop.bEdit && !Loop.bRestore && Now >= NextCustomBuildFightActionAt)
+    if (Loop.bEdit && !Loop.bRestore && !Loop.bAttackWindow && Now >= NextCustomBuildFightActionAt)
     {
         bool bActed = false;
         if (Loop.bEditOwnCone)
@@ -14250,7 +14294,7 @@ bool FCoreAthenaBotController::CustomBotsBuildFightTick(float Now, bool bHeading
     const CustomBots::FBuildStep& Step = *SelectedStep;
     const bool bEditWalls = Config.bBoxEditEnabled && CustomWallEditAvailable(Manager);
     TArray<FCoreAthenaBotBuildDescriptor> Descriptors;
-    if (Loop.bSideWall && !Loop.bTunnel && !Loop.bRetakeHeight)
+    if (Loop.bSideWall && !Loop.bTunnel)
     {
         FCoreAthenaBotBuildDescriptor Side;
         Side.Location[0] = 0;
@@ -14741,7 +14785,8 @@ bool FCoreAthenaBotController::CustomBotsCriticalRetreat(float Now)
     float EndgameRadius = 0.0f;
     const bool bHasEndgameNext = Manager->GetSafeZone(EndgameCenter, EndgameRadius);
     const bool bEndgame = CustomBots::IsEndgameCircle(EndgameRadius, bHasEndgameNext, Manager->PlayersLeft());
-    const float RetreatHealth = bEndgame ? FMath::Max(Config.CriticalRetreatHealth, 60.0f) : Config.CriticalRetreatHealth;
+    const float BaseRetreatHealth = bEndgame ? FMath::Max(Config.CriticalRetreatHealth, 60.0f) : Config.CriticalRetreatHealth;
+    const float RetreatHealth = FMath::Max(BaseRetreatHealth, CustomBuildFightHealThreshold);
     const float RetreatShield = bEndgame ? FMath::Max(Config.CriticalRetreatShield, 30.0f) : Config.CriticalRetreatShield;
     if (!CustomBots::ShouldRetreatForHeal(Health, Shield, bHasHealItem, RetreatHealth, RetreatShield))
     {
@@ -16247,6 +16292,11 @@ bool FCoreAthenaBotController::StartBuildingQueue(float Now, const FVector& Towa
         {
             break;
         }
+        // The queue is bounded: never more pieces than a pattern step can hold (BuildPatternMaxPieces).
+        if (Clear.Num() >= CustomBots::BuildPatternMaxPieces)
+        {
+            break;
+        }
         if (IsPiecePlaceClear(Descriptor))
         {
             Clear.Add(Descriptor);
@@ -16349,7 +16399,8 @@ bool FCoreAthenaBotController::TickBuildingQueue(float Now)
     }
     const FCoreAthenaBotBuildDescriptor Descriptor = BuildQueue.Descriptors[NextBuildPiece++];
     // Placed only if its place is still clear (someone may have built there meanwhile).
-    if (!IsPiecePlaceClear(Descriptor) || !BuildPiece(Descriptor))
+    const bool bPlaced = IsPiecePlaceClear(Descriptor) && BuildPiece(Descriptor);
+    if (!bPlaced)
     {
         static int32_t LoggedSkipped = 0;
         if (LoggedSkipped++ < 12)
@@ -16362,6 +16413,11 @@ bool FCoreAthenaBotController::TickBuildingQueue(float Now)
             CustomBotsBuildFightNextPattern(Now, CustomBuildFightPatternId);
             return true;
         }
+    }
+    else if (bCustomBuildFightQueue)
+    {
+        // First-shot gate: only pieces really placed through the buildfight queue count for the style profile.
+        ++CustomBuildFightPiecesPlaced;
     }
     if (bCustomBuildFightQueue)
     {
@@ -16439,7 +16495,7 @@ bool FCoreAthenaBotController::IsPiecePlaceClear(const FCoreAthenaBotBuildDescri
     {
         return false;
     }
-    // Never in a teammate: its cell is kept clear, and a teammate standing on the piece edge or footprint blocks it.
+    // Never on a teammate or another player: its cell is kept clear, and a pawn standing on the piece edge or footprint blocks it.
     int32_t ForwardX = 0;
     int32_t ForwardY = 0;
     int32_t RightX = 0;
@@ -16470,6 +16526,16 @@ bool FCoreAthenaBotController::IsPiecePlaceClear(const FCoreAthenaBotBuildDescri
         for (AFortPlayerPawnAthena* PlayerMate : Manager->PlayerTeammatesOf(this))
         {
             if (PlayerMate && !PlayerMate->bIsDBNO && !PlayerMate->bIsDying && !PlayerMate->IsPendingKill() && BlocksTeammate(LocationOf(PlayerMate)))
+            {
+                return false;
+            }
+        }
+        // Any other player or bot on the footprint or the edge blocks the piece too: no piece lands on a player.
+        for (const TWeakObjectPtr<AFortPawn>& WeakEnemy : Manager->GetEnemyPawns())
+        {
+            AFortPawn* Other = WeakEnemy.Get();
+            if (Other && Other != reinterpret_cast<AFortPawn*>(Pawn) && !Other->bIsDBNO && !Other->bIsDying && !Other->IsPendingKill() && !Other->IsDead()
+                && BlocksTeammate(LocationOf(Other)))
             {
                 return false;
             }

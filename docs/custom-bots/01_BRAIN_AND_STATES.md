@@ -873,7 +873,7 @@ Intégration des exécuteurs (mise à jour) :
   Tremplin, Grappin, **Bulle protectrice** via l'`AbilitySet` du gadget) et
   `CustomBotsTrapTick` pose les pièges au sol, sur un mur entre le bot et
   l'ennemi ou sous un plafond (`TrapKindOf`, doc 04) ;
-- **construction par bot (v2.6.0, boucle de combat v2.9.0)** : bibliothèque de
+- **construction par bot (v2.6.0, boucle de combat v2.10.0)** : bibliothèque de
   18 patterns et 10 000 combinaisons communes/rares/épiques
   (`BuildPatternForCombo`, `ChooseBuildPattern`), style ordonné de 14 à 16
   patterns tiré par bot (toujours une boîte, un rush, un cône et les actions
@@ -890,8 +890,14 @@ Intégration des exécuteurs (mise à jour) :
   file et rend la main au butin, à la rotation ou à l'objectif (doc 06) ;
   en v2.9.0, les mêmes modes et patterns pilotent le tunnel, la boîte
   complète et sa sortie, le retake hauteur, les cônes de protection, les murs
-  latéraux et le matériau tactique selon la pression et les stocks ; les
-  logs de debug par pattern restent retirés ;
+  latéraux et le matériau tactique selon la pression et les stocks ; en
+  v2.10.0, le profil de combat par rôle (`BuildStyleCombatProfile`) fixe
+  portée d'engagement, pièces avant premier tir, part de défense et seuil de
+  soin, et les décisions pures de combat en construction gèrent la recherche
+  d'angle (`bSeekAngle`), la fenêtre d'attaque (`bAttackWindow`), la poursuite
+  (`bPursue`), la défense de hauteur (`bHoldHeight`) et la sortie propre
+  (`bDisengage`, `ExitReason`) sans nouveau style ni nouvelle file ; les logs
+  de debug par pattern restent retirés ;
 - **réaction aux joueurs, tirs et bruit (v1.8.0)** : tirs captés par les
   délégués natifs `OnWeaponEquippedDelegate` / `OnLocalAmmoChanged` et par le
   balayage `AmmoCount` de secours, bruits de pas lus dans `NoiseEvents`,

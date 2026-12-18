@@ -90,7 +90,9 @@ namespace CustomBots
         // blocked piece to the next style pattern, picks patterns by style role (box, rush, cone/edit), boxes and heals
         // at 40 health or without shield, and clears every fight action when the exchange ends. Since v2.9.0 the loop
         // also drives the tunnel, the complete box with clean exit, height retake, overhead and lateral cover, and the
-        // tactical material chosen from the pressure and the real stocks.
+        // tactical material chosen from the pressure and the real stocks. Since v2.10.0 the style role also drives the
+        // engagement distance, pieces before the first shot, defense and heal shares, and the combat decisions seek an
+        // angle, fire in the short edited window, pursue, hold high ground and exit cleanly when the exchange ends.
         bool bBuildFightEnabled = true;
         // 1 to 10: reach and determination (higher widens the engage distance and shortens the pause between patterns).
         int32_t BuildFightAggression = 8;

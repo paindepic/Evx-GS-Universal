@@ -309,6 +309,63 @@ visible, ce qui était attendu et la ligne de journal correspondante.
 
 ---
 
+## Bêta v2.10.0 — protocole de test en jeu d'Orlan (dans l'ordre, court)
+
+Builds exacts : **10.40**, **12.41**, **13.40**, **14.60**, puis **14.30**
+s'il est disponible. `bots_config.json` par défaut (`debug: false`), journal
+serveur ouvert. Objectif : le **combat en construction par style et les
+décisions** (mêmes 7 modes, 18 patterns et 10 000 combinaisons, même file de
+poses). Test portable final avant ces essais : 100 bots, 1 800 ticks,
+180 000 mises à jour cerveau, tick moyen 0,0108 ms, p99 0,0235 ms, max
+0,0499 ms, 0 report ; parts de décisions par style sur 1 800 ticks — boîte
+44,0 % de défenses et 16,6 % de soins, cône/édition 24,2 % et 14,3 %, rush
+24,1 % et 13,9 % (grille de 15 décisions : 86,7 % / 20,0 %, 60,0 % / 13,3 %,
+46,7 % / 6,7 %).
+
+1. **Style lisible** — sur un même échange, le bot prudent (`Box`) engage de
+   plus près (0,85 × la portée), pose plus de pièces avant son premier tir
+   (3 contre 2 pour `ConeEdit` et 1 pour `Rush`) et prend plus de décisions de
+   défense et de soin (seuil de soin précoce 50 PV contre 46,7 et 44,2 PV ;
+   40 PV ou sans bouclier restent soignés pour tous). À noter : style
+   illisible, premier tir avant les pièces du rôle, soin manquant à 40 PV.
+2. **Chercher la ligne de vue** — adversaire abrité ou pièce adverse
+   fraîchement posée : le bot ne reste pas planté, il casse la pièce ennemie
+   ou retrouve un angle par rampe, mur, cône ou tunnel selon son rôle, sans
+   tirer sans ligne de vue. À noter : bot immobile derrière un mur, tir à
+   travers une pièce, pièce adverse jamais éditée.
+3. **Fenêtre d'attaque** — la fenêtre éditée s'ouvre, un seul tir part dès
+   que la ligne et la cadence de l'arme le permettent, puis le mur ou le cône
+   se repose aussitôt (ou au bout de 0,45 s sans tir) ; aucun chargeur n'est
+   vidé dans un mur ou sur un allié. À noter : rafale dans le mur, mur resté
+   ouvert, repos manquant après le tir.
+4. **Poursuite en construction** — adversaire qui fuit ou monte : le bot le
+   suit par rampe, cône, tunnel ou changement de niveau avec un mur latéral,
+   et sort d'une boîte fermée au lieu d'y rester coincé. À noter : bot qui
+   regarde fuir, flanc nu, boîte vide sans sortie.
+5. **Défense de hauteur** — une fois en hauteur, le bot garde le dessus avec
+   cône au-dessus, mur de bord et contre-rampe ; il ne redescend que sous
+   pression réelle (gros dégâts, vie critique) ou manque de matériaux (stock
+   total sous 30). À noter : descente gratuite au contact, bot qui reste en
+   hauteur à sec ou sous gros tirs.
+6. **Fin d'échange** — matériaux épuisés, vie basse sans soin, adversaire
+   hors de portée ou troisième ennemi à 12 m ou moins : plus aucune pièce ni
+   boucle inutile, le bot reprend proprement son action existante (récolte,
+   soin, butin, rotation ou objectif). À noter : pièce posée sans matériau,
+   file qui continue, bot figé après la sortie.
+7. **Robustesse** — aucun geste sans matériau ou cible valide, aucune pièce
+   sur un coéquipier, un autre joueur ou un bot, file toujours bornée (8
+   descripteurs) et jamais bloquée plus de 0,3 s ; mouvement et butin
+   reprennent aussitôt la sortie faite. À noter : pièce sur un joueur, file
+   qui gonfle, bot bloqué plus d'un court instant.
+8. **Vérification statique et reliquats** — 10.40, 12.41, 13.40, 14.60
+   (proxy 14.30) : nouveaux chemins sous `WITH_SERVER_CODE`, aucune nouvelle
+   API versionnée, 18 patterns et 10 000 combinaisons toujours comptés ;
+   refaire aussi les points des bêtas v2.9.0 à v2.6.0 (tunnel, boîte, retake,
+   cônes, murs latéraux, matériau tactique, rampes orientées, édition et
+   repose, réparation, fin d'échange, boucle, butin, POI, Phoebe, bilan).
+
+---
+
 ## Bêta v2.9.0 — protocole de test en jeu d'Orlan (dans l'ordre, court)
 
 Builds exacts : **10.40**, **12.41**, **13.40**, **14.60**, puis **14.30**

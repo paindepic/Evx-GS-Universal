@@ -198,6 +198,19 @@ namespace CustomBots
     };
     const wchar_t* BuildStyleRoleName(EBuildStyleRole Role);
     EBuildStyleRole BuildStyleRole(const FBuildStyle& Style);
+
+    // Combat profile derived from the existing style role (no new style, no duplicated data): aggressive Rush engages
+    // farther and builds fewer pieces before its first shot; balanced ConeEdit sits in between; prudent Box engages
+    // closer, builds more pieces first and gives more decisions to defense and healing.
+    struct FBuildStyleCombatProfile
+    {
+        EBuildStyleRole Role = EBuildStyleRole::ConeEdit;
+        float EngageDistanceScale = 1.0f;
+        int32_t PiecesBeforeShot = 2;
+        float DefenseShare = 0.50f;
+        float HealShare = 0.40f;
+    };
+    FBuildStyleCombatProfile BuildStyleCombatProfile(EBuildStyleRole Role);
     // Next piece pattern of the style after CurrentSlot (wraps once); skips action patterns, and the box when asked.
     int32_t NextBuildStyleSlot(const FBuildStyle& Style, int32_t CurrentSlot, bool bSkipBox);
 
@@ -243,6 +256,9 @@ namespace CustomBots
         bool bReloading = false;
         float RecentDamage = 0.0f;
         bool bPieceHeavyDamage = false;
+        // Combat decisions (v2.10.0): a third enemy is close, and the current enemy is moving away from the bot.
+        bool bThirdPartyNearby = false;
+        bool bEnemyFleeing = false;
         EHeldWeapon HeldWeapon = EHeldWeapon::None;
         int32_t Materials = 0;
         int32_t Wood = 0;
@@ -319,9 +335,26 @@ namespace CustomBots
         bool bOverheadConePlaced = false;
         bool bBoxClosed = false;
         bool bAllyInLine = false;
+        // First shot waits for the style's pieces; default true keeps a fight already started firing.
+        bool bFirstShotFired = true;
+        int32_t PiecesPlaced = 0;
+        float TimeSinceEdit = 0.0f;
         int32_t RushLevel = 0;
         int32_t MaxRushLevels = MaxBuildHeightLevels;
     };
+
+    // End-of-exchange exit (v2.10.0): the loop stops building and the brain resumes its existing action (rotation,
+    // heal, loot or objective) with no piece left in the queue.
+    enum class EBuildFightExitReason : uint8_t
+    {
+        None = 0,
+        NoMaterials,
+        LowHealth,
+        OutOfReach,
+        ThirdParty,
+        Count
+    };
+    const wchar_t* BuildFightExitReasonName(EBuildFightExitReason Reason);
 
     struct FBuildFightLoopDecision
     {
@@ -346,6 +379,15 @@ namespace CustomBots
         bool bOverheadCone = false;
         bool bSideWall = false;
         bool bBoxExit = false;
+        // Combat decisions (v2.10.0): attack window through an edited piece, line-of-sight angle search, construction
+        // pursuit, high ground kept, clean end-of-exchange exit with its reason and the style heal threshold.
+        bool bAttackWindow = false;
+        bool bSeekAngle = false;
+        bool bPursue = false;
+        bool bHoldHeight = false;
+        bool bDisengage = false;
+        EBuildFightExitReason ExitReason = EBuildFightExitReason::None;
+        float HealThreshold = 0.0f;
         uint8_t SideWallOrientation = 1;
         float ClimbDelay = 0.10f;
         int32_t MaterialKind = -1;

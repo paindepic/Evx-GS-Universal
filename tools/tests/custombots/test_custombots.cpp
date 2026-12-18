@@ -1134,6 +1134,7 @@ namespace
         Situation.EnemyDistance = 800.0f;
         Situation.Health = 40.0f;
         Situation.bBeingShot = true;
+        Situation.bHasHealItem = true;
         Combat.bSameAttacker = true;
         Combat.TimeSinceDamage = 0.2f;
         Loop = ChooseBuildFightLoop(Situation, Combat, Style, 25.0f, 4500.0f);
@@ -1240,10 +1241,11 @@ namespace
         Situation.HeldWeapon = EHeldWeapon::Shotgun;
         Situation.EnemyDistance = 400.0f;
         Situation.bShotgunRush = true;
+        Situation.RecentDamage = 50.0f;
         Combat.bContactConePlaced = true;
         Combat.TimeSinceLastShot = 1.0f;
         Loop = ChooseBuildFightLoop(Situation, Combat, Style, 25.0f, 4500.0f);
-        Check(Loop.Mode == EBuildFightMode::Rush && !Loop.bTakeHeight && Loop.bDescend, "rush at the height cap descends to the shotgun", __LINE__);
+        Check(Loop.Mode == EBuildFightMode::Rush && !Loop.bTakeHeight && Loop.bDescend && !Loop.bHoldHeight, "rush at the height cap descends under real pressure", __LINE__);
 
         // No material: fallback that only shoots, strafes and jumps, with no piece; no shot without line of sight or through an ally.
         Combat = FBuildFightCombatState();
@@ -1264,6 +1266,9 @@ namespace
         Situation.bEnemyVisible = false;
         Situation.Health = 30.0f;
         Situation.bBeingShot = true;
+        Situation.bHasHealItem = true;
+        Situation.Wood = 200;
+        Situation.Materials = 200;
         Loop = ChooseBuildFightLoop(Situation, Combat, Style, 25.0f, 4500.0f);
         Check(Loop.Mode == EBuildFightMode::Defense && !Loop.bShoot, "no shot without line of sight", __LINE__);
         Situation.HeldWeapon = EHeldWeapon::None;
@@ -1303,6 +1308,7 @@ namespace
             Chain.Health = 35.0f;
             Chain.Shield = 0.0f;
             Chain.bBeingShot = true;
+            Chain.bHasHealItem = true;
             Chain.EnemyDistance = 700.0f;
             Mem.bSameAttacker = true;
             Mem.TimeSinceDamage = 0.15f;
@@ -1424,11 +1430,12 @@ namespace
         Check(ClimbLoop.Mode == EBuildFightMode::Height && ClimbLoop.Pattern == EBuildPatternKind::RushRampWallRamp && ClimbLoop.bTakeHeight,
             "rush style climbs before the shotgun finish", __LINE__);
         Climb.EnemyDistance = 300.0f;
+        Climb.RecentDamage = 45.0f;
         ClimbMemory.bContactConePlaced = true;
         ClimbMemory.RushLevel = MaxBuildHeightLevels;
         ClimbLoop = ChooseBuildFightLoop(Climb, ClimbMemory, RushStyle, 25.0f, 4500.0f);
-        Check(ClimbLoop.Mode == EBuildFightMode::Rush && ClimbLoop.bDescend && !ClimbLoop.bTakeHeight && !ClimbLoop.bBuildPiece && ClimbLoop.bShoot,
-            "rush style finishes at contact with the shotgun", __LINE__);
+        Check(ClimbLoop.Mode == EBuildFightMode::Rush && ClimbLoop.bDescend && !ClimbLoop.bHoldHeight && !ClimbLoop.bTakeHeight && !ClimbLoop.bBuildPiece && ClimbLoop.bShoot,
+            "rush style finishes at contact with the shotgun under real pressure", __LINE__);
 
         // Cone/edit style: plays contact at close range and finishes with the cone and the weapon, no new ramp.
         FBuildFightSituation Close;
@@ -1493,8 +1500,9 @@ namespace
         Heal.bBeingShot = true;
         Heal.bHasHealItem = false;
         const FBuildFightLoopDecision NoHealLoop = ChooseBuildFightLoop(Heal, HealMemory, BoxStyle, 25.0f, 4500.0f);
-        Check(NoHealLoop.Mode == EBuildFightMode::Defense && NoHealLoop.Pattern == EBuildPatternKind::RetreatBox && !NoHealLoop.bHeal && NoHealLoop.bBuildPiece,
-            "without a heal item the bot still boxes and keeps the fight", __LINE__);
+        Check(NoHealLoop.Mode == EBuildFightMode::None && NoHealLoop.bDisengage && NoHealLoop.ExitReason == EBuildFightExitReason::LowHealth
+            && !NoHealLoop.bHeal && !NoHealLoop.bBuildPiece && !NoHealLoop.bShoot,
+            "low health without a heal exits the exchange cleanly", __LINE__);
 
         // End of exchange: enemy dead, fled or out of reach stops every action and every piece.
         FBuildFightSituation Over;
@@ -1825,6 +1833,448 @@ namespace
         Check(FastLoop.MaterialKind == 0 && FastLoop.bConeRequired, "fast exchange keeps wood and raises the contact cone first", __LINE__);
     }
 
+    void TestBuildFightDecisions()
+    {
+        using namespace CustomBots;
+        // Style combat profile: one existing role, no new style and no duplicated data.
+        Check(static_cast<int32_t>(EBuildFightExitReason::Count) == 5, "exit reason count", __LINE__);
+        Check(std::wstring(BuildFightExitReasonName(EBuildFightExitReason::NoMaterials)) == L"no-materials"
+            && std::wstring(BuildFightExitReasonName(EBuildFightExitReason::LowHealth)) == L"low-health"
+            && std::wstring(BuildFightExitReasonName(EBuildFightExitReason::OutOfReach)) == L"out-of-reach"
+            && std::wstring(BuildFightExitReasonName(EBuildFightExitReason::ThirdParty)) == L"third-party"
+            && std::wstring(BuildFightExitReasonName(EBuildFightExitReason::None)) == L"none", "exit reason names", __LINE__);
+        const FBuildStyleCombatProfile BoxProfile = BuildStyleCombatProfile(EBuildStyleRole::Box);
+        const FBuildStyleCombatProfile ConeProfile = BuildStyleCombatProfile(EBuildStyleRole::ConeEdit);
+        const FBuildStyleCombatProfile RushProfile = BuildStyleCombatProfile(EBuildStyleRole::Rush);
+        Check(BoxProfile.Role == EBuildStyleRole::Box && ConeProfile.Role == EBuildStyleRole::ConeEdit && RushProfile.Role == EBuildStyleRole::Rush,
+            "profile keeps its style role", __LINE__);
+        Check(BoxProfile.EngageDistanceScale < ConeProfile.EngageDistanceScale && ConeProfile.EngageDistanceScale < RushProfile.EngageDistanceScale
+            && Near(BoxProfile.EngageDistanceScale, 0.85f) && Near(ConeProfile.EngageDistanceScale, 1.00f) && Near(RushProfile.EngageDistanceScale, 1.15f),
+            "profile engagement distance grows from prudent to aggressive", __LINE__);
+        Check(BoxProfile.PiecesBeforeShot == 3 && ConeProfile.PiecesBeforeShot == 2 && RushProfile.PiecesBeforeShot == 1,
+            "profile pieces before first shot 3, 2, 1", __LINE__);
+        Check(BoxProfile.DefenseShare > ConeProfile.DefenseShare && ConeProfile.DefenseShare > RushProfile.DefenseShare,
+            "profile defense share is ordered box, cone-edit, rush", __LINE__);
+        Check(BoxProfile.HealShare > ConeProfile.HealShare && ConeProfile.HealShare > RushProfile.HealShare,
+            "profile heal share is ordered box, cone-edit, rush", __LINE__);
+
+        FBuildStyle BoxStyle;
+        FBuildStyle RushStyle;
+        FBuildStyle ConeStyle;
+        bool bHaveBox = false;
+        bool bHaveRush = false;
+        bool bHaveCone = false;
+        for (int32_t Lane = 0; Lane < 64; ++Lane)
+        {
+            const FBuildStyle Candidate = BuildStyleForBot(BuildSeedForBot(Lane, 0x2EC0000u));
+            const EBuildStyleRole Role = BuildStyleRole(Candidate);
+            if (Role == EBuildStyleRole::Box && !bHaveBox)
+            {
+                BoxStyle = Candidate;
+                bHaveBox = true;
+            }
+            else if (Role == EBuildStyleRole::Rush && !bHaveRush)
+            {
+                RushStyle = Candidate;
+                bHaveRush = true;
+            }
+            else if (Role == EBuildStyleRole::ConeEdit && !bHaveCone)
+            {
+                ConeStyle = Candidate;
+                bHaveCone = true;
+            }
+            if (bHaveBox && bHaveRush && bHaveCone)
+            {
+                break;
+            }
+        }
+        Check(bHaveBox && bHaveRush && bHaveCone, "decision test styles cover the three roles", __LINE__);
+
+        FBuildFightSituation Base;
+        Base.EnemyDistance = 1200.0f;
+        Base.bEnemyVisible = true;
+        Base.bHasWeapon = true;
+        Base.Health = 100.0f;
+        Base.Shield = 50.0f;
+        Base.Wood = 200;
+        Base.Materials = 200;
+        Base.HeldWeapon = EHeldWeapon::Rifle;
+
+        // 1. Line of sight: sheltered enemy or fresh enemy piece, ramp / wall / cone / tunnel to regain an angle.
+        FBuildFightSituation Hidden = Base;
+        Hidden.EnemyDistance = 800.0f;
+        Hidden.bEnemyVisible = false;
+        Hidden.bBeingShot = true;
+        FBuildFightCombatState HiddenMemory;
+        HiddenMemory.TimeSinceLastShot = 1.0f;
+        HiddenMemory.bSameAttacker = true;
+        HiddenMemory.TimeSinceDamage = 0.1f;
+        const FBuildFightLoopDecision HiddenRush = ChooseBuildFightLoop(Hidden, HiddenMemory, RushStyle, 25.0f, 4500.0f);
+        Check(HiddenRush.Mode == EBuildFightMode::Defense && HiddenRush.bSeekAngle && HiddenRush.bTunnel && HiddenRush.bBuildPiece
+            && HiddenRush.Pattern == EBuildPatternKind::RushRampWallRamp && !HiddenRush.bShoot,
+            "sheltered enemy: rush seeks an angle under a tunnel", __LINE__);
+        const FBuildFightLoopDecision HiddenBox = ChooseBuildFightLoop(Hidden, HiddenMemory, BoxStyle, 25.0f, 4500.0f);
+        const FBuildFightLoopDecision HiddenCone = ChooseBuildFightLoop(Hidden, HiddenMemory, ConeStyle, 25.0f, 4500.0f);
+        const auto IsSeekPattern = [](const FBuildFightLoopDecision& L)
+        {
+            return L.Pattern == EBuildPatternKind::RampToEnemy || L.Pattern == EBuildPatternKind::WallRamp
+                || L.Pattern == EBuildPatternKind::DefensiveTower || L.Pattern == EBuildPatternKind::ConeOnSelf
+                || L.Pattern == EBuildPatternKind::SimpleWall;
+        };
+        Check(HiddenBox.Mode == EBuildFightMode::Defense && HiddenBox.bSeekAngle && HiddenBox.bBuildPiece && IsSeekPattern(HiddenBox)
+            && HiddenBox.bSideWall && !HiddenBox.bShoot, "sheltered enemy: box style ramps or walls to find the angle", __LINE__);
+        Check(HiddenCone.Mode == EBuildFightMode::Defense && HiddenCone.bSeekAngle && HiddenCone.bBuildPiece && IsSeekPattern(HiddenCone)
+            && HiddenCone.bSideWall && !HiddenCone.bShoot, "sheltered enemy: cone/edit style ramps, walls or cones for the angle", __LINE__);
+        FBuildFightSituation Placed = Base;
+        Placed.EnemyDistance = 700.0f;
+        Placed.bEnemyVisible = false;
+        Placed.bEnemyConeBlocks = true;
+        FBuildFightCombatState PlacedMemory;
+        PlacedMemory.TimeSinceLastShot = 1.0f;
+        PlacedMemory.bEnemyPieceBlocks = true;
+        PlacedMemory.bEnemyRushing = true;
+        const FBuildFightLoopDecision PlacedLoop = ChooseBuildFightLoop(Placed, PlacedMemory, RushStyle, 25.0f, 4500.0f);
+        Check(PlacedLoop.Mode == EBuildFightMode::Edit && PlacedLoop.bSeekAngle && PlacedLoop.bEdit && PlacedLoop.bBreakEnemyPiece
+            && PlacedLoop.Pattern == EBuildPatternKind::EnemyConeEdit && !PlacedLoop.bShoot, "fresh enemy piece: edited to break the line of sight", __LINE__);
+
+        // 2. Attack window: one shot when line and cadence allow, short window then restore, never into a wall or an ally.
+        FBuildFightCombatState WindowMemory;
+        WindowMemory.TimeSinceLastShot = 1.0f;
+        WindowMemory.bEditedPieceOpen = true;
+        WindowMemory.bShotSinceEdit = false;
+        WindowMemory.TimeSinceEdit = 0.10f;
+        FBuildFightLoopDecision WindowLoop = ChooseBuildFightLoop(Base, WindowMemory, ConeStyle, 25.0f, 4500.0f);
+        Check(WindowLoop.Mode == EBuildFightMode::Edit && WindowLoop.bAttackWindow && WindowLoop.bShoot && !WindowLoop.bEdit
+            && !WindowLoop.bRestore && !WindowLoop.bBuildPiece && WindowLoop.Pattern == EBuildPatternKind::WallWindowEdit,
+            "attack window fires as soon as the line opens, without re-editing", __LINE__);
+        WindowMemory.TimeSinceLastShot = 0.05f;
+        WindowLoop = ChooseBuildFightLoop(Base, WindowMemory, ConeStyle, 25.0f, 4500.0f);
+        Check(WindowLoop.Mode == EBuildFightMode::Edit && WindowLoop.bAttackWindow && !WindowLoop.bShoot && !WindowLoop.bRestore,
+            "attack window keeps the weapon cadence", __LINE__);
+        WindowMemory.bAllyInLine = true;
+        WindowMemory.TimeSinceLastShot = 1.0f;
+        WindowLoop = ChooseBuildFightLoop(Base, WindowMemory, ConeStyle, 25.0f, 4500.0f);
+        Check(WindowLoop.bAttackWindow && !WindowLoop.bShoot, "attack window never fires through an ally", __LINE__);
+        WindowMemory.bAllyInLine = false;
+        WindowMemory.bFirstShotFired = false;
+        WindowMemory.PiecesPlaced = 0;
+        WindowLoop = ChooseBuildFightLoop(Base, WindowMemory, ConeStyle, 25.0f, 4500.0f);
+        Check(WindowLoop.Mode == EBuildFightMode::Edit && WindowLoop.bAttackWindow && !WindowLoop.bShoot && WindowLoop.bBuildPiece
+            && WindowLoop.Pattern != EBuildPatternKind::WallWindowEdit,
+            "attack window places the missing style pieces before the first shot", __LINE__);
+        WindowMemory.PiecesPlaced = 2;
+        WindowLoop = ChooseBuildFightLoop(Base, WindowMemory, ConeStyle, 25.0f, 4500.0f);
+        Check(WindowLoop.bAttackWindow && WindowLoop.bShoot && !WindowLoop.bBuildPiece,
+            "attack window fires as soon as the style pieces are placed", __LINE__);
+        WindowMemory.bFirstShotFired = true;
+        WindowMemory.PiecesPlaced = 0;
+        WindowMemory.TimeSinceEdit = 0.50f;
+        WindowLoop = ChooseBuildFightLoop(Base, WindowMemory, ConeStyle, 25.0f, 4500.0f);
+        Check(WindowLoop.Mode == EBuildFightMode::Edit && WindowLoop.bRestore && WindowLoop.Pattern == EBuildPatternKind::RestoreEditedWall
+            && !WindowLoop.bAttackWindow && !WindowLoop.bShoot, "attack window closes and restores after a short time", __LINE__);
+        WindowMemory = FBuildFightCombatState();
+        WindowMemory.TimeSinceLastShot = 1.0f;
+        WindowMemory.bEditedPieceOpen = true;
+        WindowMemory.bShotSinceEdit = true;
+        WindowMemory.TimeSinceEdit = 0.05f;
+        WindowLoop = ChooseBuildFightLoop(Base, WindowMemory, ConeStyle, 25.0f, 4500.0f);
+        Check(WindowLoop.bRestore && !WindowLoop.bShoot && !WindowLoop.bAttackWindow, "attack window restores at once after its shot", __LINE__);
+        FBuildFightSituation Wall = Base;
+        Wall.EnemyDistance = 500.0f;
+        FBuildFightCombatState WallMemory;
+        WallMemory.TimeSinceLastShot = 1.0f;
+        WallMemory.bOwnWallBlocks = true;
+        const FBuildFightLoopDecision WallLoop = ChooseBuildFightLoop(Wall, WallMemory, ConeStyle, 25.0f, 4500.0f);
+        Check(WallLoop.Mode == EBuildFightMode::Edit && WallLoop.bEdit && !WallLoop.bShoot && !WallLoop.bAttackWindow,
+            "no round wasted in an own wall", __LINE__);
+
+        // 3. Construction pursuit: fleeing or climbing enemy followed with ramp, cone or level change and side protection.
+        FBuildFightSituation Chase = Base;
+        Chase.EnemyDistance = 1000.0f;
+        Chase.bEnemyFleeing = true;
+        FBuildFightCombatState ChaseMemory;
+        ChaseMemory.TimeSinceLastShot = 1.0f;
+        const FBuildFightLoopDecision ChaseRush = ChooseBuildFightLoop(Chase, ChaseMemory, RushStyle, 25.0f, 4500.0f);
+        Check(ChaseRush.Mode == EBuildFightMode::Height && ChaseRush.bPursue && ChaseRush.bTakeHeight && ChaseRush.bBuildPiece
+            && ChaseRush.bSideWall && ChaseRush.Pattern == EBuildPatternKind::RushRampWallRamp && !ChaseRush.bDescend,
+            "fleeing enemy: rush follows with a ramp and a lateral wall", __LINE__);
+        const FBuildFightLoopDecision ChaseCone = ChooseBuildFightLoop(Chase, ChaseMemory, ConeStyle, 25.0f, 4500.0f);
+        const auto IsPursuitPattern = [](const FBuildFightLoopDecision& L)
+        {
+            return L.Pattern == EBuildPatternKind::RampToEnemy || L.Pattern == EBuildPatternKind::WallRamp
+                || L.Pattern == EBuildPatternKind::RushRampWallRamp || L.Pattern == EBuildPatternKind::DefensiveTower;
+        };
+        Check(ChaseCone.Mode == EBuildFightMode::Height && ChaseCone.bPursue && ChaseCone.bTakeHeight && ChaseCone.bBuildPiece
+            && ChaseCone.bSideWall && IsPursuitPattern(ChaseCone), "fleeing enemy: cone/edit style follows with ramp or wall and side wall", __LINE__);
+        FBuildFightSituation Above = Base;
+        Above.EnemyDistance = 800.0f;
+        Above.bEnemyAbove = true;
+        Above.HeightDelta = 420.0f;
+        FBuildFightCombatState AboveMemory;
+        AboveMemory.TimeSinceLastShot = 1.0f;
+        AboveMemory.bOverheadConePlaced = true;
+        const FBuildFightLoopDecision AboveLoop = ChooseBuildFightLoop(Above, AboveMemory, RushStyle, 25.0f, 4500.0f);
+        Check(AboveLoop.Mode == EBuildFightMode::Height && AboveLoop.bPursue && AboveLoop.bRetakeHeight && AboveLoop.bSideWall
+            && AboveLoop.bTakeHeight && AboveLoop.bBuildPiece, "climbing enemy: retake height keeps a lateral wall", __LINE__);
+        FBuildFightCombatState TrapMemory = ChaseMemory;
+        TrapMemory.bBoxClosed = true;
+        const FBuildFightLoopDecision TrapLoop = ChooseBuildFightLoop(Chase, TrapMemory, RushStyle, 25.0f, 4500.0f);
+        Check(TrapLoop.bBoxExit && TrapLoop.bEdit && TrapLoop.bDescend && !TrapLoop.bBuildPiece && TrapLoop.Pattern == EBuildPatternKind::WallWindowEdit,
+            "pursuit leaves a closed box instead of staying trapped in it", __LINE__);
+
+        // 4. Height defense: high ground held with cone, edge wall and counter-ramp; descent only under pressure or shortage.
+        FBuildFightSituation High = Base;
+        High.EnemyDistance = 300.0f;
+        High.HeldWeapon = EHeldWeapon::Shotgun;
+        High.bShotgunRush = true;
+        FBuildFightCombatState HighMemory;
+        HighMemory.TimeSinceLastShot = 1.0f;
+        HighMemory.RushLevel = MaxBuildHeightLevels;
+        HighMemory.bContactConePlaced = true;
+        const FBuildFightLoopDecision HoldLoop = ChooseBuildFightLoop(High, HighMemory, RushStyle, 25.0f, 4500.0f);
+        const auto IsHoldPattern = [](const FBuildFightLoopDecision& L)
+        {
+            return L.Pattern == EBuildPatternKind::SlowEnemy || L.Pattern == EBuildPatternKind::WallRamp
+                || L.Pattern == EBuildPatternKind::ConeOnSelf || L.Pattern == EBuildPatternKind::CeilingBlock;
+        };
+        Check(HoldLoop.Mode == EBuildFightMode::Rush && HoldLoop.bHoldHeight && !HoldLoop.bDescend && !HoldLoop.bTakeHeight
+            && HoldLoop.bBuildPiece && HoldLoop.bShoot && HoldLoop.bSideWall && IsHoldPattern(HoldLoop),
+            "high ground kept with cone, edge wall or counter-ramp and fire", __LINE__);
+        FBuildFightSituation Pressure = High;
+        Pressure.RecentDamage = 45.0f;
+        const FBuildFightLoopDecision PressureLoop = ChooseBuildFightLoop(Pressure, HighMemory, RushStyle, 25.0f, 4500.0f);
+        Check(PressureLoop.Mode == EBuildFightMode::Rush && PressureLoop.bDescend && !PressureLoop.bHoldHeight && !PressureLoop.bBuildPiece
+            && !PressureLoop.bTakeHeight, "real damage pressure brings the bot down from high ground", __LINE__);
+        FBuildFightSituation Short = High;
+        Short.Wood = 25;
+        Short.Stone = 0;
+        Short.Metal = 0;
+        Short.Materials = 25;
+        const FBuildFightLoopDecision ShortLoop = ChooseBuildFightLoop(Short, HighMemory, RushStyle, 25.0f, 4500.0f);
+        Check(ShortLoop.Mode == EBuildFightMode::Rush && ShortLoop.bDescend && !ShortLoop.bHoldHeight && !ShortLoop.bBuildPiece
+            && ShortLoop.MaterialKind == 0, "material shortage brings the bot down from high ground", __LINE__);
+        FBuildFightSituation HighFire = High;
+        HighFire.bBeingShot = true;
+        HighFire.Health = 80.0f;
+        HighFire.RecentDamage = 0.0f;
+        FBuildFightCombatState HighFireMemory = HighMemory;
+        HighFireMemory.bSameAttacker = true;
+        HighFireMemory.TimeSinceDamage = 0.1f;
+        const FBuildFightLoopDecision HoldDefense = ChooseBuildFightLoop(HighFire, HighFireMemory, BoxStyle, 25.0f, 4500.0f);
+        Check(HoldDefense.Mode == EBuildFightMode::Defense && HoldDefense.bHoldHeight && !HoldDefense.bDescend && HoldDefense.bBuildPiece
+            && HoldDefense.bShoot && IsHoldPattern(HoldDefense), "defense at height holds the high ground under light fire", __LINE__);
+
+        // 5. Style behavior: pieces before the first shot, engagement distance, defense and heal shares.
+        for (const FBuildStyle& Candidate : { BoxStyle, ConeStyle, RushStyle })
+        {
+            const EBuildStyleRole Role = BuildStyleRole(Candidate);
+            const int32_t Needed = BuildStyleCombatProfile(Role).PiecesBeforeShot;
+            FBuildFightSituation First = Base;
+            First.EnemyDistance = 1200.0f;
+            FBuildFightCombatState FirstMemory;
+            FirstMemory.TimeSinceLastShot = 1.0f;
+            FirstMemory.bFirstShotFired = false;
+            FirstMemory.PiecesPlaced = 0;
+            Check(!ChooseBuildFightLoop(First, FirstMemory, Candidate, 25.0f, 4500.0f).bShoot, "first shot waits for the style pieces", __LINE__);
+            for (int32_t Piece = 1; Piece <= 4; ++Piece)
+            {
+                FirstMemory.PiecesPlaced = Piece;
+                const FBuildFightLoopDecision Shot = ChooseBuildFightLoop(First, FirstMemory, Candidate, 25.0f, 4500.0f);
+                Check(Shot.bShoot == (Piece >= Needed), "style fires once its piece count is placed", __LINE__);
+                Check(Shot.MaxActionGap <= 0.40f && Shot.StrafeInterval <= 0.40f && Shot.ThinkDelay <= 0.40f, "style decision delays under 0.4 s", __LINE__);
+            }
+        }
+        {
+            FBuildFightSituation Far = Base;
+            Far.EnemyDistance = 4000.0f;
+            FBuildFightCombatState FarMemory;
+            FarMemory.TimeSinceLastShot = 1.0f;
+            Check(ChooseBuildFightMode(Far, FarMemory, BoxStyle, 25.0f, 4500.0f) == EBuildFightMode::None, "prudent box engages closer than the trigger", __LINE__);
+            Check(ChooseBuildFightMode(Far, FarMemory, ConeStyle, 25.0f, 4500.0f) != EBuildFightMode::None, "balanced cone/edit engages at the trigger", __LINE__);
+            Check(ChooseBuildFightMode(Far, FarMemory, RushStyle, 25.0f, 4500.0f) != EBuildFightMode::None, "aggressive rush engages farther", __LINE__);
+            Far.EnemyDistance = 5200.0f;
+            Check(ChooseBuildFightMode(Far, FarMemory, RushStyle, 25.0f, 4500.0f) == EBuildFightMode::None, "rush reach stays bounded", __LINE__);
+            Check(ChooseBuildFightMode(Far, FarMemory, ConeStyle, 25.0f, 4500.0f) == EBuildFightMode::None, "cone/edit reach stays at the trigger", __LINE__);
+        }
+        struct FStyleDecisions
+        {
+            int32_t Total = 0;
+            int32_t Defense = 0;
+            int32_t Heal = 0;
+        };
+        const auto Tally = [&](const FBuildStyle& Candidate)
+        {
+            FStyleDecisions TallyResult;
+            const auto Run = [&](const FBuildFightSituation& S, const FBuildFightCombatState& M)
+            {
+                const FBuildFightLoopDecision L = ChooseBuildFightLoop(S, M, Candidate, 25.0f, 4500.0f);
+                ++TallyResult.Total;
+                if (L.Mode == EBuildFightMode::Defense)
+                {
+                    ++TallyResult.Defense;
+                }
+                if (L.bHeal)
+                {
+                    ++TallyResult.Heal;
+                }
+                return L;
+            };
+            for (const float Distance : { 500.0f, 700.0f, 900.0f, 1100.0f })
+            {
+                FBuildFightSituation S = Base;
+                S.EnemyDistance = Distance;
+                FBuildFightCombatState M;
+                M.TimeSinceLastShot = 1.0f;
+                Run(S, M);
+            }
+            for (const float Distance : { 500.0f, 700.0f, 900.0f, 1100.0f })
+            {
+                FBuildFightSituation S = Base;
+                S.EnemyDistance = Distance;
+                S.bReloading = true;
+                FBuildFightCombatState M;
+                M.TimeSinceLastShot = 1.0f;
+                Run(S, M);
+            }
+            for (const float Distance : { 500.0f, 700.0f, 900.0f, 1100.0f })
+            {
+                FBuildFightSituation S = Base;
+                S.EnemyDistance = Distance;
+                S.Health = 80.0f;
+                S.bBeingShot = true;
+                FBuildFightCombatState M;
+                M.TimeSinceLastShot = 1.0f;
+                M.bSameAttacker = true;
+                M.TimeSinceDamage = 0.1f;
+                Run(S, M);
+            }
+            for (const float Health : { 48.0f, 45.0f, 40.0f })
+            {
+                FBuildFightSituation S = Base;
+                S.EnemyDistance = 700.0f;
+                S.Health = Health;
+                S.Shield = 50.0f;
+                S.bHasHealItem = true;
+                S.bBeingShot = true;
+                FBuildFightCombatState M;
+                M.TimeSinceLastShot = 1.0f;
+                M.bSameAttacker = true;
+                M.TimeSinceDamage = 0.1f;
+                Run(S, M);
+            }
+            return TallyResult;
+        };
+        const FStyleDecisions BoxDecisions = Tally(BoxStyle);
+        const FStyleDecisions ConeDecisions = Tally(ConeStyle);
+        const FStyleDecisions RushDecisions = Tally(RushStyle);
+        Check(BoxDecisions.Total == 15 && ConeDecisions.Total == 15 && RushDecisions.Total == 15, "style decision grid complete", __LINE__);
+        Check(BoxDecisions.Defense > ConeDecisions.Defense && ConeDecisions.Defense > RushDecisions.Defense,
+            "defense decisions ordered box, cone-edit, rush", __LINE__);
+        Check(BoxDecisions.Heal > ConeDecisions.Heal && ConeDecisions.Heal > RushDecisions.Heal,
+            "heal decisions ordered box, cone-edit, rush", __LINE__);
+        Check(BoxDecisions.Defense == 13 && ConeDecisions.Defense == 9 && RushDecisions.Defense == 7
+            && BoxDecisions.Heal == 3 && ConeDecisions.Heal == 2 && RushDecisions.Heal == 1, "style shares exact counts", __LINE__);
+        const auto Percent = [](int32_t Count, int32_t Total) { return 100.0f * static_cast<float>(Count) / static_cast<float>(Total); };
+        std::printf("Buildfight style decisions: box defense %d/%d (%.1f%%), heal %d/%d (%.1f%%); cone-edit defense %d/%d (%.1f%%), heal %d/%d (%.1f%%); rush defense %d/%d (%.1f%%), heal %d/%d (%.1f%%)\n",
+            BoxDecisions.Defense, BoxDecisions.Total, Percent(BoxDecisions.Defense, BoxDecisions.Total), BoxDecisions.Heal, BoxDecisions.Total, Percent(BoxDecisions.Heal, BoxDecisions.Total),
+            ConeDecisions.Defense, ConeDecisions.Total, Percent(ConeDecisions.Defense, ConeDecisions.Total), ConeDecisions.Heal, ConeDecisions.Total, Percent(ConeDecisions.Heal, ConeDecisions.Total),
+            RushDecisions.Defense, RushDecisions.Total, Percent(RushDecisions.Defense, RushDecisions.Total), RushDecisions.Heal, RushDecisions.Total, Percent(RushDecisions.Heal, RushDecisions.Total));
+        // Heal threshold by style: box at 48 HP, cone/edit at 45 HP, rush only at 40 HP (all at 40 or no shield).
+        for (const float Health : { 48.0f, 45.0f, 40.0f })
+        {
+            FBuildFightSituation Heal = Base;
+            Heal.EnemyDistance = 700.0f;
+            Heal.Health = Health;
+            Heal.Shield = 50.0f;
+            Heal.bHasHealItem = true;
+            Heal.bBeingShot = true;
+            FBuildFightCombatState HealMemory;
+            HealMemory.TimeSinceLastShot = 1.0f;
+            HealMemory.bSameAttacker = true;
+            HealMemory.TimeSinceDamage = 0.1f;
+            const bool bBoxHeals = ChooseBuildFightLoop(Heal, HealMemory, BoxStyle, 25.0f, 4500.0f).bHeal;
+            const bool bConeHeals = ChooseBuildFightLoop(Heal, HealMemory, ConeStyle, 25.0f, 4500.0f).bHeal;
+            const bool bRushHeals = ChooseBuildFightLoop(Heal, HealMemory, RushStyle, 25.0f, 4500.0f).bHeal;
+            const bool bExpectedBox = true;
+            const bool bExpectedCone = Health <= 45.0f;
+            const bool bExpectedRush = Health <= 40.0f;
+            Check(bBoxHeals == bExpectedBox && bConeHeals == bExpectedCone && bRushHeals == bExpectedRush,
+                "style heal thresholds read at 48, 45 and 40 health", __LINE__);
+        }
+
+        // 6. End of exchange: materials, low health, out of reach and third party exit cleanly, with no piece or shot.
+        {
+            FBuildFightSituation NoMaterials = Base;
+            NoMaterials.EnemyDistance = 800.0f;
+            NoMaterials.Wood = 5;
+            NoMaterials.Stone = 0;
+            NoMaterials.Metal = 0;
+            NoMaterials.Materials = 5;
+            NoMaterials.Health = 80.0f;
+            NoMaterials.bBeingShot = true;
+            FBuildFightCombatState NoMaterialsMemory;
+            NoMaterialsMemory.TimeSinceLastShot = 1.0f;
+            const FBuildFightLoopDecision NoMaterialsLoop = ChooseBuildFightLoop(NoMaterials, NoMaterialsMemory, ConeStyle, 25.0f, 4500.0f);
+            Check(NoMaterialsLoop.bDisengage && NoMaterialsLoop.ExitReason == EBuildFightExitReason::NoMaterials && !NoMaterialsLoop.bBuildPiece
+                && !NoMaterialsLoop.bTakeHeight && !NoMaterialsLoop.bTunnel && !NoMaterialsLoop.bRetakeHeight && !NoMaterialsLoop.bSideWall
+                && !NoMaterialsLoop.bOverheadCone && !NoMaterialsLoop.bConeRequired, "materials exhausted exits with no piece", __LINE__);
+            FBuildFightSituation Low = Base;
+            Low.EnemyDistance = 700.0f;
+            Low.Health = 35.0f;
+            Low.Shield = 50.0f;
+            Low.bHasHealItem = false;
+            Low.bBeingShot = true;
+            FBuildFightCombatState LowMemory;
+            LowMemory.TimeSinceLastShot = 1.0f;
+            const FBuildFightLoopDecision LowLoop = ChooseBuildFightLoop(Low, LowMemory, BoxStyle, 25.0f, 4500.0f);
+            Check(LowLoop.Mode == EBuildFightMode::None && LowLoop.bDisengage && LowLoop.ExitReason == EBuildFightExitReason::LowHealth
+                && !LowLoop.bBuildPiece && !LowLoop.bShoot && !LowLoop.bHeal, "low health without heal exits cleanly", __LINE__);
+            Low.bHasHealItem = true;
+            const FBuildFightLoopDecision KeepLoop = ChooseBuildFightLoop(Low, LowMemory, BoxStyle, 25.0f, 4500.0f);
+            Check(KeepLoop.Mode == EBuildFightMode::Defense && KeepLoop.bHeal && KeepLoop.Pattern == EBuildPatternKind::RetreatBox
+                && !KeepLoop.bDisengage && KeepLoop.ExitReason == EBuildFightExitReason::None, "low health with heal keeps the exchange for the heal", __LINE__);
+            FBuildFightSituation Out = Base;
+            Out.EnemyDistance = 6000.0f;
+            FBuildFightCombatState OutMemory;
+            OutMemory.TimeSinceLastShot = 1.0f;
+            const FBuildFightLoopDecision OutLoop = ChooseBuildFightLoop(Out, OutMemory, RushStyle, 25.0f, 4500.0f);
+            Check(OutLoop.Mode == EBuildFightMode::None && OutLoop.bDisengage && OutLoop.ExitReason == EBuildFightExitReason::OutOfReach
+                && !OutLoop.bBuildPiece && !OutLoop.bShoot, "enemy out of reach exits cleanly", __LINE__);
+            FBuildFightSituation Third = Base;
+            Third.EnemyDistance = 800.0f;
+            Third.bThirdPartyNearby = true;
+            const FBuildFightLoopDecision ThirdLoop = ChooseBuildFightLoop(Third, OutMemory, RushStyle, 25.0f, 4500.0f);
+            Check(ThirdLoop.Mode == EBuildFightMode::None && ThirdLoop.bDisengage && ThirdLoop.ExitReason == EBuildFightExitReason::ThirdParty
+                && !ThirdLoop.bBuildPiece && !ThirdLoop.bShoot, "third player near exits cleanly", __LINE__);
+        }
+
+        // 7. Robustness: no gesture without material or target, no shot without line or weapon, never through an ally.
+        {
+            FBuildFightSituation NoTarget = Base;
+            NoTarget.bEnemyVisible = false;
+            NoTarget.bBeingShot = false;
+            FBuildFightCombatState NoTargetMemory;
+            const FBuildFightLoopDecision NoTargetLoop = ChooseBuildFightLoop(NoTarget, NoTargetMemory, BoxStyle, 25.0f, 4500.0f);
+            Check(NoTargetLoop.Mode == EBuildFightMode::None && !NoTargetLoop.bBuildPiece && !NoTargetLoop.bShoot && !NoTargetLoop.bEdit
+                && !NoTargetLoop.bRestore && !NoTargetLoop.bRepair && !NoTargetLoop.bStrafe && !NoTargetLoop.bJump,
+                "no target: no gesture at all", __LINE__);
+            FBuildFightSituation Ally = Base;
+            Ally.EnemyDistance = 1000.0f;
+            FBuildFightCombatState AllyMemory;
+            AllyMemory.TimeSinceLastShot = 1.0f;
+            AllyMemory.bAllyInLine = true;
+            Check(!ChooseBuildFightLoop(Ally, AllyMemory, RushStyle, 25.0f, 4500.0f).bShoot, "no shot through an ally", __LINE__);
+            AllyMemory.bAllyInLine = false;
+            Ally.bHasWeapon = false;
+            Check(!ChooseBuildFightLoop(Ally, AllyMemory, RushStyle, 25.0f, 4500.0f).bShoot, "no shot without a weapon", __LINE__);
+            Ally.bHasWeapon = true;
+            AllyMemory.bFirstShotFired = false;
+            AllyMemory.PiecesPlaced = 0;
+            const FBuildFightLoopDecision UnbuiltLoop = ChooseBuildFightLoop(Ally, AllyMemory, RushStyle, 25.0f, 4500.0f);
+            Check(!UnbuiltLoop.bShoot && UnbuiltLoop.bBuildPiece, "no first shot before the style pieces without blocking construction", __LINE__);
+        }
+    }
+
     void TestLoad100Bots()
     {
         using namespace CustomBots;
@@ -1842,6 +2292,10 @@ namespace
         FBotLoad Load[Bots];
         double TickTimes[Ticks] = {};
         int32_t RoleCounts[3] = {};
+        int32_t RoleLoops[3] = {};
+        int32_t RoleDefense[3] = {};
+        int32_t RoleHeal[3] = {};
+        int32_t RoleShots[3] = {};
         for (int32_t Bot = 0; Bot < Bots; ++Bot)
         {
             Load[Bot].Seed = BuildSeedForBot(Bot, 0x5EED0000u);
@@ -1879,6 +2333,7 @@ namespace
                 Situation.bBeingShot = ((Tick + Bot) % 7) == 0;
                 Situation.bHasWeapon = true;
                 Situation.bHasSniper = (Bot % 11 == 0);
+                Situation.bHasHealItem = ((Tick + Bot) % 3) != 0;
                 Situation.Materials = 150;
                 const float Roll = static_cast<float>((Tick * 31 + Bot * 17) % 1000) / 1000.0f;
                 Situation.Shield = 50.0f;
@@ -1896,6 +2351,20 @@ namespace
                 Combat.bContactConePlaced = ((Tick + Bot) % 5) != 0;
                 Combat.bIndoors = (Bot % 19) == 0;
                 const FBuildFightLoopDecision Loop = ChooseBuildFightLoop(Situation, Combat, Style, 25.0f, 4500.0f);
+                const int32_t RoleIndex = static_cast<int32_t>(BuildStyleRole(Style));
+                ++RoleLoops[RoleIndex];
+                if (Loop.Mode == EBuildFightMode::Defense)
+                {
+                    ++RoleDefense[RoleIndex];
+                }
+                if (Loop.bHeal)
+                {
+                    ++RoleHeal[RoleIndex];
+                }
+                if (Loop.bShoot)
+                {
+                    ++RoleShots[RoleIndex];
+                }
                 if (Loop.Mode != EBuildFightMode::None)
                 {
                     ++ActiveLoops;
@@ -1935,6 +2404,11 @@ namespace
         const double AvgTickMs = TotalTickMs / static_cast<double>(Ticks);
         std::printf("Load 100 bots: %d ticks, %d brain updates, avg brain %.4f ms/bot, avg tick %.4f ms, p99 tick %.4f ms, max tick %.4f ms, budget %.1f ms, reports %d\n",
             Ticks, BrainUpdates, AvgBrainMs, AvgTickMs, P99TickMs, MaxTickMs, BudgetMs, Reports);
+        const auto RolePercent = [](int32_t Count, int32_t Total) { return Total > 0 ? 100.0f * static_cast<float>(Count) / static_cast<float>(Total) : 0.0f; };
+        std::printf("Load style decisions: box loops %d defense %d (%.1f%%) heal %d (%.1f%%) shots %d; cone-edit loops %d defense %d (%.1f%%) heal %d (%.1f%%) shots %d; rush loops %d defense %d (%.1f%%) heal %d (%.1f%%) shots %d\n",
+            RoleLoops[0], RoleDefense[0], RolePercent(RoleDefense[0], RoleLoops[0]), RoleHeal[0], RolePercent(RoleHeal[0], RoleLoops[0]), RoleShots[0],
+            RoleLoops[2], RoleDefense[2], RolePercent(RoleDefense[2], RoleLoops[2]), RoleHeal[2], RolePercent(RoleHeal[2], RoleLoops[2]), RoleShots[2],
+            RoleLoops[1], RoleDefense[1], RolePercent(RoleDefense[1], RoleLoops[1]), RoleHeal[1], RolePercent(RoleHeal[1], RoleLoops[1]), RoleShots[1]);
         Check(AvgBrainMs < 1.0, "load avg brain under 1 ms", __LINE__);
         Check(AvgTickMs < 0.05, "load avg tick under 0.05 ms", __LINE__);
         Check(AvgTickMs < BudgetMs, "load avg tick under budget", __LINE__);
@@ -1942,6 +2416,8 @@ namespace
         Check(MaxTickMs < BudgetMs, "load max tick under budget", __LINE__);
         Check(Reports == 0, "load no budget reports", __LINE__);
         Check(ActiveLoops > (Ticks * Bots) / 2, "load runs the buildfight loop on most bot ticks", __LINE__);
+        Check(RoleLoops[0] > 0 && RoleLoops[1] > 0 && RoleLoops[2] > 0
+            && RoleLoops[0] + RoleLoops[1] + RoleLoops[2] == Ticks * Bots, "load counts every style decision", __LINE__);
     }
 
     void TestMissingActorsAndInvalidInputs()
@@ -2641,7 +3117,7 @@ void TestPass4SeasonGameplay()
     void TestPass5StabilityAndDiagnostics()
     {
         using namespace CustomBots;
-        Check(std::wstring(VersionName()) == L"2.9.0", "version 2.9.0", __LINE__);
+        Check(std::wstring(VersionName()) == L"2.10.0", "version 2.10.0", __LINE__);
         FMatchSummary Summary;
         Summary.MatchSeed = 0x5EED0000u;
         Summary.DurationSeconds = 612.0f;
@@ -2660,7 +3136,7 @@ void TestPass4SeasonGameplay()
         Summary.ObjectiveCompletions[static_cast<int32_t>(ESeasonObjective::Eliminations)] = 2;
         Summary.ObjectiveCompletions[static_cast<int32_t>(ESeasonObjective::Chest)] = 1;
         const std::wstring SummaryLine = FormatMatchSummaryLine(Summary).ToStdString();
-        Check(SummaryLine.find(L"v2.9.0") != std::wstring::npos, "summary line has version", __LINE__);
+        Check(SummaryLine.find(L"v2.10.0") != std::wstring::npos, "summary line has version", __LINE__);
         Check(SummaryLine.find(L"seed 0x5EED0000") != std::wstring::npos, "summary line has seed", __LINE__);
         Check(SummaryLine.find(L"duration 612s") != std::wstring::npos, "summary line has duration", __LINE__);
         Check(SummaryLine.find(L"100 bots") != std::wstring::npos, "summary line has bots", __LINE__);
@@ -2712,6 +3188,7 @@ int main()
     TestBuildFightCombat();
     TestBuildFightHardening();
     TestBuildFightAdvanced();
+    TestBuildFightDecisions();
     TestLoad100Bots();
     TestMissingActorsAndInvalidInputs();
     TestReactionsAndSummary();

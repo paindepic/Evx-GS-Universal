@@ -1266,6 +1266,13 @@ private:
     float CustomBuildFightRecentDamage = 0.0f;
     float CustomBuildFightRecentDamageAt = -100.0f;
     bool bCustomBuildFightShotSinceEdit = false;
+    // Combat decisions (v2.10.0): placed pieces and first shot of the exchange, enemy distance trend, style heal threshold.
+    int32_t CustomBuildFightPiecesPlaced = 0;
+    bool bCustomBuildFightFirstShotFired = false;
+    float CustomBuildFightPreviousEnemyDistance = 0.0f;
+    float CustomBuildFightPursueCheckAt = 0.0f;
+    bool bCustomBuildFightEnemyFleeing = false;
+    float CustomBuildFightHealThreshold = 0.0f;
     // Hardening (v2.8.0): next style pattern after a blocked cell, queue progress timeout, immediate restore, action gap.
     int32_t CustomBuildFightForcedSlot = -1;
     float CustomBuildFightLastActionAt = 0.0f;

@@ -780,7 +780,7 @@ mettre `boxEditEnabled: false` pour la désactiver. `BoxEditPoint` reste le
 helper de point de visée de la prise de boîte. La compilation et les tests
 portables sont faits par la CI ; aucun boot en match n'a été réalisé ici.
 
-## 6. Build fight (bibliothèque de patterns et boucle de combat, v2.9.0)
+## 6. Build fight (bibliothèque de patterns et boucle de combat, v2.10.0)
 
 Module `CustomBotsBuildFight.h/.cpp` et exécuteur `CustomBotsBuildFightTick`
 dans le contrôleur de base, détaillés dans
@@ -796,7 +796,7 @@ Le bois reste prioritaire ; pierre et métal prennent le relais quand le bois
 manque ou que l'ennemi est loin ou lourdement armé, avec changement de
 matériau sous 30 pièces.
 
-**Boucle de combat (v2.9.0)** : `ChooseBuildFightMode` et
+**Boucle de combat (v2.10.0)** : `ChooseBuildFightMode` et
 `ChooseBuildFightLoop` décident à chaque tick des **7 modes** (`None`,
 `Rush`, `Defense`, `Height`, `Edit`, `Repair`, `Fallback`) selon la distance,
 les PV (40 PV ou moins), le bouclier (sans bouclier, même à 100 PV), les
@@ -829,17 +829,20 @@ rampe ou une boîte, saute, strafe, répare une pièce fissurée et remplace une
 pièce détruite. À 40 PV ou sans bouclier avec un soin utile et du bois, il se
 met en boîte, se soigne sous couvert puis revient au combat ; sans bois, la
 fuite est bornée à 2 s. Au fusil ou au sniper il prend la hauteur avec une
-rampe (plafonnée à 3 niveaux), se replace et redescend au contact pour finir
-à la pompe ; en intérieur ou sous un toit, il n'utilise que murs, plafond et
-cônes. Il ouvre une fenêtre dans son mur (`CustomBotsWallEditTick`) ou son
-cône (`EditOwnCone`), repose la pièce avant le tir suivant, et édite un mur,
-une rampe ou un cône adverse qui rush. En fin d'échange (ennemi mort, fui ou
-hors de portée), la file est vidée, les actions de build fight s'arrêtent et
-le bot reprend le butin, la rotation ou l'objectif de manche. Les éditions,
-la repose immédiate, l'édition d'un cône ou d'une rampe adverse et la
-réparation d'une pièce endommagée passent par les accesseurs natifs
-existants, sous `WITH_SERVER_CODE`, sans nouvelle API versionnée. Les logs
-de debug par pattern restent absents.
+rampe (plafonnée à 3 niveaux), se replace, garde la hauteur (cône au-dessus,
+mur de bord, contre-rampe) et ne redescend que sous pression réelle ou
+manque de matériaux ; en intérieur ou sous un toit, il n'utilise que murs,
+plafond et cônes. Il ouvre une fenêtre dans son mur (`CustomBotsWallEditTick`)
+ou son cône (`EditOwnCone`), tire au plus un coup dans cette fenêtre courte
+(0,45 s avant repose) puis repose la pièce, et édite un mur, une rampe ou un
+cône adverse qui rush. En fin d'échange (ennemi mort, fui, hors de portée,
+tiers à 12 m ou moins, vie basse sans soin ou matériaux épuisés), la file est
+vidée, les actions de build fight s'arrêtent et le bot reprend son action
+existante (récolte, soin, butin, rotation ou objectif). Les éditions, la
+repose immédiate, l'édition d'un cône ou d'une rampe adverse et la réparation
+d'une pièce endommagée passent par les accesseurs natifs existants, sous
+`WITH_SERVER_CODE`, sans nouvelle API versionnée. Les logs de debug par
+pattern restent absents.
 
 **Techniques avancées (v2.9.0)** : les mêmes 7 modes, 18 patterns et
 10 000 combinaisons, avec la même file de poses, portent six techniques :
@@ -861,6 +864,36 @@ selon la distance et l'arme ennemie ; `Heavy` : gros dégâts ou pièce à
 quantités réellement disponibles. Les nouveaux champs de décision
 (`bTunnel`, `bRetakeHeight`, `bOverheadCone`, `bSideWall`, `bBoxExit`,
 `MaterialKind`) restent purs et testés par le test portable unique.
+
+**Décisions de combat par style (v2.10.0)** : le profil pur
+`FBuildStyleCombatProfile` (`BuildStyleCombatProfile`) dérive du rôle existant
+sans nouveau style ni donnée en double : `Box` (prudent) engage à 0,85 × la
+portée, pose 3 pièces avant son premier tir, part de défense 0,70 et de soin
+0,60 (soin précoce dès 50 PV) ; `ConeEdit` (équilibré) 1,00 ×, 2 pièces,
+défense 0,50, soin 0,40 (46,7 PV) ; `Rush` (agressif) 1,15 ×, 1 pièce,
+défense 0,30, soin 0,25 (44,2 PV) ; tous se soignent à 40 PV ou sans
+bouclier. Dans un échange en construction : **ligne de vue** — un ennemi
+abrité ou une pièce ennemie fraîche déclenche `bSeekAngle` (tunnel rush,
+rampe/mur/tour boîte, rampe/mur/cône cône-édition, ou édition de la pièce
+bloquante) ; **fenêtre d'attaque** — `bAttackWindow` ouvre un tir unique dès
+que la ligne et la cadence le permettent, repose après le tir ou à 0,45 s,
+et `bShoot` exclut toute pièce bloquante ; **poursuite** — `bPursue` suit un
+ennemi qui fuit (échantillon 0,35 s, +80 uu) ou qui monte avec rampe, cône,
+tunnel ou niveau, mur latéral et poussée, en sortant d'une boîte fermée par
+`bBoxExit` ; **hauteur** — `bHoldHeight` garde le dessus avec cône, mur de
+bord et contre-rampe, `bDescend` seulement sous pression réelle ou stock
+sous 30 ; **sortie** — `bDisengage` et `ExitReason` (`NoMaterials`,
+`LowHealth`, `OutOfReach`, `ThirdParty`) vident la file et rendent la main au
+cerveau. Robustesse : aucun drapeau de construction sans matériau, aucune
+pièce sur un coéquipier ou tout autre joueur/bot (`IsPiecePlaceClear`),
+file bornée à 8 descripteurs. Preuves portables : grille de 15 décisions par
+style — boîte 13 défenses (86,7 %) et 3 soins (20,0 %), cône/édition 9
+défenses (60,0 %) et 2 soins (13,3 %), rush 7 défenses (46,7 %) et 1 soin
+(6,7 %) ; 18 patterns, 10 000 combinaisons et 7 modes inchangés. Test
+portable final : 100 bots, 1 800 ticks, 180 000 mises à jour cerveau, tick
+moyen 0,0108 ms, p99 0,0235 ms, max 0,0499 ms, 0 report ; sur 1 800 ticks,
+boîte 44,0 % de défenses et 16,6 % de soins, cône/édition 24,2 % et 14,3 %,
+rush 24,1 % et 13,9 % (tirs : 8 451, 13 965, 15 818).
 
 ## 12. Chasse aux boss et sbires MANG (v1.4.0)
 
