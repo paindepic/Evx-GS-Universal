@@ -18,8 +18,9 @@ namespace CustomBots
         // Shows the live state above each bot's head (replicated PlayerState name, [STATE] Name).
         bool bDebugOverheadLabels = false;
 
-        // Wanted number of bots for the match from bots_config.json; 0 keeps the admin panel/backend count.
-        int32_t BotsCount = 0;
+        // Wanted number of bots for the match from bots_config.json; 0 keeps the admin panel/backend count, 20 is
+        // the default so bots show up on the first match without any admin or backend setting.
+        int32_t BotsCount = 20;
         // Hard cap of bot spawns per server tick (CPU guard, 1 to 4).
         int32_t MaxSpawnsPerTick = 4;
 

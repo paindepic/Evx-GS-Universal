@@ -1,7 +1,7 @@
 # 01 — Cerveau, états et cadence CPU (Evx / CustomBots)
 
 > [!WARNING]
-> **Version 3.0.1 — version finale de CustomBots. Rien n'est garanti.** Les fonctionnalités décrites ici peuvent être incomplètes ou changer ; le comportement en jeu n'est pas garanti.
+> **Version 3.0.2 — version finale de CustomBots. Rien n'est garanti.** Les fonctionnalités décrites ici peuvent être incomplètes ou changer ; le comportement en jeu n'est pas garanti.
 
 Ce document analyse d'abord comment `Server/` (`Core.dll`, cible du projet
 `Server` de `Evx.sln`) s'appuie sur le tick, les événements `ProcessEvent`, le cycle de
@@ -127,7 +127,8 @@ fichiers partagés est entourée de `#if WITH_SERVER_CODE`.
   `PlaceBotOnTeam`), la difficulté (`InitializeSkills`), les noms lisibles
   (`PickNativeBotName`) et `testbot` passent par le pont. La limite effective
   est `min(bots.count ou panneau, brain.maxBots)` (ou `maxBots` si aucun
-  nombre n'est demandé) ; les testbots sont comptés dedans et prioritaires,
+  nombre n'est demandé) ; avec `bots.count` à 20 par défaut, les bots sont
+  présents dès la première partie sans réglage du panneau ; les testbots sont comptés dedans et prioritaires,
   les bots réguliers en trop passent surplus (non pilotés, BT Epic relancé,
   ligne unique) sans détruire leur contrôleur. Un `testbot` est refusé proprement
   avant spawn si la limite est déjà pleine de testbots, sinon il remplace un
@@ -322,7 +323,8 @@ armes), et `InitDelegateNatives` n'est appelé qu'au premier tick actif.
 
 - **Plafond** : `brain.maxBots = 100` contextes au maximum (les 100 bots
   natifs d'une partie Phoebe tiennent dans le runtime) ; `bots.count` est
-  borné 0-100 (`0` = panneau/backend, `> 0` = nombre imposé).
+  borné 0-100 (défaut `20` = bots visibles sans réglage backend, `0` =
+  panneau/backend, `> 0` = nombre imposé).
 - **Cadence** : 0,20 s par bot, étalée en 8 tranches de 25 ms. À 100 bots,
   cela fait environ 500 mises à jour/s, soit ~16,7 cerveaux par frame à 30 Hz.
 - **Budget strict par frame et garde-fou** : en début de boucle,
@@ -579,7 +581,7 @@ Structure JSON complète (toutes les clés, valeur = défaut) :
   "debug": false,
   "debugLog": false,
   "bots": {
-    "count": 0,
+    "count": 20,
     "maxSpawnsPerTick": 4
   },
   "brain": {
@@ -680,7 +682,7 @@ Clés principales :
 | `enabled` | `true` | Interrupteur maître de la couche. `false` : tous les points d'entrée retournent immédiatement. |
 | `debug` | `false` | Mode debug : booléen, ou objet `{ "enabled": true, "overheadLabels": true }`. Active à la fois le journal des transitions (`debugLog`) et les libellés `[STATE] Nom` au-dessus de la tête. Prioritaire sur `debugLog` et `team.debugOverheadLabels`. |
 | `debugLog` | `false` | Ancien alias : journal des transitions uniquement (utilisé si `debug` est absent). |
-| `bots.count` | `0` | Nombre de bots voulu pour la partie. `0` laisse le panneau admin / backend décider. `> 0` active les bots Core et impose ce nombre (borné 0-100) lors de la réponse de warmup. |
+| `bots.count` | `20` | Nombre de bots voulu pour la partie (borné 0-100). Défaut `20` : les bots sont présents dès la première partie sans réglage du panneau ou du backend. `0` laisse le panneau admin / backend décider ; `> 0` active les bots Core et impose ce nombre lors de la réponse de warmup. |
 | `bots.maxSpawnsPerTick` | `4` | Plafond de spawns par tick (borné 1-4) : garde-fou CPU appliqué à `RegisterBot` et `SpawnTestBot`. |
 | `brain.thinkIntervalSeconds` | `0.20` | Période du cerveau par bot (min 0,01 s). |
 | `brain.frameBudgetMs` | `15.0` | Budget CPU strict par frame pour le cerveau (min 0,25 ms). |

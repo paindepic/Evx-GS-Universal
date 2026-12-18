@@ -1,6 +1,6 @@
 # Plan — Création et mise en service des bots custom
 
-> **Version 3.0.1 — version finale de CustomBots. Rien n'est garanti.**
+> **Version 3.0.2 — version finale de CustomBots. Rien n'est garanti.**
 
 Document de planification. Aucun code C++ n'est modifié par ce plan.
 Référence technique : `docs/custom-bots/01_BRAIN_AND_STATES.md` à
@@ -8,6 +8,15 @@ Référence technique : `docs/custom-bots/01_BRAIN_AND_STATES.md` à
 
 ## 0. Statut d'intégration (mis à jour)
 
+- **Correctif v3.0.2 — bots visibles dès la première partie** : `bots.count`
+  passe à `20` par défaut (`CustomBotsConfig.h`, `bots_config.example.json`,
+  docs 01, README FR/EN, `TEST_VENDREDI.md`) ; `SetSettings` impose ce nombre
+  et force les bots même quand le backend laisse `Force player AIs` désactivé
+  (`0` dans `bots_config.json` laisse le panneau/backend décider). Ajout du
+  coffre Obsidian `docs/vault/` (notes Evx, connexion backend, copie de
+  référence des `.md` CoreV2 dont `AGENTS.md`). Test portable vert
+  (version `3.0.2`), compilation MSVC par la CI, release `v3.0.2`. Backend
+  local et comportement en jeu non vérifiés ici.
 - **Correctif v3.0.1 — démarrage serveur packé 12.41** :
   `ResolveRuntime` scindé en `ResolveRuntimeStart()` (modèle d'objets et
   `GEngine`/`GIsRunning`, `ResolveEngineReadiness` avant les finders longs) et

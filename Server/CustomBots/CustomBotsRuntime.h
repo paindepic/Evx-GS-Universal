@@ -51,7 +51,7 @@ namespace CustomBots
 
     bool IsEnabled();
 
-    // bots_config.json: wanted bot count for the match (0 = keep the admin panel/backend count).
+    // bots_config.json: wanted bot count for the match (default 20; 0 = keep the admin panel/backend count).
     int32_t GetConfiguredBotCount();
 
     // bots_config.json: hard cap of bot spawns per server tick (1 to 4).

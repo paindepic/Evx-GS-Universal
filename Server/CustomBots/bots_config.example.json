@@ -3,7 +3,7 @@
   "debug": false,
   "debugLog": false,
   "bots": {
-    "count": 0,
+    "count": 20,
     "maxSpawnsPerTick": 4
   },
   "brain": {

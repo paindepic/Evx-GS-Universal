@@ -1,7 +1,7 @@
 # 04 — Survie, véhicules et objets utilitaires
 
 > [!WARNING]
-> **Version 3.0.1 — version finale de CustomBots. Rien n'est garanti.** Les fonctionnalités décrites ici peuvent être incomplètes ou changer ; le comportement en jeu n'est pas garanti.
+> **Version 3.0.2 — version finale de CustomBots. Rien n'est garanti.** Les fonctionnalités décrites ici peuvent être incomplètes ou changer ; le comportement en jeu n'est pas garanti.
 
 Code : `CustomBotsSurvival.h/.cpp`. Paramètres : section `survival` de
 `bots_config.json` (et `combat`/`navigation` pour les seuils liés).

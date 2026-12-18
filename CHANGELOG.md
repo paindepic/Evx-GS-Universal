@@ -1,6 +1,15 @@
 # Changelog — Evx (EvolutionX)
 
-> **Version 3.0.1 — version finale de CustomBots. Rien n'est garanti.**
+> **Version 3.0.2 — version finale de CustomBots. Rien n'est garanti.**
+
+## [v3.0.2] — 18 décembre 2026 — bots visibles dès la première partie
+
+### Correctif — les bots apparaissent sans réglage du backend
+
+- **Cause** : avec `bots.count` à `0` dans les valeurs par défaut, le nombre de bots dépendait du panneau admin / du backend (`Force player AIs`), désactivé par défaut (`forcePlayerAIs: false`, `count: 0`). Une première partie sans réglage ne montrait donc aucun bot.
+- **Correction** : `CustomBots::FConfig::BotsCount` passe à `20` par défaut (et `bots_config.example.json` aussi). Dès la première partie, `FCoreAthenaBotManager::SetSettings` impose ce nombre et force les bots (natifs Phoebe sur 12.x, bots Core sur les autres builds), même si le bloc `bots` du backend est absent ou désactivé. Mettre `bots.count` à `0` dans `bots_config.json` rend la main au panneau admin / backend, comme avant.
+- **Documentation** : `README.md` (FR/EN), `docs/custom-bots/01_BRAIN_AND_STATES.md`, `TEST_VENDREDI.md` et `PLAN_CUSTOM_BOTS.md` à jour ; ajout du coffre Obsidian `docs/vault/` (notes de connaissance Evx, connexion backend, copie de référence des `.md` CoreV2 dont `AGENTS.md`).
+- **Vérification** : `bash tools/tests/custombots/run_tests.sh` vert (version `3.0.2` dans le bilan, JSON d'exemple valide), `git diff --check` ; compilation MSVC non disponible ici, validée par la CI Windows et la release `v3.0.2`. Backend local `C:\Users\Evolut\Desktop\EvolutionX\EvolutionX Backend` non accessible depuis la VM (port par défaut `127.0.0.1:5595` ou `-CoreBackend=`) ; comportement en jeu non vérifié ici (aucun boot headless).
 
 ## [v3.0.1] — 18 décembre 2026 — correctif de démarrage serveur packé (12.41)
 
