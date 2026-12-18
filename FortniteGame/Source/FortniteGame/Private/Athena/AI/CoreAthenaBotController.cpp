@@ -3587,6 +3587,7 @@ void FCoreAthenaBotController::SetCustomBotsDirective(uint8_t InBrainState, cons
         bCustomHasFocus = false;
         bCustomTurboBuild = false;
         bCustomEndgameTarp = false;
+        bCustomHealBeforeRotation = false;
         CustomHeardTarget = nullptr;
         CustomBotsResetVehicle();
         return;
@@ -5383,21 +5384,83 @@ void FCoreAthenaBotController::Tick(float Now, float DeltaSeconds)
     }
     const wchar_t* Intent = L"attack";
     const double DecisionStarted = FPlatformTime::Seconds();
-    // The storm closing in: a heal is put off until the bot is in (it stood still in the storm for a medkit's 10 s).
+    // The storm closing in: a heal is put off until the bot is in (it stood still in the storm for a medkit's 10 s), except
+    // a hurt bot still safe in the circle, which takes one heal before setting off (ShouldHealBeforeRotation).
     // CustomBots 1:1: when enabled, the brain's Storm state is the only rotation trigger (the base ShouldHeadForSafeZone
     // no longer overrides it); CustomBots off keeps the base rule.
-    const bool bCustomStorm = CustomBots::IsEnabled() && CustomBrainState == static_cast<uint8_t>(CustomBots::EBrainState::Storm);
-    bHeadingForSafeZone = CustomBots::IsEnabled() ? bCustomStorm : ShouldHeadForSafeZone(Now);
-    // In the storm or far from the circle, the bot runs for the safe zone instead of fighting, unless an enemy is
-    // already in contact (visible within survival.stormContactDistance).
     const CustomBots::FConfig& CustomStormConfig = CustomBots::GetConfig();
+    const bool bCustomStorm = CustomBots::IsEnabled() && CustomBrainState == static_cast<uint8_t>(CustomBots::EBrainState::Storm);
+    bCustomHealBeforeRotation = false;
+    bool bStormNow = false;
+    bool bLateOnZone = false;
+    bool bStormEnemyInStorm = false;
     const AFortPawn* const StormTarget = CurrentTarget.Get();
-    const float StormTargetDistance = StormTarget ? (LocationOf(StormTarget) - LocationOf(Pawn)).Size() : -1.0f;
-    const bool bStormContact = CustomBots::ShouldFightInStorm(bHeadingForSafeZone, bHasVisualLineOfSightOnTarget && StormTarget != nullptr, StormTargetDistance, CustomStormConfig.StormContactDistance);
+    if (CustomBots::IsEnabled() && Pawn)
+    {
+        const FVector CustomLocation = LocationOf(Pawn);
+        FVector CurrentCenter;
+        float CurrentRadius = 0.0f;
+        if (Manager->GetCurrentSafeZone(CurrentCenter, CurrentRadius))
+        {
+            bStormNow = Dist2D(CustomLocation, CurrentCenter) > CurrentRadius;
+            if (StormTarget)
+            {
+                bStormEnemyInStorm = Dist2D(LocationOf(StormTarget), CurrentCenter) > CurrentRadius;
+            }
+        }
+        FVector NextCenter;
+        float NextRadius = 0.0f;
+        if (Manager->GetSafeZone(NextCenter, NextRadius))
+        {
+            const float Finish = Manager->GetSafeZoneFinishShrinkTime();
+            const float SecondsToShrink = Finish >= 0.0f ? Finish - Now : -1.0f;
+            bLateOnZone = CustomBots::ShouldRotateToNextCircle(CustomLocation, NextCenter, NextRadius, SecondsToShrink, 450.0f,
+                CustomStormConfig.SafeZoneEdgeBuffer, bStormNow, true, 15.0f);
+        }
+        if (bCustomStorm && !bCustomDriving)
+        {
+            bCustomHealBeforeRotation = CustomBots::ShouldHealBeforeRotation(bStormNow, Pawn->GetHealth(), Pawn->GetShield(), HasUsefulHealingItem(),
+                CustomStormConfig.HealBandageThreshold);
+        }
+    }
+    bHeadingForSafeZone = CustomBots::IsEnabled() ? bCustomStorm : ShouldHeadForSafeZone(Now);
+    if (bCustomHealBeforeRotation && !HealingItem && Now < NextHealCheck)
+    {
+        // A heal-before-rotation is due now: do not wait for the next periodic heal check.
+        NextHealCheck = Now;
+    }
+    // In the storm or late on the zone, the bot runs before fighting; only a visible enemy in contact, outside the storm,
+    // while the bot is not losing the exchange, is fought during a rotation (ShouldFightDuringRotation).
+    const float StormTargetDistance = StormTarget && Pawn ? (LocationOf(StormTarget) - LocationOf(Pawn)).Size() : -1.0f;
+    const bool bStormContact = CustomBots::IsEnabled()
+        ? CustomBots::ShouldFightDuringRotation(bHeadingForSafeZone, bStormNow, bLateOnZone, bStormEnemyInStorm, bHasVisualLineOfSightOnTarget && StormTarget != nullptr,
+            StormTargetDistance, Pawn ? Pawn->GetHealth() : 0.0f, Pawn ? Pawn->GetShield() : 0.0f, StormTarget ? StormTarget->GetHealth() : 0.0f,
+            StormTarget ? StormTarget->GetShield() : 0.0f, CustomStormConfig.StormContactDistance)
+        : false;
     const bool bRunToZone = CustomBots::IsEnabled() && bHeadingForSafeZone && !bStormContact;
-    if (bHeadingForSafeZone && HealingItem)
+    if (bHeadingForSafeZone && HealingItem && !bCustomHealBeforeRotation)
     {
         CancelHeal();
+    }
+    if (CustomBots::IsEnabled())
+    {
+        CustomBotsShareTick(Now);
+    }
+    // Never chase a focus or a last seen target that lies inside the storm while the bot is safe in the current circle.
+    bool bCustomFocusInStorm = false;
+    bool bCustomLastSeenInStorm = false;
+    if (CustomBots::IsEnabled() && Pawn && Manager)
+    {
+        FVector CurrentStormCenter;
+        float CurrentStormRadius = 0.0f;
+        if (Manager->GetCurrentSafeZone(CurrentStormCenter, CurrentStormRadius) && Dist2D(LocationOf(Pawn), CurrentStormCenter) <= CurrentStormRadius)
+        {
+            if (bCustomHasFocus && CustomBrainState != static_cast<uint8_t>(CustomBots::EBrainState::Storm))
+            {
+                bCustomFocusInStorm = Dist2D(CustomFocusLocation, CurrentStormCenter) > CurrentStormRadius;
+            }
+            bCustomLastSeenInStorm = LastSeenTarget.Get() && Dist2D(LastSeenTargetLocation, CurrentStormCenter) > CurrentStormRadius;
+        }
     }
     // Nor a build or a box to hide in (a ramp out of where it is stuck is its way to the circle).
     if (bHeadingForSafeZone)
@@ -5417,6 +5480,14 @@ void FCoreAthenaBotController::Tick(float Now, float DeltaSeconds)
         StopFiring();
         SetTargeting(false);
         Intent = L"revive";
+    }
+    // CustomBots pass 3: a hurt bot still safe in the zone takes its heal before starting the rotation; if the heal
+    // cannot start (in combat), the normal storm priority below decides between running and a winning contact fight.
+    else if (bCustomHealBeforeRotation && Heal(Now))
+    {
+        StopFiring();
+        SetTargeting(false);
+        Intent = L"heal";
     }
     // Building: it stands and holds fire until the last piece is up.
     else if (TickBuildingQueue(Now))
@@ -5456,13 +5527,15 @@ void FCoreAthenaBotController::Tick(float Now, float DeltaSeconds)
         Intent = L"build fight";
     }
     // CustomBots v1.10.0: in the storm or far from the circle, running for the safe zone comes before RangeAttack,
-    // unless an enemy is already in contact (bStormContact). Vehicle first for long rotations, then on foot.
-    else if (bRunToZone && CustomBotsUseVehicle(Now))
+    // unless an enemy is already in contact (bStormContact). Vehicle first for long rotations, then on foot. A long
+    // hunt also takes a nearby vehicle (CustomBotsUseVehicle decides from the goal and distance).
+    else if ((bRunToZone || (CustomBots::IsEnabled() && bCustomHasFocus && CustomBrainState == static_cast<uint8_t>(CustomBots::EBrainState::Hunt)))
+        && CustomBotsUseVehicle(Now))
     {
         StopFiring();
         SetTargeting(false);
         Intent = L"vehicle";
-        SetGoal(ECoreAthenaBotGoal::Storm, Now);
+        SetGoal(bRunToZone ? ECoreAthenaBotGoal::Storm : ECoreAthenaBotGoal::Hunt, Now);
     }
     else if (bRunToZone && Storm(Now))
     {
@@ -5507,7 +5580,7 @@ void FCoreAthenaBotController::Tick(float Now, float DeltaSeconds)
         }
         // CustomBots Lot B: an armed bot with an enemy in memory closes on its last known location. Native 12.x also
         // hunts unarmed (pickaxe or evasion), closes on the focus and sweeps around it instead of stopping at 300 uu.
-        else if (bNativeBridge && CustomBots::IsEnabled() && bCustomHasFocus && CustomBrainState == static_cast<uint8_t>(CustomBots::EBrainState::Hunt) && !IsFocusUnreachable(Now))
+        else if (bNativeBridge && CustomBots::IsEnabled() && bCustomHasFocus && !bCustomFocusInStorm && CustomBrainState == static_cast<uint8_t>(CustomBots::EBrainState::Hunt) && !IsFocusUnreachable(Now))
         {
             const FVector Location = LocationOf(Pawn);
             AFortPawn* const Target = CurrentTarget.Get();
@@ -5548,7 +5621,7 @@ void FCoreAthenaBotController::Tick(float Now, float DeltaSeconds)
             }
             SetGoal(ECoreAthenaBotGoal::Hunt, Now);
         }
-        else if (CustomBots::IsEnabled() && bCustomHasFocus && bArmed && CustomBrainState == static_cast<uint8_t>(CustomBots::EBrainState::Hunt) && !IsFocusUnreachable(Now))
+        else if (CustomBots::IsEnabled() && bCustomHasFocus && !bCustomFocusInStorm && bArmed && CustomBrainState == static_cast<uint8_t>(CustomBots::EBrainState::Hunt) && !IsFocusUnreachable(Now))
         {
             MoveTowards(CustomFocusLocation, Now, 300.0f);
             Intent = L"hunt";
@@ -5598,7 +5671,7 @@ void FCoreAthenaBotController::Tick(float Now, float DeltaSeconds)
         }
         // A bot that just lost sight of the enemy it was fighting goes where it last saw it for a moment, instead of
         // turning away to its loot and back when it shows again.
-        else if (bArmed && LastSeenTarget.Get() && !LastSeenTarget.Get()->bIsDying && !(bNativeBridge && CustomBots::IsEnabled() && IsKilledTarget(LastSeenTarget.Get())) && Now - LastTargetInSightTime < 3.0f && Dist2D(LastKnownPosition, LastSeenTargetLocation) > 300.0f)
+        else if (bArmed && LastSeenTarget.Get() && !LastSeenTarget.Get()->bIsDying && !bCustomLastSeenInStorm && !(bNativeBridge && CustomBots::IsEnabled() && IsKilledTarget(LastSeenTarget.Get())) && Now - LastTargetInSightTime < 3.0f && Dist2D(LastKnownPosition, LastSeenTargetLocation) > 300.0f)
         {
             Intent = L"chase";
             MoveTowards(LastSeenTargetLocation, Now, 250.0f);
@@ -8275,6 +8348,29 @@ bool FCoreAthenaBotController::RangeAttack(float Now)
     const FVector TargetLocation = LocationOf(Target);
     const float Distance = (TargetLocation - Location).Size();
     const bool bArmed = HasUsableWeapon();
+    // The storm wall is never crossed for a fight: an enemy already inside the storm is dropped while the bot is safe.
+    bool bSelfInStorm = false;
+    bool bTargetInStorm = false;
+    if (CustomBots::IsEnabled() && Manager)
+    {
+        FVector StormCenter;
+        float StormRadius = 0.0f;
+        if (Manager->GetCurrentSafeZone(StormCenter, StormRadius))
+        {
+            bSelfInStorm = Dist2D(Location, StormCenter) > StormRadius;
+            bTargetInStorm = Dist2D(TargetLocation, StormCenter) > StormRadius;
+            if (bTargetInStorm && !bSelfInStorm)
+            {
+                CurrentTarget = nullptr;
+                TrackedTarget = nullptr;
+                LastSeenTarget = nullptr;
+                bHasVisualLineOfSightOnTarget = false;
+                StopFiring();
+                SetTargeting(false);
+                return false;
+            }
+        }
+    }
     // CustomBots shotgun rush: with a shotgun carried and an enemy known inside its rush reach, the bot closes in
     // with the shotgun equipped and fires as soon as the target is in range, never holding back at distance.
     bool bShotgunCarried = false;
@@ -8299,7 +8395,7 @@ bool FCoreAthenaBotController::RangeAttack(float Now)
     const bool bShotgunRushReady = CustomBots::IsShotgunRushReady(bShotgunCarried, bShotgunLoaded, bShotgunInfinite);
     const float ShotgunRange = CustomBots::IsEnabled() ? FMath::Clamp(CustomBots::GetConfig().ShotgunRange, 100.0f, 4000.0f) : 1400.0f;
     const bool bEnemyKnown = bHasVisualLineOfSightOnTarget || Now - LastTargetInSightTime <= 2.0f;
-    const bool bShotgunRush = CustomBots::IsEnabled()
+    const bool bShotgunRush = CustomBots::IsEnabled() && !bSelfInStorm && !bTargetInStorm
         && CustomBots::ShouldShotgunRush(bEnemyKnown, bShotgunRushReady, Distance, ShotgunRange, bHasVisualLineOfSightOnTarget, true);
     // Duo rush: when a squadmate is already attacking the same enemy from closer, this bot follows it and takes a
     // different angle (flank or overhead), holding a support point instead of crowding the same path.
@@ -9785,7 +9881,7 @@ bool FCoreAthenaBotController::Storm(float Now)
         }
         else
         {
-            MoveTowards(CustomFocusLocation, Now, 300.0f);
+            MoveTowards(CustomFocusLocation, Now, 120.0f);
         }
         CustomBots::NoteStormRotation();
         return true;
@@ -9876,6 +9972,42 @@ void FCoreAthenaBotController::Wander(float Now)
 {
     AFortPlayerPawnAthena* Pawn = GetPawn();
     const FVector Location = LocationOf(Pawn);
+#if WITH_SERVER_CODE
+    // CustomBots pass 3: in the final circle, an idle bot holds a cover spot with its own angle and sweeps its view
+    // instead of running in circles; it only walks to its spot when it is outside the inner half.
+    if (CustomBots::IsEnabled() && Pawn && State == ECoreAthenaBotState::Landed && Manager)
+    {
+        FVector ZoneCenter;
+        float ZoneRadius = 0.0f;
+        bool bHasZone = Manager->GetSafeZone(ZoneCenter, ZoneRadius);
+        if (!bHasZone)
+        {
+            bHasZone = Manager->GetCurrentSafeZone(ZoneCenter, ZoneRadius);
+        }
+        const bool bEndgame = CustomBots::IsEndgameCircle(ZoneRadius, bHasZone, Manager->PlayersLeft());
+        FVector CurrentCenter;
+        float CurrentRadius = 0.0f;
+        const bool bInStorm = Manager->GetCurrentSafeZone(CurrentCenter, CurrentRadius) && Dist2D(Location, CurrentCenter) > CurrentRadius;
+        if (bHasZone && CustomBots::ShouldHoldEndgamePosition(bEndgame, bInStorm, false))
+        {
+            bHasWanderGoal = false;
+            const FVector Hold = CustomBots::EndgameHoldPosition(ZoneCenter, ZoneRadius, Location, CustomBotsSeed, BotIndex, true);
+            if (Dist2D(Location, Hold) > 250.0f)
+            {
+                MoveTowards(Hold, Now, 120.0f);
+            }
+            else
+            {
+                StopMoving();
+                const float BaseYaw = FMath::Atan2(Location.Y - ZoneCenter.Y, Location.X - ZoneCenter.X) * (180.0f / 3.14159265f);
+                const float LookYaw = CustomBots::EndgameLookYaw(Now, BaseYaw, CustomBotsSeed, BotIndex);
+                const FVector LookAt = Location + RotateYaw(FVector(1.0f, 0.0f, 0.0f), LookYaw) * 600.0f;
+                FaceTowards(LookAt, Now, 0.5f);
+            }
+            return;
+        }
+    }
+#endif
     if (!bHasWanderGoal || Dist2D(Location, WanderGoal) < 200.0f || Now >= NextWanderTime)
     {
         float Range = State == ECoreAthenaBotState::Warmup ? 800.0f : 2500.0f;
@@ -13754,6 +13886,38 @@ void FCoreAthenaBotController::CustomBotsComboStance(float Now)
 #endif
 }
 
+bool FCoreAthenaBotController::HasUsefulHealingItem() const
+{
+#if WITH_SERVER_CODE
+    const AFortPlayerPawnAthena* Pawn = GetPawn();
+    if (!Pawn)
+    {
+        return false;
+    }
+    const float Health = Pawn->GetHealth();
+    const float Shield = Pawn->GetShield();
+    const float MaxHealth = FMath::Max(Pawn->GetMaxHealth(), 1.0f);
+    const float MaxShield = FMath::Max(Pawn->GetMaxShield(), 1.0f);
+    for (const TPair<UFortItemDefinition*, int32_t>& Held : Consumables)
+    {
+        const FCoreAthenaBotConsumable* Info = Held.Value > 0 ? GetConsumableInfo(Held.Key) : nullptr;
+        if (!Info)
+        {
+            continue;
+        }
+        const bool bHealthHelp = Info->Health > 0.0f && Health < FMath::Min(Info->HealthCap, MaxHealth);
+        const bool bShieldHelp = Info->Shield > 0.0f && Shield < FMath::Min(Info->ShieldCap, MaxShield);
+        if (bHealthHelp || bShieldHelp)
+        {
+            return true;
+        }
+    }
+    return false;
+#else
+    return false;
+#endif
+}
+
 bool FCoreAthenaBotController::CustomBotsCriticalRetreat(float Now)
 {
 #if WITH_SERVER_CODE
@@ -13771,29 +13935,30 @@ bool FCoreAthenaBotController::CustomBotsCriticalRetreat(float Now)
     }
     const float Health = Pawn->GetHealth();
     const float Shield = Pawn->GetShield();
-    const float MaxHealth = FMath::Max(Pawn->GetMaxHealth(), 1.0f);
-    const float MaxShield = FMath::Max(Pawn->GetMaxShield(), 1.0f);
-    bool bHasHealItem = false;
-    for (const TPair<UFortItemDefinition*, int32_t>& Held : Consumables)
-    {
-        const FCoreAthenaBotConsumable* Info = Held.Value > 0 ? GetConsumableInfo(Held.Key) : nullptr;
-        if (!Info)
-        {
-            continue;
-        }
-        const bool bHealthHelp = Info->Health > 0.0f && Health < FMath::Min(Info->HealthCap, MaxHealth);
-        const bool bShieldHelp = Info->Shield > 0.0f && Shield < FMath::Min(Info->ShieldCap, MaxShield);
-        if (bHealthHelp || bShieldHelp)
-        {
-            bHasHealItem = true;
-            break;
-        }
-    }
-    if (!CustomBots::ShouldRetreatForHeal(Health, Shield, bHasHealItem, Config.CriticalRetreatHealth, Config.CriticalRetreatShield))
+    const bool bHasHealItem = HasUsefulHealingItem();
+    // The final circle raises the retreat thresholds: heal before the next duel instead of after it.
+    FVector EndgameCenter;
+    float EndgameRadius = 0.0f;
+    const bool bHasEndgameNext = Manager->GetSafeZone(EndgameCenter, EndgameRadius);
+    const bool bEndgame = CustomBots::IsEndgameCircle(EndgameRadius, bHasEndgameNext, Manager->PlayersLeft());
+    const float RetreatHealth = bEndgame ? FMath::Max(Config.CriticalRetreatHealth, 60.0f) : Config.CriticalRetreatHealth;
+    const float RetreatShield = bEndgame ? FMath::Max(Config.CriticalRetreatShield, 30.0f) : Config.CriticalRetreatShield;
+    if (!CustomBots::ShouldRetreatForHeal(Health, Shield, bHasHealItem, RetreatHealth, RetreatShield))
     {
         return false;
     }
     const FVector Location = LocationOf(Pawn);
+    // Never box in the same cell as a teammate: move away first, as the endgame tarp does.
+    bool bMateSameCell = false;
+    for (FCoreAthenaBotController* Mate : Manager->TeammatesOf(this))
+    {
+        if (Mate && Mate != this && Mate->GetState() == ECoreAthenaBotState::Landed && Mate->GetPawn() && !Mate->IsDBNO()
+            && CustomBots::SharesBuildCell(Location, LocationOf(Mate->GetPawn())))
+        {
+            bMateSameCell = true;
+            break;
+        }
+    }
     AFortPawn* Threat = nullptr;
     if (AFortPawn* const Target = CurrentTarget.Get(); Target && !Target->bIsDying && !Target->IsPendingKill() && !(bNativeBridge && CustomBots::IsEnabled() && IsKilledTarget(Target)) && bHasVisualLineOfSightOnTarget)
     {
@@ -13814,12 +13979,12 @@ bool FCoreAthenaBotController::CustomBotsCriticalRetreat(float Now)
     // Box up only at very low health and in the full living-player phase (rare): four walls and a cone through the
     // base queue. Otherwise the bot runs away instead.
     const CustomBots::EBuildPhase Phase = CustomBotsBuildPhase(Manager);
-    if (Now >= NextCustomRetreatBoxAt && CustomBots::IsEnabled()
+    if (!bMateSameCell && Now >= NextCustomRetreatBoxAt && CustomBots::IsEnabled()
         && (Phase != CustomBots::EBuildPhase::Full || Health > FMath::Clamp(Config.BuildFightTurtleHealth, 1.0f, 100.0f)))
     {
         NextCustomRetreatBoxAt = Now + 1.5f;
     }
-    if (Now >= NextCustomRetreatBoxAt && GetMaterialCount() > 0 && Natives::ABuildingActor_InitializeBuildingActorIndex >= 0
+    if (!bMateSameCell && Now >= NextCustomRetreatBoxAt && GetMaterialCount() > 0 && Natives::ABuildingActor_InitializeBuildingActorIndex >= 0
         && Natives::ABuildingActor_PostInitializeSpawnedBuildingActorIndex >= 0)
     {
         NextCustomRetreatBoxAt = Now + 1.5f;
@@ -13906,6 +14071,44 @@ bool FCoreAthenaBotController::CustomBotsEndgameTarp(float Now)
         return false;
     }
     const FVector Location = LocationOf(Pawn);
+    // Never build in a teammate's cell: step to an own spot first, then the tarp goes up beside theirs.
+    FVector ZoneCenter;
+    float ZoneRadius = 0.0f;
+    bool bHasZone = Manager->GetSafeZone(ZoneCenter, ZoneRadius);
+    if (!bHasZone)
+    {
+        bHasZone = Manager->GetCurrentSafeZone(ZoneCenter, ZoneRadius);
+    }
+    if (bHasZone)
+    {
+        bool bSameCell = false;
+        for (FCoreAthenaBotController* Mate : Manager->TeammatesOf(this))
+        {
+            if (Mate && Mate != this && Mate->GetState() == ECoreAthenaBotState::Landed && Mate->GetPawn() && !Mate->IsDBNO()
+                && CustomBots::SharesBuildCell(Location, LocationOf(Mate->GetPawn())))
+            {
+                bSameCell = true;
+                break;
+            }
+        }
+        for (AFortPlayerPawnAthena* PlayerMate : Manager->PlayerTeammatesOf(this))
+        {
+            if (!bSameCell && PlayerMate && !PlayerMate->bIsDBNO && CustomBots::SharesBuildCell(Location, LocationOf(PlayerMate)))
+            {
+                bSameCell = true;
+            }
+        }
+        if (bSameCell)
+        {
+            FVector Hold = CustomBots::EndgameHoldPosition(ZoneCenter, ZoneRadius, Location, CustomBotsSeed, BotIndex, true);
+            if (Dist2D(Location, Hold) < 600.0f)
+            {
+                Hold = Location + RotateYaw(FVector(1.0f, 0.0f, 0.0f), static_cast<float>((BotIndex * 97 + 90) % 360)) * 700.0f;
+            }
+            MoveTowards(Hold, Now, 120.0f);
+            return true;
+        }
+    }
     FVector Towards = Location + RotateYaw(FVector(1.0f, 0.0f, 0.0f), FacingYaw) * 500.0f;
     if (AFortPlayerStateAthena* AttackerState = LastAttacker.Get(); AttackerState && Now - LastAttackerTime < 8.0f)
     {
@@ -13939,6 +14142,156 @@ bool FCoreAthenaBotController::CustomBotsEndgameTarp(float Now)
     }
     return true;
 #else
+    return false;
+#endif
+}
+
+bool FCoreAthenaBotController::CustomBotsShareTick(float Now)
+{
+#if WITH_SERVER_CODE
+    // CustomBots pass 3: out of combat and near a hurt squadmate, drop one spare heal item or surplus ammo for them.
+    // The game's own pickup (DropItem) does the transfer: a teammate walking over it takes it, as players do.
+    if (!CustomBots::IsEnabled() || !Manager || Manager->GetTeamSize() <= 1 || Now < NextCustomShareAt)
+    {
+        return false;
+    }
+    NextCustomShareAt = Now + 2.0f;
+    AFortPlayerPawnAthena* Pawn = GetPawn();
+    if (!Pawn || Pawn->bIsDBNO || Pawn->bIsDying || State != ECoreAthenaBotState::Landed || bCustomDriving || HealingItem || IsReviving()
+        || bHeadingForSafeZone || IsInCombat(Now) || IsUnderThreat(Now))
+    {
+        return false;
+    }
+    const FVector Location = LocationOf(Pawn);
+    const CustomBots::FConfig& Config = CustomBots::GetConfig();
+    const float MateHealThreshold = FMath::Min(Config.HealBandageThreshold, 65.0f);
+    const auto ShareWith = [&](AFortPlayerPawnAthena* MatePawn, FCoreAthenaBotController* MateBot) -> bool
+    {
+        if (!MatePawn || MatePawn == Pawn || MatePawn->bIsDBNO || MatePawn->bIsDying || MatePawn->IsPendingKill() || MatePawn->bIsSkydiving || MatePawn->IsDead())
+        {
+            return false;
+        }
+        if (Dist2D(Location, LocationOf(MatePawn)) > 800.0f)
+        {
+            return false;
+        }
+        const float MateHealth = MatePawn->GetHealth();
+        const float MateShield = MatePawn->GetShield();
+        const float MaxHealth = FMath::Max(MatePawn->GetMaxHealth(), 1.0f);
+        const float MaxShield = FMath::Max(MatePawn->GetMaxShield(), 1.0f);
+        const bool bMateNeedsHeal = MateHealth <= MateHealThreshold || MateShield <= 20.0f;
+        if (!bMateNeedsHeal)
+        {
+            return false;
+        }
+        for (TPair<UFortItemDefinition*, int32_t>& Held : Consumables)
+        {
+            const FCoreAthenaBotConsumable* Info = Held.Value > 0 ? GetConsumableInfo(Held.Key) : nullptr;
+            if (!Info)
+            {
+                continue;
+            }
+            const bool bHelps = (Info->Health > 0.0f && MateHealth < FMath::Min(Info->HealthCap, MaxHealth))
+                || (Info->Shield > 0.0f && MateShield < FMath::Min(Info->ShieldCap, MaxShield));
+            if (!bHelps || CustomBots::ShareHealCount(Held.Value, true, true) <= 0)
+            {
+                continue;
+            }
+            UFortItemDefinition* const Definition = Held.Key;
+            DropItem(Definition, 1, 0);
+            Held.Value -= 1;
+            if (Held.Value <= 0)
+            {
+                Consumables.Remove(Definition);
+            }
+            SyncSpectatorInventory();
+            NextCustomShareAt = Now + 8.0f;
+            static int32_t LoggedHealShares = 0;
+            if (LoggedHealShares++ < 16)
+            {
+                UE_LOG(LogAthenaBots, Log, TEXT("Battle Royale bots: %s drops a heal for %s"), *BotName, *NameOf(MatePawn));
+            }
+            return true;
+        }
+        if (MateBot)
+        {
+            for (TPair<UFortItemDefinition*, int32_t>& Held : Ammo)
+            {
+                if (Held.Value <= 0)
+                {
+                    continue;
+                }
+                bool bMateHasWeapon = false;
+                for (const FCoreAthenaBotWeapon& Weapon : MateBot->WeaponList)
+                {
+                    if (Weapon.AmmoDefinition == Held.Key && MateBot->HasAmmoFor(Weapon))
+                    {
+                        bMateHasWeapon = true;
+                        break;
+                    }
+                }
+                if (!bMateHasWeapon)
+                {
+                    continue;
+                }
+                int32_t MyReserve = 0;
+                for (const FCoreAthenaBotWeapon& Weapon : WeaponList)
+                {
+                    if (Weapon.AmmoDefinition == Held.Key)
+                    {
+                        const int32_t Target = CustomBots::AmmoReserveTarget(CustomWeaponClassOf(Weapon.Type), true);
+                        MyReserve = FMath::Max(MyReserve, Target);
+                    }
+                }
+                if (MyReserve <= 0)
+                {
+                    MyReserve = 80;
+                }
+                const int32_t Give = CustomBots::ShareAmmoCount(Held.Value, MyReserve, MateBot->GetAmmoHeld(Held.Key), true, true);
+                if (Give <= 0)
+                {
+                    continue;
+                }
+                UFortItemDefinition* const Definition = Held.Key;
+                DropItem(Definition, Give, 0);
+                Held.Value -= Give;
+                if (Held.Value <= 0)
+                {
+                    Ammo.Remove(Definition);
+                }
+                SyncSpectatorInventory();
+                NextCustomShareAt = Now + 6.0f;
+                static int32_t LoggedAmmoShares = 0;
+                if (LoggedAmmoShares++ < 16)
+                {
+                    UE_LOG(LogAthenaBots, Log, TEXT("Battle Royale bots: %s drops %d ammo for %s"), *BotName, Give, *MateBot->GetBotName());
+                }
+                return true;
+            }
+        }
+        return false;
+    };
+    TArray<FCoreAthenaBotController*> Mates;
+    Manager->TeammatesOf(this, Mates);
+    for (FCoreAthenaBotController* Mate : Mates)
+    {
+        if (Mate && Mate != this && Mate->GetState() == ECoreAthenaBotState::Landed && ShareWith(Mate->GetPawn(), Mate))
+        {
+            return true;
+        }
+    }
+    TArray<AFortPlayerPawnAthena*> PlayerMates;
+    Manager->PlayerTeammatesOf(this, PlayerMates);
+    for (AFortPlayerPawnAthena* PlayerMate : PlayerMates)
+    {
+        if (ShareWith(PlayerMate, nullptr))
+        {
+            return true;
+        }
+    }
+    return false;
+#else
+    (void)Now;
     return false;
 #endif
 }
@@ -14607,13 +14960,14 @@ static CustomBots::EVehicleKind VehicleKindOf(const AActor* Actor)
     return CustomBots::EVehicleKind::None;
 }
 
-// v1.11.0: after leaving a vehicle, put the pawn on the ground beside it (never inside or under it).
-// Tries the six exit spots in order; the trace ignores pawns and keeps the ground near the vehicle's height.
-static void PlacePawnBesideVehicle(AFortPlayerPawnAthena* Pawn, AFortAthenaVehicle* Vehicle)
+// v1.11.0: after leaving a vehicle, put the pawn on the ground beside it (never inside, under it or in deep water).
+// Tries the six exit spots in order; the trace ignores pawns and keeps the ground close to the vehicle's height
+// (pass 3: IsSafeVehicleExitGround, 350 uu), so a deep drop or a missing ground (deep water, pit) is refused.
+static bool PlacePawnBesideVehicle(AFortPlayerPawnAthena* Pawn, AFortAthenaVehicle* Vehicle)
 {
     if (!Pawn || !Vehicle)
     {
-        return;
+        return false;
     }
     ACharacter* Character = static_cast<ACharacter*>(reinterpret_cast<APawn*>(Pawn));
     UCapsuleComponent* Capsule = Character ? static_cast<UCapsuleComponent*>(Character->CapsuleComponent) : nullptr;
@@ -14628,7 +14982,7 @@ static void PlacePawnBesideVehicle(AFortPlayerPawnAthena* Pawn, AFortAthenaVehic
         UObject* HitComponent = nullptr;
         const bool bGround = UKismetSystemLibrary::LineTraceSingle(Pawn, FVector(Candidate.X, Candidate.Y, VehicleLocation.Z + 250.0f),
             FVector(Candidate.X, Candidate.Y, VehicleLocation.Z - 550.0f), 0, false, true, Hit, HitActor, HitComponent) && !(HitActor && Cast<APawn>(HitActor));
-        if (!bGround || FMath::Abs(Hit.Z - VehicleLocation.Z) > 700.0f)
+        if (!bGround || !CustomBots::IsSafeVehicleExitGround(Hit.Z - VehicleLocation.Z, 350.0f))
         {
             continue;
         }
@@ -14642,24 +14996,26 @@ static void PlacePawnBesideVehicle(AFortPlayerPawnAthena* Pawn, AFortAthenaVehic
                 UE_LOG(LogAthenaBots, Log, TEXT("Battle Royale bots: %s exits onto the ground %.0f uu beside %s (slot %d)"), *Pawn->GetName(), 180.0f + 30.0f * static_cast<float>(Slot),
                     *Vehicle->GetName(), Slot);
             }
-            return;
+            return true;
         }
     }
     static int32_t LoggedFailures = 0;
     if (LoggedFailures++ < 6)
     {
-        UE_LOG(LogAthenaBots, Warning, TEXT("Battle Royale bots: %s found no ground beside %s when leaving it"), *Pawn->GetName(), *Vehicle->GetName());
+        UE_LOG(LogAthenaBots, Warning, TEXT("Battle Royale bots: %s found no safe ground beside %s when leaving it"), *Pawn->GetName(), *Vehicle->GetName());
     }
+    return false;
 }
 #endif
 
 bool FCoreAthenaBotController::CustomBotsUseVehicle(float Now)
 {
 #if WITH_SERVER_CODE
-    // CustomBots Lot C: a long storm rotation (the next circle's edge farther than vehicleMinDistance, 200 m by default).
-    // A Quadcrasher, Driftboard, Baller or Motorboat within 3000 uu is picked by ChooseVehicleKind; the bot walks to it and
-    // ForceSeatSinglePawn seats it (-1: the vehicle's own seat choice), as AFortAthenaMutator_DeployToVehicle seats a player.
-    // False leaves the turn to the base Storm path on foot.
+    // CustomBots pass 3: a long storm rotation (the next circle's edge farther than vehicleMinDistance, 200 m by
+    // default) or a long hunt towards a far enemy focus. A Quadcrasher, Car (13.40+), Driftboard, Baller or Motorboat
+    // (on water only) within 3000 uu is picked by ChooseVehicleKind; the bot walks to it and ForceSeatSinglePawn seats it
+    // (-1: the vehicle's own seat choice), as AFortAthenaMutator_DeployToVehicle seats a player. False leaves the turn to
+    // the on-foot path.
     if (!CustomBots::IsEnabled() || bCustomDriving)
     {
         return false;
@@ -14669,19 +15025,48 @@ bool FCoreAthenaBotController::CustomBotsUseVehicle(float Now)
     {
         return false;
     }
-    FVector Center;
-    float Radius = 0.0f;
-    if (!Manager->GetSafeZone(Center, Radius))
-    {
-        return false;
-    }
     const FVector Location = LocationOf(Pawn);
     const CustomBots::FConfig& Config = CustomBots::GetConfig();
-    const float DistanceToSafeZone = Dist2D(Location, Center) - Radius;
-    if (DistanceToSafeZone <= Config.VehicleMinDistance)
+    const bool bRotation = bHeadingForSafeZone || CustomBrainState == static_cast<uint8_t>(CustomBots::EBrainState::Storm);
+    FVector Destination;
+    float DistanceToGoal = 0.0f;
+    float MinDistance = Config.VehicleMinDistance;
+    if (bRotation)
     {
-        CustomVehicleTarget = nullptr;
-        return false;
+        FVector Center;
+        float Radius = 0.0f;
+        if (!Manager->GetSafeZone(Center, Radius))
+        {
+            return false;
+        }
+        Destination = Center;
+        DistanceToGoal = Dist2D(Location, Center) - Radius;
+        if (DistanceToGoal <= Config.VehicleMinDistance)
+        {
+            CustomVehicleTarget = nullptr;
+            return false;
+        }
+    }
+    else
+    {
+        if (CustomBrainState != static_cast<uint8_t>(CustomBots::EBrainState::Hunt) || !bCustomHasFocus)
+        {
+            return false;
+        }
+        // A visible enemy close by is fought on foot, not left for a vehicle.
+        const AFortPawn* const TargetPawn = CurrentTarget.Get();
+        if (TargetPawn && bHasVisualLineOfSightOnTarget && Dist2D(Location, LocationOf(TargetPawn)) <= 3500.0f)
+        {
+            return false;
+        }
+        Destination = CustomFocusLocation;
+        DistanceToGoal = Dist2D(Location, Destination);
+        MinDistance = FMath::Min(Config.VehicleMinDistance, 8000.0f);
+        if (DistanceToGoal <= MinDistance || DistanceToGoal > 60000.0f)
+        {
+            CustomVehicleTarget = nullptr;
+            return false;
+        }
     }
     AFortAthenaVehicle* Target = Cast<AFortAthenaVehicle>(CustomVehicleTarget.Get());
     if ((!Target || Target->IsPendingKill()) && Now >= NextCustomVehicleSearch)
@@ -14745,11 +15130,17 @@ bool FCoreAthenaBotController::CustomBotsUseVehicle(float Now)
                     CarDistance = Distance;
                 }
             }
-            // ChooseVehicleKind: the rotation's vehicle priority among those near the bot. A Motorboat within 3000 uu is
-            // the on-water signal (the bot has no reflected water flag); no Motorboat exists on 10.40, so the branch
-            // stays dormant there.
-            const bool bOnWater = Boat != nullptr;
-            const CustomBots::EVehicleKind Chosen = CustomBots::ChooseVehicleKind(DistanceToSafeZone, bOnWater, Quad != nullptr, Hover != nullptr, Bubble != nullptr, Boat != nullptr, Car != nullptr, Config.VehicleMinDistance);
+            // Water context from the ground under the bot: missing ground or a deep drop (DryGroundDrop 250 uu) means
+            // swimming, where only a Motorboat is chosen; on dry land a nearby Motorboat is ignored.
+            FVector GroundHit;
+            UObject* GroundActor = nullptr;
+            UObject* GroundComponent = nullptr;
+            const bool bGround = UKismetSystemLibrary::LineTraceSingle(Pawn, Location, FVector(Location.X, Location.Y, Location.Z - 350.0f), 0, false, true,
+                GroundHit, GroundActor, GroundComponent);
+            const float GroundDrop = bGround ? Location.Z - GroundHit.Z : 1000.0f;
+            const bool bOnWater = CustomBots::IsWaterContext(bGround, GroundDrop, 250.0f);
+            const CustomBots::EVehicleKind Chosen = CustomBots::ChooseVehicleKind(DistanceToGoal, bOnWater, Quad != nullptr, Hover != nullptr,
+                Bubble != nullptr, Boat != nullptr, Car != nullptr, MinDistance);
             Target = Chosen == CustomBots::EVehicleKind::Quadcrasher ? Quad : Chosen == CustomBots::EVehicleKind::Car ? Car : Chosen == CustomBots::EVehicleKind::Hoverboard ? Hover : Chosen == CustomBots::EVehicleKind::MobileBubble ? Bubble : Chosen == CustomBots::EVehicleKind::Motorboat ? Boat : nullptr;
             if (Target)
             {
@@ -14759,8 +15150,8 @@ bool FCoreAthenaBotController::CustomBotsUseVehicle(float Now)
                 if (LoggedPicks++ < 24)
                 {
                     const wchar_t* const KindName = Chosen == CustomBots::EVehicleKind::Quadcrasher ? L"Quadcrasher" : Chosen == CustomBots::EVehicleKind::Car ? L"Voiture" : Chosen == CustomBots::EVehicleKind::Hoverboard ? L"Driftboard" : Chosen == CustomBots::EVehicleKind::MobileBubble ? L"Baller" : L"Motorboat";
-                    UE_LOG(LogAthenaBots, Log, TEXT("Battle Royale bots: %s heads for a %s at %.0f m (%.0f m past the next circle's edge)"), *BotName, KindName,
-                        Dist2D(Location, LocationOf(Target)) / 100.0f, DistanceToSafeZone / 100.0f);
+                    UE_LOG(LogAthenaBots, Log, TEXT("Battle Royale bots: %s heads for a %s at %.0f m (%.0f m to go, %s)"), *BotName, KindName,
+                        Dist2D(Location, LocationOf(Target)) / 100.0f, DistanceToGoal / 100.0f, bRotation ? L"rotation" : L"hunt");
                 }
             }
         }
@@ -14785,10 +15176,12 @@ bool FCoreAthenaBotController::CustomBotsUseVehicle(float Now)
             bCustomDriving = true;
             CustomVehicle = Target;
             CustomVehicleTarget = nullptr;
+            bCustomVehicleForHunt = !bRotation;
             CustomVehicleStartedAt = Now;
             CustomVehicleProgressLocation = VehicleLocation;
             CustomVehicleProgressAt = Now;
-            UE_LOG(LogAthenaBots, Log, TEXT("Battle Royale bots: %s gets in a %s (%.0f m past the next circle's edge)"), *BotName, *Target->GetClass()->GetName(), DistanceToSafeZone / 100.0f);
+            UE_LOG(LogAthenaBots, Log, TEXT("Battle Royale bots: %s gets in a %s (%.0f m to go, %s)"), *BotName, *Target->GetClass()->GetName(),
+                DistanceToGoal / 100.0f, bRotation ? L"rotation" : L"hunt");
             return true;
         }
         // Refused (full, broken or not allowed there): on foot, looked for again in a moment.
@@ -14819,41 +15212,65 @@ bool FCoreAthenaBotController::CustomBotsVehicleTick(float Now, float DeltaSecon
         return false;
     }
     const FVector Location = LocationOf(Vehicle);
-    FVector Center;
-    float Radius = 0.0f;
+    // Storm rotation or hunt drive: the brain state decides; the destination follows the live focus/next circle.
+    const bool bStormDrive = CustomBrainState == static_cast<uint8_t>(CustomBots::EBrainState::Storm);
+    const bool bHuntDrive = bCustomVehicleForHunt && CustomBrainState == static_cast<uint8_t>(CustomBots::EBrainState::Hunt) && bCustomHasFocus;
+    FVector Destination;
     const wchar_t* LeaveReason = nullptr;
-    if (!Manager->GetSafeZone(Center, Radius))
+    if (!bStormDrive && !bHuntDrive)
     {
-        LeaveReason = L"no next circle";
+        LeaveReason = L"the drive is over";
+    }
+    else if (bStormDrive)
+    {
+        FVector Center;
+        float Radius = 0.0f;
+        if (!Manager->GetSafeZone(Center, Radius))
+        {
+            LeaveReason = L"no next circle";
+        }
+        else
+        {
+            Destination = Center;
+            if (Dist2D(Location, Center) <= Radius * 0.75f)
+            {
+                LeaveReason = L"it reached the circle";
+            }
+            else if (Now - CustomVehicleStartedAt > 45.0f)
+            {
+                LeaveReason = L"the drive took too long";
+            }
+        }
     }
     else
     {
-        // CustomBots 1:1: the brain's Storm state decides the rotation; the base rule only applies when CustomBots is off.
-        const bool bNeedsRotation = CustomBots::IsEnabled() ? CustomBrainState == static_cast<uint8_t>(CustomBots::EBrainState::Storm) : ShouldHeadForSafeZone(Now);
-        if (!bNeedsRotation)
+        Destination = CustomFocusLocation;
+        if (Dist2D(Location, Destination) <= 1800.0f)
         {
-            LeaveReason = L"the rotation is over";
+            LeaveReason = L"it reached the enemy";
         }
-        else if (Dist2D(Location, Center) <= Radius * 0.75f)
-        {
-            LeaveReason = L"it reached the circle";
-        }
-        else if (Now - CustomVehicleStartedAt > 45.0f)
+        else if (Now - CustomVehicleStartedAt > 30.0f)
         {
             LeaveReason = L"the drive took too long";
         }
-        else if (Now - CustomVehicleProgressAt >= 3.0f)
+    }
+    if (!LeaveReason)
+    {
+        const float Moved = Dist2D(Location, CustomVehicleProgressLocation);
+        if (Moved >= 200.0f)
         {
-            if (Dist2D(Location, CustomVehicleProgressLocation) < 200.0f)
-            {
-                LeaveReason = L"it doesn't move";
-            }
-            else
-            {
-                CustomVehicleProgressLocation = Location;
-                CustomVehicleProgressAt = Now;
-            }
+            CustomVehicleProgressLocation = Location;
+            CustomVehicleProgressAt = Now;
         }
+        else if (CustomBots::ShouldAbandonStuckVehicle(Now - CustomVehicleProgressAt, Moved, 2.0f, 200.0f))
+        {
+            LeaveReason = L"it doesn't move";
+        }
+    }
+    if (Now < NextCustomVehicleExitAt)
+    {
+        StopMoving();
+        return true;
     }
     if (LeaveReason)
     {
@@ -14863,27 +15280,57 @@ bool FCoreAthenaBotController::CustomBotsVehicleTick(float Now, float DeltaSecon
             WarnMissingAccessorOnce(EAccessorWarning::VehicleExit, L"vehicle exit RPC missing on this native build: the pawn is placed on the ground beside the vehicle");
         }
         const bool bLeft = LeaveVehicle(Pawn);
-        // Epic's native exit places the native pawn when its RPC works; if the exit failed (even on the native
-        // bridge) put the pawn on the ground beside the vehicle instead of leaving it in the seat.
-        if (CustomBots::IsEnabled() && (!bLeft || !bNativeBridge))
+        // Epic's native exit places the native pawn when its RPC works; otherwise put the pawn on safe ground beside the
+        // vehicle. No safe ground (deep water, pit): keep it off the water and do not drop it there, retry in 0.5 s.
+        bool bPlaced = true;
+        if (CustomBots::IsEnabled() && !(bLeft && bNativeBridge))
         {
-            PlacePawnBesideVehicle(Pawn, Vehicle);
+            bPlaced = PlacePawnBesideVehicle(Pawn, Vehicle);
+            if (!bLeft && !bPlaced)
+            {
+                NextCustomVehicleExitAt = Now + 0.5f;
+                static int32_t LoggedWaiting = 0;
+                if (LoggedWaiting++ < 6)
+                {
+                    UE_LOG(LogAthenaBots, Log, TEXT("Battle Royale bots: %s waits to leave its %s (%s; no safe ground here)"), *BotName, *Vehicle->GetName(), LeaveReason);
+                }
+                return true;
+            }
         }
-        UE_LOG(LogAthenaBots, Log, TEXT("Battle Royale bots: %s leaves its %s (%s; %s)"), *BotName, *Vehicle->GetName(), LeaveReason, bLeft ? L"out" : L"exit failed, placed beside");
+        UE_LOG(LogAthenaBots, Log, TEXT("Battle Royale bots: %s leaves its %s (%s; %s)"), *BotName, *Vehicle->GetName(), LeaveReason,
+            bLeft ? L"out" : bPlaced ? L"exit failed, placed beside" : L"native exit");
         NextCustomVehicleSearch = Now + 10.0f;
         CustomBotsResetVehicle();
         return false;
     }
     // The physics state a driver's client sends and the server applies (AFortAthenaVehicle::ServerUpdatePhysicsParams): the
-    // vehicle turned towards the next circle and given its speed, its physics carrying it (and its rider) between frames.
-    const FVector Direction = Direction2D(Location, Center);
+    // vehicle turned towards the destination and given its speed, its physics carrying it (and its rider) between frames.
+    // After a contact or a stall the steering point steps sideways to get around the obstacle; past 2 s without progress
+    // the bot leaves the vehicle above and walks.
+    FVector SteerDestination = Destination;
+    if (Now - CustomVehicleProgressAt > 0.75f)
+    {
+        const FVector ToGoal = Direction2D(Location, Destination);
+        if (ToGoal.SizeSquared() > 0.01f)
+        {
+            const FVector Side(-ToGoal.Y, ToGoal.X, 0.0f);
+            const float SideSign = (BotIndex & 1) ? 1.0f : -1.0f;
+            SteerDestination = FVector(Destination.X + Side.X * 900.0f * SideSign, Destination.Y + Side.Y * 900.0f * SideSign, Destination.Z);
+        }
+    }
+    const FVector Direction = Direction2D(Location, SteerDestination);
     if (Direction.SizeSquared() < 0.01f)
     {
         StopMoving();
         const bool bLeft = LeaveVehicle(Pawn);
-        if (CustomBots::IsEnabled() && (!bLeft || !bNativeBridge))
+        if (CustomBots::IsEnabled() && !(bLeft && bNativeBridge))
         {
-            PlacePawnBesideVehicle(Pawn, Vehicle);
+            const bool bPlaced = PlacePawnBesideVehicle(Pawn, Vehicle);
+            if (!bLeft && !bPlaced)
+            {
+                NextCustomVehicleExitAt = Now + 0.5f;
+                return true;
+            }
         }
         NextCustomVehicleSearch = Now + 10.0f;
         CustomBotsResetVehicle();
@@ -14918,6 +15365,8 @@ void FCoreAthenaBotController::CustomBotsResetVehicle()
     CustomVehicleStartedAt = 0.0f;
     CustomVehicleProgressLocation = FVector();
     CustomVehicleProgressAt = 0.0f;
+    bCustomVehicleForHunt = false;
+    NextCustomVehicleExitAt = 0.0f;
 #endif
 }
 
@@ -16352,8 +16801,17 @@ bool FCoreAthenaBotController::StayWithTeam(float Now)
         TeammateLocation = CustomFocusLocation;
         Best = Dist2D(TeammateLocation, Location);
     }
-    // Once on its way back, it goes all the way (it stopped at 25 m, wandered off and came back).
-    const float RegroupRadius = CustomBots::IsEnabled() ? FMath::Clamp(CustomBots::GetConfig().RegroupRadius, 500.0f, 10000.0f) : 2500.0f;
+    // Once on its way back, it goes all the way (it stopped at 25 m, wandered off and came back). The final circle
+    // tightens the squad radius (EffectiveRegroupRadius), so a duo stays grouped in the last circles.
+    float RegroupRadius = CustomBots::IsEnabled() ? FMath::Clamp(CustomBots::GetConfig().RegroupRadius, 500.0f, 10000.0f) : 2500.0f;
+    if (CustomBots::IsEnabled() && Manager)
+    {
+        FVector ZoneCenter;
+        float ZoneRadius = 0.0f;
+        const bool bHasNext = Manager->GetSafeZone(ZoneCenter, ZoneRadius);
+        const bool bEndgame = CustomBots::IsEndgameCircle(ZoneRadius, bHasNext, Manager->PlayersLeft());
+        RegroupRadius = CustomBots::EffectiveRegroupRadius(bEndgame, RegroupRadius);
+    }
     const float ResumeDistance = (Goal == ECoreAthenaBotGoal::Regroup || bCustomRegroupFocus) ? FMath::Min(1000.0f, RegroupRadius) : RegroupRadius;
     if (Best < 40000.0f && Best > ResumeDistance && !CustomBots::IsInsideRegroupRadius(Location, TeammateLocation, ResumeDistance))
     {
@@ -16915,10 +17373,11 @@ bool FCoreAthenaBotController::Heal(float Now)
         return false;
     }
     NextHealCheck = Now + 1.0f;
-    if (bNativeBridge && CustomBots::IsEnabled()
+    if (bNativeBridge && CustomBots::IsEnabled() && !bCustomHealBeforeRotation
         && (bHeadingForSafeZone || CustomBrainState == static_cast<uint8_t>(CustomBots::EBrainState::Storm)))
     {
-        // Native fallback: never start a heal while the storm is up or the bot is heading for the safe zone.
+        // Native fallback: never start a heal while the storm is up or the bot is heading for the safe zone, unless a
+        // hurt bot still safe takes its heal before setting off (bCustomHealBeforeRotation).
         return false;
     }
     // Not in the storm (the bot runs out of it first).
@@ -17041,6 +17500,34 @@ bool FCoreAthenaBotController::Heal(float Now)
             {
                 // No classified item is due now: keep the native pick only when it is an unclassified consumable.
                 Best = bUnclassified && NativeBest && CustomHealKindOf(NativeBest) == 0 ? NativeBest : nullptr;
+            }
+        }
+    }
+    // Heal before rotation: any carried item that helps (heal or shield) is used, even if the strict thresholds above
+    // did not pick one (for example a Chug Jug with health and shield both partly missing).
+    if (!Best && CustomBots::IsEnabled() && bCustomHealBeforeRotation)
+    {
+        float BestGain = 0.0f;
+        for (const TPair<UFortItemDefinition*, int32_t>& Held : Consumables)
+        {
+            const FCoreAthenaBotConsumable* Info = Held.Value > 0 ? GetConsumableInfo(Held.Key) : nullptr;
+            if (!Info)
+            {
+                continue;
+            }
+            float Gain = 0.0f;
+            if (Info->Health > 0.0f)
+            {
+                Gain += FMath::Max(FMath::Min(Info->HealthCap, MaxHealth) - Health, 0.0f);
+            }
+            if (Info->Shield > 0.0f)
+            {
+                Gain += FMath::Max(FMath::Min(Info->ShieldCap, MaxShield) - Shield, 0.0f);
+            }
+            if (Gain > BestGain)
+            {
+                BestGain = Gain;
+                Best = Held.Key;
             }
         }
     }

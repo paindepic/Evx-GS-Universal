@@ -369,3 +369,63 @@ Actions compile.
 - **Snapshot** : `CustomBotsRuntime` calcule `bNeedsMaterials` avec le même
   helper en excluant la rotation, donc `Harvest` ne détourne plus un bot qui
   court vers le cercle.
+
+## 10. Passe 3 (v2.3.0) — tempête, dernier cercle et véhicules
+
+### 10.1 Rotations longues et soin avant de partir
+
+- `ShouldRotateToNextCircle` : part quand le trajet vers le cercle suivant
+  tamponné (`safeZoneEdgeBuffer`, vitesse 450 uu/s) plus 15 s de réserve ne
+  tient plus avant `safeZoneFinishShrinkTime` ; dans la tempête ou si le
+  temps de fermeture est inconnu, part immédiatement. Le cerveau `Storm`
+  reste prioritaire sur le butin et la récolte.
+- `ShouldHealBeforeRotation` : un bot blessé (sous `healBandageThreshold` ou
+  bouclier <= 20) encore dans la zone sûre lance un soin ou un bouclier avant
+  de repartir ; `Heal` autorise ce départ en état `Storm`
+  (`bCustomHealBeforeRotation`) tout en annulant toujours le soin en combat.
+- **Glissade** : aucune API de glissade n'existe sur 10.40, 12.41, 13.40 ni
+  14.60 ; le sprint et le sprint-jump existants restent seuls utilisés.
+- **Potions de vitesse** : aucune potion de vitesse distincte n'est
+  identifiée sur ces builds ; le soin-bouclier avant rotation couvre le
+  besoin utile.
+
+### 10.2 Dernier cercle
+
+- `IsEndgameCircle` : cercle suivant <= 4500 uu ou 10 vivants ou moins.
+- `EndgameHoldPosition` : un bot déjà dans la moitié intérieure garde son
+  couvert ; sinon il rejoint une position propre entre 25 et 40 % du rayon
+  (angle par graine + index de bot), ce qui disperse le duo.
+- `ShouldHoldEndgamePosition` + `EndgameLookYaw` : dans `Wander`, le bot
+  inactif du dernier cercle s'arrête, tient sa position et balaye son regard
+  à ±70° au lieu de tourner en rond ; `ShouldBuildEndgameDefense` déclenche
+  le tarp ou une défense sur ennemi visible.
+- Seuils de retraite critique en endgame : 60 PV / 30 bouclier, avant le duel
+  suivant ; le build fight et le tarp restent hors rotation.
+
+### 10.3 Véhicules
+
+- Priorité : Quadcrasher > voiture (`Car`, 13.40+) > Driftboard (Hoverboard)
+  > Bulle Mobile (Baller) > Motorboat uniquement sur l'eau. Le contexte eau
+  vient d'une trace du sol sous le bot (`IsWaterContext` : sol absent ou
+  chute > 250 uu) ; un bateau à terre est ignoré.
+- Un véhicule sert à une rotation > `vehicleMinDistance` (200 m par défaut)
+  ou à une chasse lointaine > 80 m (jamais si un ennemi visible est à moins
+  de 35 m) ; la conduite suit la zone (`Storm`) ou le focus ennemi (`Hunt`)
+  et sort dès la zone atteinte (0,75 × rayon) ou l'ennemi à 1800 uu.
+- Physique conducteur (`ServerUpdatePhysicsParams_Implementation`)
+  réappliquée chaque frame ; après 0,75 s sans 200 uu de progression, la
+  cible de conduite est décalée latéralement pour contourner l'obstacle ;
+  après 2 s sans progression (`ShouldAbandonStuckVehicle`), le bot sort et
+  continue à pied.
+- Sortie : `PlacePawnBesideVehicle` ne retient qu'un sol à ±350 uu
+  (`IsSafeVehicleExitGround`) ; en eau profonde ou au-dessus d'une fosse, il
+  ne dépose pas le pawn, attend 0,5 s et réessaie ; le pawn est ensuite placé
+  au sol hors capsule du véhicule et `ForceNetUpdate` est appelé.
+
+### 10.4 Vérification
+
+Test portable `TestPass3EndgameVehicles` (prochain cercle, priorité tempête,
+soin avant rotation, dernier cercle, défense, véhicules, sortie sûre, partage,
+gagnant) ; compilation MSVC par la CI uniquement, aucun boot ni test en jeu
+ici. Chemins ajoutés sous `#if WITH_SERVER_CODE` côté contrôleur ; 10.40,
+12.41, 13.40 et 14.60 (proxy 14.30) partagent les mêmes fonctions pures.

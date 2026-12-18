@@ -68,13 +68,34 @@ namespace CustomBots
     // HealthThreshold (about 40 HP), or shield at or under ShieldThreshold (0 = no shield).
     bool ShouldRetreatForHeal(float Health, float Shield, bool bHasHealItem, float HealthThreshold, float ShieldThreshold);
 
-    // True when the bot should run for the next circle rather than fight or loot:
-    // in the storm, or outside the next zone with the shrink closer than ReserveSeconds.
-    bool ShouldRotateToStorm(const FVector& Location, const FVector& SafeCenter, float SafeRadius, bool bInStorm, float SecondsToShrink, float ReserveSeconds);
+    // True when the bot must leave for the next circle now: in the storm, or outside the next circle with the run to
+    // its buffered edge (at RunSpeed) plus ReserveSeconds no longer fitting before the shrink finishes.
+    bool ShouldRotateToNextCircle(const FVector& Location, const FVector& NextCenter, float NextRadius, float SecondsToShrink,
+        float RunSpeed, float Buffer, bool bInStorm, bool bHasNextZone, float ReserveSeconds);
 
-    // True when a bot that must rotate fights instead of running: only an enemy already in contact
-    // (visible and within ContactDistance) is fought.
-    bool ShouldFightInStorm(bool bNeedsRotation, bool bEnemyVisible, float EnemyDistance, float ContactDistance);
+    // Storm priority over combat: while rotating, only a visible enemy in contact, outside the storm, while the bot is
+    // not losing the exchange, is fought; in the storm or late on the zone the bot runs for the circle instead.
+    bool ShouldFightDuringRotation(bool bNeedsRotation, bool bInStorm, bool bLateOnZone, bool bEnemyInStorm, bool bEnemyVisible,
+        float EnemyDistance, float SelfHealth, float SelfShield, float EnemyHealth, float EnemyShield, float ContactDistance);
+
+    // A hurt bot that is still inside the safe zone takes a heal before setting off for the next circle.
+    bool ShouldHealBeforeRotation(bool bInStorm, float Health, float Shield, bool bHasHealItem, float HealthThreshold);
+
+    // Final circles: small next circle or few players left.
+    bool IsEndgameCircle(float NextRadius, bool bHasNextZone, int32_t AlivePlayers);
+
+    // Squad spacing shrinks in the final circle so the duo stays together.
+    float EffectiveRegroupRadius(bool bEndgameCircle, float ConfiguredRadius);
+
+    // True when an idle bot in the final circle holds its spot (scans angles) instead of wandering in circles.
+    bool ShouldHoldEndgamePosition(bool bEndgameCircle, bool bInStorm, bool bNeedsRotation);
+
+    // Deterministic final-circle hold point: a bot already inside the inner half keeps its cover; otherwise it walks to
+    // its own spread spot inside the circle (seed and bot index choose the angle).
+    FVector EndgameHoldPosition(const FVector& Center, float Radius, const FVector& Location, uint32_t Seed, int32_t BotIndex, bool bHasZone);
+
+    // Watchful sweep around BaseYaw while holding a final-circle spot (degrees).
+    float EndgameLookYaw(float Now, float BaseYaw, uint32_t Seed, int32_t BotIndex);
 
     // True when two unarmed bots are close enough to fight with their pickaxes.
     bool ShouldEngageUnarmedDuel(bool bSelfArmed, bool bOtherArmed, float Distance, float MaxDistance);
@@ -90,8 +111,27 @@ namespace CustomBots
     // health or being shot, no need to rotate yet.
     bool ShouldBuildEndgameTarp(int32_t StormPhase, float Health, bool bBeingShot, bool bNeedsRotation, bool bConfigEnabled, int32_t MinPhase);
 
+    // Endgame defensive build: the tarp rules, or an enemy visible inside the small circle, with materials, never while
+    // rotating.
+    bool ShouldBuildEndgameDefense(bool bEndgameCircle, int32_t StormPhase, float Health, bool bBeingShot, bool bEnemyVisible,
+        float EnemyDistance, bool bNeedsRotation, bool bConfigEnabled, int32_t MinPhase, int32_t Materials, float DefendDistance);
+
     // Vehicle for a long rotation (> VehicleMinDistance, 200 m by default).
     EVehicleKind ChooseVehicleKind(float DistanceToSafeZone, bool bOnWater, bool bHasQuadcrasher, bool bHasHoverboard, bool bHasMobileBubble, bool bHasMotorboat, bool bHasCar, float MinDistance);
+
+    // A vehicle with no 200 uu progress for 2 s (StuckSeconds) is left for walking.
+    bool ShouldAbandonStuckVehicle(float SecondsWithoutProgress, float MovedDistance, float StuckSeconds, float MinProgress);
+
+    // True when the ground beside a vehicle is close enough to place the pawn on (never under deep water or a pit).
+    bool IsSafeVehicleExitGround(float HeightDelta, float MaxDrop);
+
+    // Water surface (a missing ground trace or a deep ground drop): chooses the Motorboat branch.
+    bool IsWaterContext(bool bHasGround, float GroundDrop, float DryGroundDrop);
+
+    // Loot sharing with a safe teammate: amount of ammo or one heal item the giver can drop without going under
+    // its own reserve.
+    int32_t ShareAmmoCount(int32_t MyHeld, int32_t MyReserveTarget, int32_t MateHeld, bool bMateHasWeapon, bool bSafe);
+    int32_t ShareHealCount(int32_t MyCount, bool bMateNeedsHeal, bool bSafe);
 
     // Tactical utility item by situation, highest value first. Executed by CustomBotsUtilityTick (doc 04, section 5).
     EUtilityKind ChooseUtility(bool bNeedsRotation, bool bNeedsEscape, bool bEnemyNearby, bool bEnemyIsPlayer, bool bTeamFight,

@@ -67,6 +67,8 @@ namespace CustomBots
         int32_t Kills = 0;
         int32_t Builds = 0;
         int32_t StormDeaths = 0;
+        // Winner of the match when a bot or a player's team with bots wins (first winning name, for the summary).
+        FString WinnerName;
     };
 
     // Counts one entry into State (None and out-of-range states are ignored).

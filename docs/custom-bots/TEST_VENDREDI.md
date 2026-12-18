@@ -309,6 +309,57 @@ visible, ce qui était attendu et la ligne de journal correspondante.
 
 ---
 
+## Bêta v2.3.0 — protocole de test en jeu d'Orlan (dans l'ordre)
+
+Builds exacts : **10.40**, **12.41**, **13.40**, **14.60**, puis **14.30**
+s'il est disponible. `bots_config.json` par défaut (`debug: false`), journal
+serveur ouvert ; refaire aussi les points de la bêta v2.2.0 ci-dessous.
+
+1. **Next circle et priorité tempête** — résultat attendu : un bot hors du
+   cercle suivant tamponné part à temps (trajet + 15 s de réserve), jamais
+   ne traverse un mur de tempête pour un ennemi ou un butin, abandonne une
+   cible entrée dans la tempête et coupe le rush pompe dans la tempête ; un
+   bot blessé encore en zone sûre prend un soin ou un bouclier avant de
+   repartir. À noter : bot en retard, bot qui tire dans la tempête, soin
+   annulé par la rotation.
+2. **Dernier cercle** — résultat attendu : les bots tiennent une position
+   (couvert, arbre, rocher, bâtiment ou tarp), balayent les angles à ±70° au
+   lieu de courir en rond, et ne se déplacent que pour le cercle suivant ou
+   le combat ; défense posée sur ennemi visible à portée et matériaux, jamais
+   en rotation ; retraite critique avant duel (seuils 60 PV / 30 bouclier).
+   À noter : bot qui tourne en rond, aucun balayage, mur posé en rotation.
+3. **Véhicules** — résultat attendu : véhicule pris pour une rotation > 200 m
+   ou une chasse > 80 m, priorité Quadcrasher > voiture (13.40+) >
+   Driftboard > Baller > Motorboat sur l'eau uniquement ; conduite vers la
+   zone ou l'ennemi, physique relancée après un contact, braquage latéral
+   après 0,75 s de blocage, sortie et marche à pied après 2 s sans 200 uu de
+   progression ; sortie sur sol dégagé à ±350 uu, jamais dans l'eau profonde
+   ni dans une fosse (attente 0,5 s et nouvel essai), aucun bot bloqué après
+   la descente. À noter : bateau choisi à terre en 13.40/14.x, pawn déposé
+   sous l'eau, bot coincé dans un véhicule ou après sortie.
+4. **Combat et équipes en fin de partie** — résultat attendu : dans les
+   petits cercles, couvert, murs/boîte/rampe et soins avant de reprendre le
+   duel ; rush pompe agressif seulement hors tempête ; un duo reste groupé
+   (rayon resserré 1400 uu), réanime dès que la zone et l'absence d'ennemi
+   proche le permettent, partage un soin ou des munitions (pickup au sol) et
+   ne construit jamais dans la même case que son coéquipier. À noter : duo
+   séparé, soin/munitions jamais partagés, tarp superposé, réanimation dans
+   la tempête.
+5. **Fin de manche propre** — résultat attendu : le dernier bot ou la
+   dernière équipe gagne clairement, le dernier bot ne reste pas passif ni
+   à tourner en rond, et `match summary` reste cohérent : `alive X, kills Y,
+   builds Z, storm deaths W`, avec `, winner <nom>` quand un gagnant est
+   enregistré. À noter : gagnant absent ou différent du tableau des scores,
+   compteurs incohérents, bot passif.
+6. **Vérification statique et non-régression** — 10.40, 12.41, 13.40,
+   14.60 (proxy 14.30) : les nouveaux chemins sont sous
+   `#if WITH_SERVER_CODE` côté contrôleur, aucune nouvelle API versionnée ;
+   aucune API de glissade ni potion de vitesse distincte sur ces builds
+   (sprint/saut et soins/boucliers existants). Refaire les points v2.2.0 et
+   v2.1.0 (rush pompe, rampes, butin, POI, Phoebe, bilan).
+
+---
+
 ## Bêta v2.2.0 — protocole de test en jeu d'Orlan (dans l'ordre)
 
 Builds exacts : **10.40**, **12.41**, **13.40**, **14.60**, puis **14.30**

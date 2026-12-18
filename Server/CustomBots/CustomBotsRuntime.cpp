@@ -621,18 +621,22 @@ namespace
         {
             Snapshot.bInStorm = Dist2D(Location, CurrentCenter) > CurrentRadius;
         }
-        float DistanceToNextEdge = -1.0f;
         if (bHasNextZone)
         {
             // safeZoneEdgeBuffer: head for the inside of the next circle, not its exact edge.
             const float SafeRadius = FMath::Max(NextRadius - Config.SafeZoneEdgeBuffer, 0.0f);
-            DistanceToNextEdge = SafeRadius - Dist2D(Location, NextCenter);
+            const float DistanceToNextEdge = SafeRadius - Dist2D(Location, NextCenter);
             Snapshot.bOutsideNextZone = DistanceToNextEdge < 0.0f;
             const float Finish = Manager.GetSafeZoneFinishShrinkTime();
             const float SecondsToShrink = Finish >= 0.0f ? Finish - Now : -1.0f;
-            // ShouldRotateToStorm: in the storm, or outside the buffered circle with the shrink inside the 15 s reserve.
-            Snapshot.bStormUrgent = CustomBots::ShouldRotateToStorm(Location, NextCenter, SafeRadius, Snapshot.bInStorm, SecondsToShrink, 15.0f);
+            // Next-circle deadline: travel to the buffered circle at sprint speed plus the 15 s reserve.
+            Snapshot.bStormUrgent = CustomBots::ShouldRotateToNextCircle(Location, NextCenter, NextRadius, SecondsToShrink,
+                450.0f, Config.SafeZoneEdgeBuffer, Snapshot.bInStorm, true, 15.0f);
         }
+        const int32_t Alive = Manager.PlayersLeft();
+        const bool bEndgameCircle = CustomBots::IsEndgameCircle(NextRadius, bHasNextZone, Alive);
+        const float RegroupRadius = CustomBots::EffectiveRegroupRadius(bEndgameCircle, Config.RegroupRadius);
+        const bool bNeedsRotation = Snapshot.bInStorm || Snapshot.bOutsideNextZone || Snapshot.bStormUrgent;
 
         // Heal need (the base controller chooses the item; this is the brain's flag).
         Snapshot.bNeedsHeal = Snapshot.Health < Config.HealBandageThreshold || Snapshot.Shield <= 0.0f;
@@ -816,11 +820,11 @@ namespace
                 Snapshot.bTeammateDown = true;
             }
             const FVector MateLocation = LocationOf(MatePawn);
-            if (Teammate->IsDBNO() || Dist3D(Location, MateLocation) > Config.RegroupRadius)
+            if (Teammate->IsDBNO() || Dist3D(Location, MateLocation) > RegroupRadius)
             {
                 ConsiderSquadMate(MateLocation, Teammate->IsDBNO());
             }
-            if (Dist3D(Location, MateLocation) > Config.RegroupRadius)
+            if (Dist3D(Location, MateLocation) > RegroupRadius)
             {
                 Snapshot.bSquadSeparated = true;
             }
@@ -837,11 +841,11 @@ namespace
                 Snapshot.bTeammateDown = true;
             }
             const FVector MateLocation = LocationOf(PlayerMate);
-            if (PlayerMate->bIsDBNO || Dist3D(Location, MateLocation) > Config.RegroupRadius)
+            if (PlayerMate->bIsDBNO || Dist3D(Location, MateLocation) > RegroupRadius)
             {
                 ConsiderSquadMate(MateLocation, PlayerMate->bIsDBNO);
             }
-            if (Dist3D(Location, MateLocation) > Config.RegroupRadius)
+            if (Dist3D(Location, MateLocation) > RegroupRadius)
             {
                 Snapshot.bSquadSeparated = true;
             }
@@ -849,13 +853,13 @@ namespace
 
         // Materials: below the target (one kind under 30 is handled by the controller's own check), an objective to
         // swing at (the base controller picks it); never while rotating to the circle.
+        // No harvesting in the final circle either: the bot holds its spot instead of swinging at a tree.
         Snapshot.bNeedsMaterials = CustomBots::NeedsMaterials(Snapshot.Materials, 0, 0, static_cast<int32_t>(Config.MaterialHarvestTarget), 0, false,
-            Snapshot.bInStorm || Snapshot.bOutsideNextZone || Snapshot.bStormUrgent);
+            bNeedsRotation || bEndgameCircle);
         Snapshot.bHarvestTargetAvailable = Snapshot.bNeedsMaterials && !Snapshot.bEnemyVisible;
 
         const CustomBots::EBrainState Previous = Runtime.Brain.State;
         const CustomBots::EBrainState Next = CustomBots::ChooseState(Snapshot, Runtime.Brain);
-        const int32_t Alive = Manager.PlayersLeft();
         const wchar_t* const DisplayName = DebugStateLabel(Snapshot, Runtime.Combat, Config, Now, Alive, Next);
         if (Next != Previous)
         {
@@ -935,13 +939,14 @@ namespace
             break;
         }
         const bool bBeingShot = Runtime.Combat.LastDamagedAt >= 0.0f && Now - Runtime.Combat.LastDamagedAt <= Config.TurboBuildWindow;
-        const bool bNeedsRotation = Snapshot.bInStorm || Snapshot.bOutsideNextZone || Snapshot.bStormUrgent;
         const bool bTurboBuild = CustomBots::ShouldTurboBuild(Runtime.Combat, Now, Config.TurboBuildWindow, Config.TurboBuildCooldown,
             Snapshot.Materials, Config.bTurboBuildDefensive);
         AFortGameModeAthena* const GameMode = Manager.GetGameMode();
         const int32_t StormPhase = GameMode ? static_cast<int32_t>(GameMode->SafeZonePhase) : 0;
-        const bool bEndgameTarp = CustomBots::ShouldBuildEndgameTarp(StormPhase, Snapshot.Health, bBeingShot, bNeedsRotation,
-            Config.bEndgameTarp, Config.EndgameTarpMinPhase);
+        const float EnemyDistance = Snapshot.bEnemyVisible ? Dist3D(Location, Snapshot.EnemyLocation) : -1.0f;
+        const bool bEndgameTarp = CustomBots::ShouldBuildEndgameDefense(bEndgameCircle, StormPhase, Snapshot.Health, bBeingShot,
+            Snapshot.bEnemyVisible, EnemyDistance, bNeedsRotation, Config.bEndgameTarp, Config.EndgameTarpMinPhase, Snapshot.Materials,
+            Config.BuildFightTriggerDistance);
         AFortPawn* const HeardTarget = bReactToGunfire ? GunfireSource : nullptr;
         Bot.SetCustomBotsDirective(static_cast<uint8_t>(Next), FocusLocation, bHasFocus, bTurboBuild, bEndgameTarp, HeardTarget);
     }
@@ -1282,6 +1287,18 @@ namespace CustomBots
     {
 #if WITH_SERVER_CODE
         ++GRuntime.Summary.StormDeaths;
+#endif
+    }
+
+    void NoteMatchWinner(const FString& Name)
+    {
+#if WITH_SERVER_CODE
+        if (GRuntime.Summary.WinnerName.IsEmpty() && !Name.IsEmpty())
+        {
+            GRuntime.Summary.WinnerName = Name;
+        }
+#else
+        (void)Name;
 #endif
     }
 

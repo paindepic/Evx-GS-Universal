@@ -2,6 +2,71 @@
 
 > **Projet en bêta — en construction et en test. Rien n'est garanti.**
 
+## [v2.3.0] — 17 décembre 2026
+
+### CustomBots — fin de manche, dernier cercle, grandes rotations et véhicules
+
+- **Prochain cercle et priorité tempête** : `ShouldRotateToNextCircle` calcule
+  le trajet vers le cercle suivant tamponné à 450 uu/s plus 15 s de réserve
+  (ou part immédiatement dans la tempête ou si le temps de fermeture est
+  inconnu) ; `ShouldFightDuringRotation` réserve le combat d'une rotation à
+  un ennemi visible au contact, hors tempête, hors retard de zone et contre
+  un ennemi dans la tempête, et seulement si PV + bouclier du bot >= ceux de
+  l'ennemi ; `ShouldHealBeforeRotation` et `bCustomHealBeforeRotation` font
+  prendre un soin ou un bouclier au bot blessé encore en zone sûre avant de
+  partir (garde `Heal` assouplie, annulation en combat conservée) ;
+  `RangeAttack` abandonne une cible entrée dans la tempête et interdit le
+  rush pompe en tempête ou depuis la tempête ; `Storm` vise le point
+  intérieur à 120 uu près.
+- **Dernier cercle** : `IsEndgameCircle` (cercle suivant <= 4500 uu ou <= 10
+  vivants), `EffectiveRegroupRadius` (plafonné à 1400 uu en endgame),
+  `EndgameHoldPosition` (point de tenue à 25–40 % du rayon, dispersé par
+  graine et index, couvert conservé dans la moitié intérieure),
+  `EndgameLookYaw` (balayage des angles ±70°), `ShouldHoldEndgamePosition` :
+  dans `Wander`, un bot inactif du dernier cercle tient sa position et
+  surveille les angles au lieu de courir en rond ; `ShouldBuildEndgameDefense`
+  déclenche le tarp existant ou une défense en endgame sur ennemi visible à
+  portée de build, avec matériaux et jamais en rotation ; retraite critique
+  relevée à 60 PV / 30 bouclier en endgame.
+- **Véhicules** : priorité Quadcrasher > voiture (`Car`, 13.40+) >
+  Driftboard > Bulle Mobile > Motorboat sur l'eau (`IsWaterContext` par
+  trace du sol sous le bot, plus de bateau choisi à terre) ; un véhicule sert
+  aussi une chasse lointaine (> 80 m, hors ennemi visible à moins de 35 m) ;
+  sortie `PlacePawnBesideVehicle` booléenne avec `IsSafeVehicleExitGround`
+  (350 uu max, refuse eau profonde et fosse, attend 0,5 s et réessaie plutôt
+  que de déposer le pawn) ; abandon si moins de 200 uu en 2 s
+  (`ShouldAbandonStuckVehicle`), braquage latéral après 0,75 s de blocage et
+  physique conducteur réappliquée chaque frame pour repartir après contact ;
+  après descente, placement sur sol dégagé et `ForceNetUpdate`.
+- **Escouade en fin de partie** : `CustomBotsShareTick` (toutes les 2 s, hors
+  combat et menace) dépose via `DropItem` un soin de réserve
+  (`ShareHealCount`, garde le dernier) ou l'excédent de munitions
+  (`ShareAmmoCount`, au-dessus de la réserve du donneur, jusqu'à la moitié
+  de sa réserve pour un coéquipier qui a l'arme correspondante) ; le rayon de
+  regroupement resserré s'applique au runtime et à `StayWithTeam` ; le tarp
+  et les positions de tenue évitent la même case de construction qu'un
+  coéquipier (`SharesBuildCell`) ; la réanimation reste refusée dans la
+  tempête ou sous menace ennemie.
+- **Fin de manche propre** : `NoteMatchWinner` enregistre le premier nom
+  gagnant (joueur ou bot) et `FormatMatchCounters` l'ajoute au bilan
+  (`winner ...`), sans changer le format quand aucun gagnant n'est connu ;
+  vivants, kills, constructions et morts par tempête restent ceux du bilan
+  existant.
+- **Tests portables** : `TestPass3EndgameVehicles` couvre le choix du
+  prochain cercle, la priorité tempête contre combat, le soin avant rotation,
+  le dernier cercle (rayon, tenue, balayage, défense), le choix et la sortie
+  de véhicule, le partage soins/munitions et le nom du gagnant. Vérification :
+  `bash tools/tests/custombots/run_tests.sh` vert (99 bots, 1 800 ticks,
+  178 200 mises à jour cerveau, tick moyen 0,0033 ms, max 0,50 ms, budget
+  15 ms, 0 report), `git diff --check` propre ; compilation MSVC (CI) et test
+  en jeu non effectués ici.
+- **Vérification statique** : nouveaux chemins sous `#if WITH_SERVER_CODE`
+  côté contrôleur, aucune nouvelle API versionnée ; 10.40, 12.41, 13.40 et
+  14.60 (proxy 14.30) partagent ces chemins. Aucune API de glissade dans ces
+  builds (sprint et saut existants seuls, glissade ignorée proprement) et pas
+  de potion de vitesse distincte identifiée (soins et boucliers avant
+  rotation).
+
 ## [v2.2.0] — 17 décembre 2026
 
 ### CustomBots — ressources, butin, atterrissage et escouade pour que le rush tienne la manche

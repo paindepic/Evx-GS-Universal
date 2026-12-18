@@ -5155,6 +5155,7 @@ void FCoreAthenaBotManager::CheckWinConditionLastManStanding(APawn* FinisherPawn
                 WinnerState = FinisherState;
             }
             UE_LOG(LogAthenaBots, Log, TEXT("Battle Royale bots: %s is the last team standing, it wins"), Winner ? *Winner->GetName() : L"");
+            CustomBots::NoteMatchWinner(Winner ? Winner->GetName() : FString());
             // Its bots (a player's team filled with bots) win with it.
             for (const auto& Bot : PlayerBots)
             {
@@ -5189,6 +5190,7 @@ void FCoreAthenaBotManager::CheckWinConditionLastManStanding(APawn* FinisherPawn
                 }
                 bPlayersTeamWon = bPlayersTeamWon || Bot->IsOnPlayersTeam() || (HasSquadsInTeams() && HumanTeams().Contains(Bot->GetTeam()));
                 UE_LOG(LogAthenaBots, Log, TEXT("Battle Royale bots: %s wins the match (%s)"), *Bot->GetBotName(), Bot->IsOnPlayersTeam() ? L"for its players' team" : L"a bots' team");
+                CustomBots::NoteMatchWinner(Bot->GetBotName());
             }
         }
         // The players whose bots won: their team's place is 1.

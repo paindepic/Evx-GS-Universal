@@ -395,6 +395,30 @@ suiveur (`bCustomRushFollower`, `CustomRushMatePawn`) reçoit :
 Hors rush ou ennemi mort, le suiveur est remis à zéro ; `Regroup` et `Heal`
 ramènent les deux coéquipiers ensemble et les soignent en fin de combat.
 
+## 1.5 Fin de partie en équipe et bilan (v2.3.0)
+
+- **Regroupement resserré** : `EffectiveRegroupRadius` plafonne le rayon à
+  1400 uu dans le dernier cercle (`IsEndgameCircle`), appliqué dans le
+  snapshot runtime et dans `StayWithTeam`, pour qu'un duo reste groupé.
+- **Réanimation** : `ReviveTeammate` reste conditionné à l'absence de menace
+  ennemie (`reviveSafeEnemyDistance`) et à un coéquipier comme au bot hors
+  tempête ; la zone doit donc le permettre avant de lancer la réanimation.
+- **Partage de butin** : `CustomBotsShareTick` (toutes les 2 s, hors combat,
+  hors menace et hors rotation) dépose via `DropItem` un soin de réserve
+  (`ShareHealCount` : seulement si le bot en a plus d'un et que le
+  coéquipier est blessé ou sans bouclier) ou l'excédent de munitions
+  (`ShareAmmoCount` : au-dessus de la réserve du donneur, jusqu'à la moitié
+  de cette réserve pour un coéquipier qui porte l'arme correspondante).
+  `GetAmmoHeld` lit la réserve du coéquipier bot ; les coéquipiers joueurs
+  reçoivent les soins au sol.
+- **Construction partagée** : `CustomBotsEndgameTarp` et la tenue du dernier
+  cercle vérifient `SharesBuildCell` face aux coéquipiers bots et joueurs ;
+  un bot dans la même case se décale de 700 uu avant de construire.
+- **Bilan et victoire** : `NoteMatchWinner` enregistre le premier gagnant
+  (joueur de l'équipe ou bot) ; `FormatMatchCounters` ajoute `, winner <nom>`
+  au bilan `match summary` sans modifier les compteurs vivants, kills,
+  constructions et morts par tempête.
+
 ## Déplacement et combat propres (v1.12.5)
 
 Séparation douce et priorité alliée (le `BotIndex` le plus bas passe, le joueur

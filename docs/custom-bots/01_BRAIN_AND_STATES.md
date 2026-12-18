@@ -956,3 +956,29 @@ Limites connues et travail restant :
 - Détail des règles : `02_BUS_DROP_AND_NAVIGATION.md` §6, `03_COMBAT_AND_TURBO_BUILDING.md`
   §0 ter, `04_SURVIVAL_VEHICLES_AND_ITEMS.md` §9, `05_TEAMPLAY_AND_DEBUG_TOOLS.md`
   §1.4 et `06_BUILD_FIGHT.md` §3.
+
+## 10. Passe 3 CustomBots (v2.3.0) — prochain cercle, dernier cercle et fin de manche
+
+- **Rotation calculée** : le runtime remplace `ShouldRotateToStorm` par
+  `ShouldRotateToNextCircle(Location, NextCenter, NextRadius, SecondsToShrink,
+  450, SafeZoneEdgeBuffer, bInStorm, bHasNextZone, 15)` : trajet vers le
+  cercle suivant tamponné à vitesse de sprint plus 15 s de réserve ; dans la
+  tempête ou sans temps de fermeture connu, le bot part immédiatement. Le
+  cerveau garde `Storm` en priorité absolue ; le contrôleur calcule en plus
+  `bLateOnZone` et `bStormEnemyInStorm` pour `ShouldFightDuringRotation`.
+- **Tempête avant combat et butin** : `ShouldFightDuringRotation` refuse tout
+  combat si le bot est dans la tempête, en retard sur la zone, face à une
+  cible dans la tempête ou en désavantage de PV + bouclier ; seul un ennemi
+  visible au contact (`stormContactDistance`), hors tempête et à armes
+  égales ou supérieures est combattu. `RangeAttack` abandonne une cible
+  entrée dans la tempête et coupe le rush pompe en tempête. `ShouldHealBeforeRotation`
+  fait prendre un soin ou un bouclier avant le départ depuis la zone sûre.
+- **Dernier cercle** : `IsEndgameCircle` (rayon suivant <= 4500 ou <= 10
+  vivants) ; `Wander` tient la position `EndgameHoldPosition` (25–40 % du
+  rayon, dispersée par graine et index, couvert intérieur conservé) et
+  balaye les angles avec `EndgameLookYaw` (±70°) ; `ShouldBuildEndgameDefense`
+  étend le tarp à une défense sur ennemi visible dans le petit cercle.
+- **Fin de manche** : `NoteMatchWinner` nomme le gagnant dans
+  `FormatMatchCounters` (`winner ...`) ; les compteurs existants restent
+  inchangés. Détail : `04_SURVIVAL_VEHICLES_AND_ITEMS.md` §10,
+  `05_TEAMPLAY_AND_DEBUG_TOOLS.md` §1.5 et `TEST_VENDREDI.md` bêta v2.3.0.

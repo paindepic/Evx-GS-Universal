@@ -92,6 +92,11 @@ namespace CustomBots
         Text += std::to_wstring(Summary.BTStopFailures).c_str();
         Text += L", budget ";
         Text += std::to_wstring(Summary.BudgetOverruns).c_str();
+        if (!Summary.WinnerName.IsEmpty())
+        {
+            Text += L", winner ";
+            Text += Summary.WinnerName;
+        }
         return Text;
     }
 

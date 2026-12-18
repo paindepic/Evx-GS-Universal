@@ -2,6 +2,8 @@
 
 #include "CustomBots/CustomBotsSurvival.h"
 
+#include <cmath>
+
 namespace CustomBots
 {
     bool ShouldShieldAfterKill(int32_t Kills, bool bHasShieldItem, float Shield, float MaxShield)
@@ -71,21 +73,99 @@ namespace CustomBots
         return bHasHealItem && Health > 0.0f && (Health <= HealthThreshold || Shield <= ShieldThreshold);
     }
 
-    bool ShouldRotateToStorm(const FVector& Location, const FVector& SafeCenter, float SafeRadius, bool bInStorm, float SecondsToShrink, float ReserveSeconds)
+    bool ShouldRotateToNextCircle(const FVector& Location, const FVector& NextCenter, float NextRadius, float SecondsToShrink,
+        float RunSpeed, float Buffer, bool bInStorm, bool bHasNextZone, float ReserveSeconds)
     {
         if (bInStorm)
         {
             return true;
         }
-        const float DX = Location.X - SafeCenter.X;
-        const float DY = Location.Y - SafeCenter.Y;
-        const bool bOutside = DX * DX + DY * DY > SafeRadius * SafeRadius;
-        return bOutside && SecondsToShrink >= 0.0f && SecondsToShrink <= ReserveSeconds;
+        if (!bHasNextZone || NextRadius <= 0.0f)
+        {
+            return false;
+        }
+        const float SafeRadius = NextRadius > Buffer ? NextRadius - Buffer : 0.0f;
+        const float DX = Location.X - NextCenter.X;
+        const float DY = Location.Y - NextCenter.Y;
+        const float Distance = std::sqrt(DX * DX + DY * DY);
+        if (Distance <= SafeRadius)
+        {
+            return false;
+        }
+        if (SecondsToShrink < 0.0f)
+        {
+            // Shrink time unknown: leave now rather than be caught outside.
+            return true;
+        }
+        const float Speed = RunSpeed > 50.0f ? RunSpeed : 50.0f;
+        const float Travel = (Distance - SafeRadius) / Speed + ReserveSeconds;
+        return Travel >= SecondsToShrink;
     }
 
-    bool ShouldFightInStorm(bool bNeedsRotation, bool bEnemyVisible, float EnemyDistance, float ContactDistance)
+    bool ShouldFightDuringRotation(bool bNeedsRotation, bool bInStorm, bool bLateOnZone, bool bEnemyInStorm, bool bEnemyVisible,
+        float EnemyDistance, float SelfHealth, float SelfShield, float EnemyHealth, float EnemyShield, float ContactDistance)
     {
-        return bNeedsRotation && bEnemyVisible && EnemyDistance >= 0.0f && EnemyDistance <= ContactDistance;
+        if (!bNeedsRotation || !bEnemyVisible || bInStorm || bLateOnZone || bEnemyInStorm)
+        {
+            return false;
+        }
+        if (EnemyDistance < 0.0f || EnemyDistance > ContactDistance || EnemyHealth <= 0.0f)
+        {
+            return false;
+        }
+        return SelfHealth + SelfShield >= EnemyHealth + EnemyShield;
+    }
+
+    bool ShouldHealBeforeRotation(bool bInStorm, float Health, float Shield, bool bHasHealItem, float HealthThreshold)
+    {
+        return !bInStorm && bHasHealItem && Health > 0.0f && (Health <= HealthThreshold || Shield <= 20.0f);
+    }
+
+    bool IsEndgameCircle(float NextRadius, bool bHasNextZone, int32_t AlivePlayers)
+    {
+        if (AlivePlayers > 0 && AlivePlayers <= 10)
+        {
+            return true;
+        }
+        return bHasNextZone && NextRadius > 0.0f && NextRadius <= 4500.0f;
+    }
+
+    float EffectiveRegroupRadius(bool bEndgameCircle, float ConfiguredRadius)
+    {
+        const float Clamped = ConfiguredRadius < 500.0f ? 500.0f : ConfiguredRadius > 10000.0f ? 10000.0f : ConfiguredRadius;
+        return bEndgameCircle ? (Clamped < 1400.0f ? Clamped : 1400.0f) : Clamped;
+    }
+
+    bool ShouldHoldEndgamePosition(bool bEndgameCircle, bool bInStorm, bool bNeedsRotation)
+    {
+        return bEndgameCircle && !bInStorm && !bNeedsRotation;
+    }
+
+    FVector EndgameHoldPosition(const FVector& Center, float Radius, const FVector& Location, uint32_t Seed, int32_t BotIndex, bool bHasZone)
+    {
+        if (!bHasZone || Radius <= 0.0f)
+        {
+            return Location;
+        }
+        const float DX = Location.X - Center.X;
+        const float DY = Location.Y - Center.Y;
+        if (DX * DX + DY * DY <= Radius * Radius * 0.25f)
+        {
+            return Location;
+        }
+        uint32_t Hash = Seed ^ (static_cast<uint32_t>(BotIndex) * 2654435761u);
+        Hash ^= Hash >> 16;
+        Hash *= 2246822519u;
+        Hash ^= Hash >> 13;
+        const float Angle = static_cast<float>(Hash & 0xFFFFu) * (6.2831853f / 65536.0f);
+        const float Fraction = 0.25f + static_cast<float>((Hash >> 16) & 0xFFu) * (0.15f / 255.0f);
+        return FVector(Center.X + std::cos(Angle) * Radius * Fraction, Center.Y + std::sin(Angle) * Radius * Fraction, Location.Z);
+    }
+
+    float EndgameLookYaw(float Now, float BaseYaw, uint32_t Seed, int32_t BotIndex)
+    {
+        const float Phase = static_cast<float>((Seed + static_cast<uint32_t>(BotIndex) * 37u) % 360u) * (3.14159265f / 180.0f);
+        return BaseYaw + std::sin(Now * 0.55f + Phase) * 70.0f;
     }
 
     bool ShouldEngageUnarmedDuel(bool bSelfArmed, bool bOtherArmed, float Distance, float MaxDistance)
@@ -111,6 +191,20 @@ namespace CustomBots
     bool ShouldBuildEndgameTarp(int32_t StormPhase, float Health, bool bBeingShot, bool bNeedsRotation, bool bConfigEnabled, int32_t MinPhase)
     {
         return bConfigEnabled && StormPhase >= MinPhase && !bNeedsRotation && (Health < 60.0f || bBeingShot);
+    }
+
+    bool ShouldBuildEndgameDefense(bool bEndgameCircle, int32_t StormPhase, float Health, bool bBeingShot, bool bEnemyVisible,
+        float EnemyDistance, bool bNeedsRotation, bool bConfigEnabled, int32_t MinPhase, int32_t Materials, float DefendDistance)
+    {
+        if (!bConfigEnabled || bNeedsRotation || Materials <= 0)
+        {
+            return false;
+        }
+        if (ShouldBuildEndgameTarp(StormPhase, Health, bBeingShot, bNeedsRotation, bConfigEnabled, MinPhase))
+        {
+            return true;
+        }
+        return bEndgameCircle && bEnemyVisible && EnemyDistance >= 0.0f && EnemyDistance <= DefendDistance;
     }
 
     EVehicleKind ChooseVehicleKind(float DistanceToSafeZone, bool bOnWater, bool bHasQuadcrasher, bool bHasHoverboard, bool bHasMobileBubble, bool bHasMotorboat, bool bHasCar, float MinDistance)
@@ -141,6 +235,39 @@ namespace CustomBots
             return EVehicleKind::MobileBubble;
         }
         return EVehicleKind::None;
+    }
+
+    bool ShouldAbandonStuckVehicle(float SecondsWithoutProgress, float MovedDistance, float StuckSeconds, float MinProgress)
+    {
+        const float Limit = StuckSeconds > 0.0f ? StuckSeconds : 2.0f;
+        return SecondsWithoutProgress >= Limit && MovedDistance < MinProgress;
+    }
+
+    bool IsSafeVehicleExitGround(float HeightDelta, float MaxDrop)
+    {
+        return HeightDelta >= -MaxDrop && HeightDelta <= MaxDrop;
+    }
+
+    bool IsWaterContext(bool bHasGround, float GroundDrop, float DryGroundDrop)
+    {
+        return !bHasGround || GroundDrop > DryGroundDrop;
+    }
+
+    int32_t ShareAmmoCount(int32_t MyHeld, int32_t MyReserveTarget, int32_t MateHeld, bool bMateHasWeapon, bool bSafe)
+    {
+        if (!bSafe || !bMateHasWeapon)
+        {
+            return 0;
+        }
+        const int32_t MateGoal = MyReserveTarget > 0 ? MyReserveTarget / 2 : 40;
+        const int32_t Excess = MyHeld - MyReserveTarget;
+        const int32_t Needed = MateGoal - MateHeld;
+        return Excess > 0 && Needed > 0 ? (Excess < Needed ? Excess : Needed) : 0;
+    }
+
+    int32_t ShareHealCount(int32_t MyCount, bool bMateNeedsHeal, bool bSafe)
+    {
+        return bSafe && bMateNeedsHeal && MyCount > 1 ? 1 : 0;
     }
 
     EUtilityKind ChooseUtility(bool bNeedsRotation, bool bNeedsEscape, bool bEnemyNearby, bool bEnemyIsPlayer, bool bTeamFight,

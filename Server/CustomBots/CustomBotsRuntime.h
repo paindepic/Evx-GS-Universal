@@ -37,6 +37,8 @@ namespace CustomBots
     void NoteStormDamage();
     // A bot eliminated by the storm (its death cause is OutsideSafeZone), counted for the match summary.
     void NoteStormDeath();
+    // The match's winning player or bot name, shown in the end-of-match summary.
+    void NoteMatchWinner(const FString& Name);
 
     // The match's build seed: bots_config.json buildSeed mixed with a random part chosen at match init, so each match
     // gives every bot new building patterns and engagement choices.

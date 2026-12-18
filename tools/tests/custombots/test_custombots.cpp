@@ -602,11 +602,6 @@ namespace
         Check(!ShouldRetreatForHeal(20.0f, 0.0f, false, 40.0f, 0.0f), "no retreat without heal item", __LINE__);
         Check(!ShouldRetreatForHeal(0.0f, 0.0f, true, 40.0f, 0.0f), "no retreat dead", __LINE__);
 
-        Check(ShouldFightInStorm(true, true, 500.0f, 600.0f), "storm contact fight", __LINE__);
-        Check(!ShouldFightInStorm(true, true, 700.0f, 600.0f), "storm far enemy run", __LINE__);
-        Check(!ShouldFightInStorm(true, false, 100.0f, 600.0f), "storm no sight run", __LINE__);
-        Check(!ShouldFightInStorm(false, true, 100.0f, 600.0f), "no rotation no storm fight", __LINE__);
-
         Check(ShouldEngageUnarmedDuel(false, false, 500.0f, 600.0f), "unarmed duel in range", __LINE__);
         Check(!ShouldEngageUnarmedDuel(true, false, 500.0f, 600.0f), "unarmed duel self armed", __LINE__);
         Check(!ShouldEngageUnarmedDuel(false, true, 500.0f, 600.0f), "unarmed duel other armed", __LINE__);
@@ -622,12 +617,6 @@ namespace
         Check(ShouldDeferDowned(7.0f, 3000.0f, 1500.0f, 8000.0f, 8.0f, 20.0f), "downed short grace", __LINE__);
         Check(!ShouldDeferDowned(8.0f, 3000.0f, 1500.0f, 8000.0f, 8.0f, 20.0f), "downed short grace ends", __LINE__);
         Check(!ShouldDeferDowned(1.0f, 8000.0f, 1500.0f, 8000.0f, 8.0f, 20.0f), "downed no reviver", __LINE__);
-
-        Check(ShouldRotateToStorm(FVector(0.0f, 0.0f, 0.0f), FVector(0.0f, 0.0f, 0.0f), 1000.0f, true, -1.0f, 15.0f), "storm inside", __LINE__);
-        Check(ShouldRotateToStorm(FVector(2000.0f, 0.0f, 0.0f), FVector(0.0f, 0.0f, 0.0f), 1000.0f, false, 15.0f, 15.0f), "storm shrink due", __LINE__);
-        Check(!ShouldRotateToStorm(FVector(2000.0f, 0.0f, 0.0f), FVector(0.0f, 0.0f, 0.0f), 1000.0f, false, 16.0f, 15.0f), "storm shrink later", __LINE__);
-        Check(!ShouldRotateToStorm(FVector(1000.0f, 0.0f, 0.0f), FVector(0.0f, 0.0f, 0.0f), 1000.0f, false, 1.0f, 15.0f), "storm at edge is inside", __LINE__);
-        Check(!ShouldRotateToStorm(FVector(2000.0f, 0.0f, 0.0f), FVector(0.0f, 0.0f, 0.0f), 1000.0f, false, -1.0f, 15.0f), "storm no shrink time", __LINE__);
 
         Check(ShouldBuildEndgameTarp(2, 50.0f, false, false, true, 2), "tarp low health", __LINE__);
         Check(ShouldBuildEndgameTarp(3, 100.0f, true, false, true, 2), "tarp being shot", __LINE__);
@@ -1451,6 +1440,125 @@ void TestPass2ResourcesLootSquad()
     Check(Near(StuckRecoveryDelay(true, false, false) + 0.8f + 1.2f, 3.5f) && Near(StuckRecoveryDelay(false, false, true) + 0.8f + 1.2f, 4.5f), "abandon after 3.5 to 4.5 s", __LINE__);
 }
 
+void TestPass3EndgameVehicles()
+{
+    using namespace CustomBots;
+
+    // Next circle: inside the buffered next circle no rotation, outside it leaves when travel at sprint speed plus the
+    // 15 s reserve no longer fits before the shrink ends, and always when already in the storm.
+    const FVector NextCenter(0.0f, 0.0f, 0.0f);
+    Check(!ShouldRotateToNextCircle(FVector(600.0f, 0.0f, 0.0f), NextCenter, 1000.0f, 1.0f, 400.0f, 100.0f, false, true, 15.0f),
+        "next circle inside buffered edge stays", __LINE__);
+    Check(!ShouldRotateToNextCircle(FVector(1300.0f, 0.0f, 0.0f), NextCenter, 1000.0f, 20.0f, 400.0f, 100.0f, false, true, 15.0f),
+        "next circle enough time waits", __LINE__);
+    Check(ShouldRotateToNextCircle(FVector(1300.0f, 0.0f, 0.0f), NextCenter, 1000.0f, 16.0f, 400.0f, 100.0f, false, true, 15.0f),
+        "next circle travel plus reserve due", __LINE__);
+    Check(ShouldRotateToNextCircle(FVector(0.0f, 0.0f, 0.0f), NextCenter, 1000.0f, 100.0f, 400.0f, 100.0f, true, true, 15.0f),
+        "next circle in storm rotates now", __LINE__);
+    Check(ShouldRotateToNextCircle(FVector(1300.0f, 0.0f, 0.0f), NextCenter, 1000.0f, -1.0f, 400.0f, 100.0f, false, true, 15.0f),
+        "next circle unknown shrink leaves now", __LINE__);
+    Check(!ShouldRotateToNextCircle(FVector(1300.0f, 0.0f, 0.0f), NextCenter, 1000.0f, 1.0f, 400.0f, 100.0f, false, false, 15.0f),
+        "next circle absent no rotation", __LINE__);
+
+    // Storm over fight: no fight in the storm, late on the zone, against an enemy in the storm, on a losing or far
+    // exchange; only a visible contact outside the storm while not losing is fought during a rotation.
+    Check(!ShouldFightDuringRotation(false, false, false, false, true, 300.0f, 100.0f, 50.0f, 50.0f, 0.0f, 600.0f),
+        "no rotation no rotation fight", __LINE__);
+    Check(!ShouldFightDuringRotation(true, true, false, false, true, 300.0f, 100.0f, 50.0f, 50.0f, 0.0f, 600.0f),
+        "in storm runs", __LINE__);
+    Check(!ShouldFightDuringRotation(true, false, true, false, true, 300.0f, 100.0f, 50.0f, 50.0f, 0.0f, 600.0f),
+        "late on zone runs", __LINE__);
+    Check(!ShouldFightDuringRotation(true, false, false, true, true, 300.0f, 100.0f, 50.0f, 50.0f, 0.0f, 600.0f),
+        "enemy in storm runs", __LINE__);
+    Check(!ShouldFightDuringRotation(true, false, false, false, true, 800.0f, 100.0f, 50.0f, 50.0f, 0.0f, 600.0f),
+        "far enemy runs", __LINE__);
+    Check(!ShouldFightDuringRotation(true, false, false, false, true, 300.0f, 40.0f, 0.0f, 80.0f, 50.0f, 600.0f),
+        "losing exchange runs", __LINE__);
+    Check(!ShouldFightDuringRotation(true, false, false, false, false, 300.0f, 100.0f, 50.0f, 50.0f, 0.0f, 600.0f),
+        "no sight runs", __LINE__);
+    Check(ShouldFightDuringRotation(true, false, false, false, true, 300.0f, 100.0f, 50.0f, 50.0f, 0.0f, 600.0f),
+        "winning contact fight during rotation", __LINE__);
+
+    // Heal before rotation in the safe zone when hurt or shield empty; never in the storm or without an item.
+    Check(ShouldHealBeforeRotation(false, 45.0f, 0.0f, true, 50.0f), "hurt heals before rotation", __LINE__);
+    Check(ShouldHealBeforeRotation(false, 100.0f, 0.0f, true, 50.0f), "missing shield heals before rotation", __LINE__);
+    Check(!ShouldHealBeforeRotation(false, 100.0f, 50.0f, true, 50.0f), "healthy leaves", __LINE__);
+    Check(!ShouldHealBeforeRotation(true, 45.0f, 0.0f, true, 50.0f), "in storm runs before heal", __LINE__);
+    Check(!ShouldHealBeforeRotation(false, 45.0f, 0.0f, false, 50.0f), "no heal item leaves", __LINE__);
+
+    // Final circle: small next circle or ten players left; tighter squad radius; hold position and angle sweep.
+    Check(IsEndgameCircle(3000.0f, true, 30), "small next circle is endgame", __LINE__);
+    Check(IsEndgameCircle(20000.0f, false, 6), "few alive is endgame", __LINE__);
+    Check(!IsEndgameCircle(9000.0f, true, 30), "large circle early is not endgame", __LINE__);
+    Check(!IsEndgameCircle(0.0f, false, 30), "no circle no endgame", __LINE__);
+    Check(Near(EffectiveRegroupRadius(true, 2500.0f), 1400.0f), "endgame regroup radius tightens", __LINE__);
+    Check(Near(EffectiveRegroupRadius(true, 900.0f), 900.0f), "endgame regroup keeps smaller radius", __LINE__);
+    Check(Near(EffectiveRegroupRadius(false, 2500.0f), 2500.0f), "normal regroup radius kept", __LINE__);
+    Check(ShouldHoldEndgamePosition(true, false, false), "endgame idle holds", __LINE__);
+    Check(!ShouldHoldEndgamePosition(true, true, false), "endgame in storm does not hold", __LINE__);
+    Check(!ShouldHoldEndgamePosition(true, false, true), "endgame rotating does not hold", __LINE__);
+    Check(!ShouldHoldEndgamePosition(false, false, false), "outside endgame does not hold", __LINE__);
+
+    const FVector ZoneCenter(0.0f, 0.0f, 0.0f);
+    const FVector Inner(100.0f, 0.0f, 10.0f);
+    const FVector Outside(1800.0f, 0.0f, 20.0f);
+    const FVector InnerHold = EndgameHoldPosition(ZoneCenter, 2000.0f, Inner, 7u, 3, true);
+    Check(Near(InnerHold.X, Inner.X) && Near(InnerHold.Y, Inner.Y) && Near(InnerHold.Z, Inner.Z), "endgame inner cover kept", __LINE__);
+    const FVector HoldA = EndgameHoldPosition(ZoneCenter, 2000.0f, Outside, 7u, 3, true);
+    const FVector HoldARep = EndgameHoldPosition(ZoneCenter, 2000.0f, Outside, 7u, 3, true);
+    const FVector HoldB = EndgameHoldPosition(ZoneCenter, 2000.0f, Outside, 7u, 4, true);
+    const float HoldRadius = std::sqrt(HoldA.X * HoldA.X + HoldA.Y * HoldA.Y);
+    Check(HoldRadius >= 500.0f && HoldRadius <= 801.0f, "endgame hold spot inside circle", __LINE__);
+    Check(Near(HoldA.X, HoldARep.X) && Near(HoldA.Y, HoldARep.Y), "endgame hold deterministic", __LINE__);
+    Check(!Near(HoldA.X, HoldB.X) || !Near(HoldA.Y, HoldB.Y), "endgame hold spreads bots", __LINE__);
+    Check(Near(HoldA.Z, Outside.Z), "endgame hold keeps height", __LINE__);
+    const FVector NoZoneHold = EndgameHoldPosition(ZoneCenter, 2000.0f, Outside, 7u, 3, false);
+    Check(Near(NoZoneHold.X, Outside.X) && Near(NoZoneHold.Y, Outside.Y), "endgame hold without zone stays", __LINE__);
+    const float YawA = EndgameLookYaw(0.0f, 30.0f, 0u, 0);
+    const float YawB = EndgameLookYaw(2.0f, 30.0f, 0u, 0);
+    Check(Near(YawA, 30.0f), "endgame look starts at base yaw", __LINE__);
+    Check(std::fabs(YawB - 30.0f) <= 70.001f && !Near(YawA, YawB), "endgame look sweeps angles", __LINE__);
+
+    // Endgame defensive build: visible enemy close inside the small circle, never while rotating or without materials.
+    Check(ShouldBuildEndgameDefense(true, 1, 100.0f, false, true, 3000.0f, false, true, 2, 200, 4500.0f), "endgame defense builds on close enemy", __LINE__);
+    Check(!ShouldBuildEndgameDefense(true, 1, 100.0f, false, true, 5000.0f, false, true, 2, 200, 4500.0f), "endgame defense far enemy no build", __LINE__);
+    Check(!ShouldBuildEndgameDefense(true, 1, 100.0f, false, true, 3000.0f, true, true, 2, 200, 4500.0f), "endgame defense no build while rotating", __LINE__);
+    Check(!ShouldBuildEndgameDefense(true, 1, 100.0f, false, true, 3000.0f, false, true, 2, 0, 4500.0f), "endgame defense no materials no build", __LINE__);
+    Check(ShouldBuildEndgameDefense(false, 3, 50.0f, false, false, -1.0f, false, true, 2, 200, 4500.0f), "low health tarp still builds", __LINE__);
+
+    // Vehicles: water context, Car over Motorboat on land, stuck > 2 s leaves, safe exit ground only.
+    Check(IsWaterContext(false, 0.0f, 250.0f), "missing ground is water", __LINE__);
+    Check(IsWaterContext(true, 400.0f, 250.0f), "deep ground drop is water", __LINE__);
+    Check(!IsWaterContext(true, 90.0f, 250.0f), "ground under feet is dry", __LINE__);
+    Check(ChooseVehicleKind(30000.0f, false, false, false, false, true, true, 20000.0f) == EVehicleKind::Car, "car before boat on land", __LINE__);
+    Check(ChooseVehicleKind(30000.0f, false, false, false, false, true, false, 20000.0f) == EVehicleKind::None, "boat ignored on land", __LINE__);
+    Check(ShouldAbandonStuckVehicle(2.0f, 50.0f, 2.0f, 200.0f), "stuck 2 s leaves", __LINE__);
+    Check(!ShouldAbandonStuckVehicle(1.9f, 50.0f, 2.0f, 200.0f), "stuck 1.9 s still drives", __LINE__);
+    Check(!ShouldAbandonStuckVehicle(3.0f, 200.0f, 2.0f, 200.0f), "moving vehicle keeps going", __LINE__);
+    Check(IsSafeVehicleExitGround(120.0f, 350.0f), "near ground exit safe", __LINE__);
+    Check(!IsSafeVehicleExitGround(-400.0f, 350.0f), "deep drop exit refused", __LINE__);
+    Check(!IsSafeVehicleExitGround(400.0f, 350.0f), "high wall exit refused", __LINE__);
+
+    // Squad sharing: only surplus above own reserve, only for a mate with a matching weapon, only when safe; one heal
+    // item kept for self.
+    Check(ShareAmmoCount(150, 80, 0, true, true) == 40, "ammo shares needed up to half reserve", __LINE__);
+    Check(ShareAmmoCount(150, 80, 20, true, true) == 20, "ammo fills mate to half reserve", __LINE__);
+    Check(ShareAmmoCount(100, 80, 0, true, true) == 20, "ammo shares only surplus", __LINE__);
+    Check(ShareAmmoCount(70, 80, 20, true, true) == 0, "ammo under own reserve no share", __LINE__);
+    Check(ShareAmmoCount(150, 80, 20, false, true) == 0, "ammo no matching mate weapon", __LINE__);
+    Check(ShareAmmoCount(150, 80, 20, true, false) == 0, "ammo unsafe no share", __LINE__);
+    Check(ShareHealCount(2, true, true) == 1, "heal shares one spare", __LINE__);
+    Check(ShareHealCount(1, true, true) == 0, "heal last item kept", __LINE__);
+    Check(ShareHealCount(2, false, true) == 0, "heal healthy mate no share", __LINE__);
+    Check(ShareHealCount(2, true, false) == 0, "heal unsafe no share", __LINE__);
+
+    // Match summary winner remains appended only when recorded (empty format unchanged above).
+    FMatchSummary Won;
+    Won.WinnerName = FString(L"BotA");
+    const std::wstring WonText = FormatMatchCounters(Won).ToStdString();
+    Check(WonText.find(L", winner BotA") != std::wstring::npos, "summary names the winner", __LINE__);
+}
+
 int main()
 {
     TestTypesAndBrain();
@@ -1467,6 +1575,7 @@ int main()
     TestCompatRules();
     TestPlayerCombatAndTakeover();
     TestPass2ResourcesLootSquad();
+    TestPass3EndgameVehicles();
     if (Failures == 0)
     {
         std::printf("CustomBots tests OK\n");

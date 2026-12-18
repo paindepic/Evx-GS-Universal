@@ -841,3 +841,22 @@ Vérification locale : `CustomBotsCombat.cpp` compilé avec g++ (`ShouldAllowBui
 `ShouldStartBuildFight`, `HasLiveMemory` vivante/morte) ; JSON de config valide.
 La détection réelle des gardes, leur mort et le ramassage des armes sont à
 confirmer en boot 12.00.
+
+## Passe 3 (v2.3.0) — combat de fin de partie et priorité tempête
+
+- **Priorité tempête** : pendant une rotation, `ShouldFightDuringRotation`
+  n'autorise qu'un ennemi visible au contact (`stormContactDistance`), hors
+  tempête, sans retard de zone et avec PV + bouclier du bot >= ceux de
+  l'ennemi ; sinon le bot court. `RangeAttack` abandonne une cible entrée
+  dans la tempête tant que le bot est en sécurité et interdit le rush pompe
+  quand le bot ou la cible est dans la tempête.
+- **Défense de fin de partie** : `ShouldBuildEndgameDefense` (tarp existant
+  trois murs + toit, ou ennemi visible à moins de `buildFightTriggerDistance`
+  dans un cercle de fin de partie) déclenche `CustomBotsEndgameTarp`, hors
+  rotation et avec matériaux ; la boîte de retraite critique et les rampes/
+  murs du build fight restent inchangés. En fin de partie, `CustomBotsCriticalRetreat`
+  relève ses seuils à 60 PV et 30 bouclier pour soigner avant le duel
+  suivant ; le bot ne construit jamais dans la même case qu'un coéquipier.
+- **Vérification** : logique pure couverte par `TestPass3EndgameVehicles` dans
+  le test portable ; compilation MSVC via CI et comportement en jeu non
+  vérifiés ici.

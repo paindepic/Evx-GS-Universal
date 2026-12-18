@@ -581,6 +581,12 @@ public:
     // go into the inventory; the bot keeps them, and drops them on death as a player does).
     void OnResourcesHarvested(ABuildingSMActor* Building, UFortItemDefinition* ResourceItem, int32_t Count, bool bDestroyed);
     int32_t GetMaterialCount() const { return Materials[0] + Materials[1] + Materials[2]; }
+    // What the bot holds of one ammo type (CustomBots squad sharing reads a teammate's reserve).
+    int32_t GetAmmoHeld(UFortItemDefinition* Definition) const
+    {
+        const int32_t* const Found = Definition ? Ammo.Find(Definition) : nullptr;
+        return Found ? *Found : 0;
+    }
 
     // Squads (duos and squads playlists): Battle Royale's DBNO for a bot. A hit that would take it out while a teammate
     // is still standing downs it instead: a bot's hit through Core's damage (FCoreAthenaBotManager::ApplyBotDamage,
@@ -909,9 +915,14 @@ private:
     bool CustomBotsCriticalRetreat(float Now);
     // CustomBots Lot C: low endgame shelter (walls and a roof) in the final circles when low or under fire.
     bool CustomBotsEndgameTarp(float Now);
-    // CustomBots Lot C: vehicle for a long storm rotation (ChooseVehicleKind, vehicleMinDistance): heads for a nearby
-    // Quadcrasher, Driftboard, Baller or Motorboat and gets in (CustomBotsUseVehicle), then drives it towards the next
-    // circle and gets out (CustomBotsVehicleTick, called every frame while bCustomDriving).
+    // CustomBots pass 3: drops surplus ammo or a heal item beside a nearby hurt teammate when out of combat.
+    bool CustomBotsShareTick(float Now);
+    // True when a carried consumable would restore missing health or shield now (critical retreat and heal before rotation).
+    bool HasUsefulHealingItem() const;
+    // CustomBots Lot C: vehicle for a long storm rotation or a long hunt (ChooseVehicleKind, vehicleMinDistance): heads
+    // for a nearby Quadcrasher, Car, Driftboard, Baller or Motorboat and gets in (CustomBotsUseVehicle), then drives it
+    // towards the next circle or the enemy and gets out on safe ground (CustomBotsVehicleTick, called every frame while
+    // bCustomDriving).
     bool CustomBotsUseVehicle(float Now);
     bool CustomBotsVehicleTick(float Now, float DeltaSeconds);
     void CustomBotsResetVehicle();
@@ -1154,6 +1165,9 @@ private:
     float LastCustomTurboBuildAt = -100.0f;
     int32_t CustomRampFloors = 0;
     float NextCustomTarpAt = 0.0f;
+    // CustomBots pass 3: a hurt bot in the safe zone heals before starting its rotation (Heal stays allowed in Storm).
+    bool bCustomHealBeforeRotation = false;
+    float NextCustomShareAt = 0.0f;
     // CustomBots gunfire reaction: the shooter heard inside shotReactionRadius, offered by the runtime.
     TWeakObjectPtr<AFortPawn> CustomHeardTarget;
     // CustomBots first-hit defensive wall (combat.turboBuildDefensive): the wall built, its attacker and rebuild state.
@@ -1176,6 +1190,8 @@ private:
     float NextCustomVehicleSearch = 0.0f;
     FVector CustomVehicleProgressLocation;
     float CustomVehicleProgressAt = 0.0f;
+    bool bCustomVehicleForHunt = false;
+    float NextCustomVehicleExitAt = 0.0f;
     // CustomBots box edit: the window wall the bot edited, the solid class to put back (resetEdits), and the timers.
     TWeakObjectPtr<AActor> CustomEditedWall;
     UClass* CustomEditedWallSolidClass = nullptr;
