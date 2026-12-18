@@ -49,6 +49,16 @@ namespace
         bool bActive = false;
         float LastReactionLogAt = -1000.0f;
         TWeakObjectPtr<AFortPawn> LastReactionLogSource;
+        // Pass 4: season objective (chosen at first bind, then followed by the brain and marked done in the summary).
+        CustomBots::FSeasonObjectiveState Objective;
+        int32_t ObjectiveStartKills = 0;
+        int32_t ObjectiveStartPickedUp = 0;
+        int32_t ObjectiveStartChests = 0;
+        float ObjectiveDamage = 0.0f;
+        bool bObjectiveNotified = false;
+        bool bWasInStorm = false;
+        bool bHasObjectiveLocation = false;
+        FVector ObjectiveLocation;
     };
 
     struct FRuntimeState
@@ -858,6 +868,97 @@ namespace
             bNeedsRotation || bEndgameCircle);
         Snapshot.bHarvestTargetAvailable = Snapshot.bNeedsMaterials && !Snapshot.bEnemyVisible;
 
+        // Pass 4: season objective progress from the live counters and the objective as a brain goal of its own.
+        if (Runtime.Objective.Objective != CustomBots::ESeasonObjective::None && !Runtime.Objective.bComplete)
+        {
+            int32_t Progress = Runtime.Objective.Progress;
+            switch (Runtime.Objective.Objective)
+            {
+            case CustomBots::ESeasonObjective::Eliminations:
+                Progress = Bot.GetKills() - Runtime.ObjectiveStartKills;
+                break;
+            case CustomBots::ESeasonObjective::Damage:
+                Progress = static_cast<int32_t>(Runtime.ObjectiveDamage);
+                break;
+            case CustomBots::ESeasonObjective::Pickup:
+                Progress = Bot.GetPickedUpItems() - Runtime.ObjectiveStartPickedUp;
+                break;
+            case CustomBots::ESeasonObjective::Chest:
+                Progress = Bot.GetContainersSearched() - Runtime.ObjectiveStartChests;
+                break;
+            case CustomBots::ESeasonObjective::StormSurvived:
+                Runtime.bWasInStorm = Runtime.bWasInStorm || Snapshot.bInStorm;
+                Progress = Runtime.bWasInStorm && !Snapshot.bInStorm ? 1 : 0;
+                break;
+            case CustomBots::ESeasonObjective::NamedPOI:
+                if (Snapshot.bHasPOI)
+                {
+                    Runtime.ObjectiveLocation = Snapshot.POILocation;
+                    Runtime.bHasObjectiveLocation = true;
+                }
+                Progress = Runtime.bHasObjectiveLocation && Dist3D(Location, Runtime.ObjectiveLocation) <= 1500.0f ? 1 : 0;
+                break;
+            default:
+                break;
+            }
+            CustomBots::SetSeasonObjectiveProgress(Runtime.Objective, Progress);
+            if (CustomBots::IsSeasonObjectiveComplete(Runtime.Objective) && !Runtime.bObjectiveNotified)
+            {
+                Runtime.bObjectiveNotified = true;
+                ++GRuntime.Summary.ObjectivesCompleted;
+                const int32_t ObjectiveIndex = static_cast<int32_t>(Runtime.Objective.Objective);
+                if (ObjectiveIndex > 0 && ObjectiveIndex < static_cast<int32_t>(CustomBots::ESeasonObjective::Count))
+                {
+                    ++GRuntime.Summary.ObjectiveCompletions[ObjectiveIndex];
+                }
+                // Visible console toast, capped so a match with 99 bots never spams the log.
+                if (GRuntime.Summary.ObjectivesCompleted <= 12)
+                {
+                    Log::Warning(L"CustomBots: {} completed its {} objective ({}/{})", *Bot.GetBotName(),
+                        CustomBots::SeasonObjectiveName(Runtime.Objective.Objective), Runtime.Objective.Progress, Runtime.Objective.Target);
+                }
+            }
+        }
+        if (Runtime.Objective.Objective != CustomBots::ESeasonObjective::None && !Runtime.Objective.bComplete)
+        {
+            switch (Runtime.Objective.Objective)
+            {
+            case CustomBots::ESeasonObjective::NamedPOI:
+                if (Runtime.bHasObjectiveLocation)
+                {
+                    Snapshot.bHasPOI = true;
+                    Snapshot.POILocation = Runtime.ObjectiveLocation;
+                    Snapshot.bPursueObjective = true;
+                    Snapshot.ObjectiveState = CustomBots::EBrainState::TravelToPOI;
+                }
+                break;
+            case CustomBots::ESeasonObjective::Chest:
+                if (Snapshot.bContainerNearby)
+                {
+                    Snapshot.bPursueObjective = true;
+                    Snapshot.ObjectiveState = CustomBots::EBrainState::Search;
+                }
+                break;
+            case CustomBots::ESeasonObjective::Pickup:
+                if (Snapshot.bLootNearby)
+                {
+                    Snapshot.bPursueObjective = true;
+                    Snapshot.ObjectiveState = CustomBots::EBrainState::Loot;
+                }
+                break;
+            case CustomBots::ESeasonObjective::Eliminations:
+            case CustomBots::ESeasonObjective::Damage:
+                if (Snapshot.bEnemyPresent || Snapshot.bEnemyVisible)
+                {
+                    Snapshot.bPursueObjective = true;
+                    Snapshot.ObjectiveState = CustomBots::EBrainState::Hunt;
+                }
+                break;
+            default:
+                break;
+            }
+        }
+
         const CustomBots::EBrainState Previous = Runtime.Brain.State;
         const CustomBots::EBrainState Next = CustomBots::ChooseState(Snapshot, Runtime.Brain);
         const wchar_t* const DisplayName = DebugStateLabel(Snapshot, Runtime.Combat, Config, Now, Alive, Next);
@@ -1049,6 +1150,20 @@ namespace CustomBots
                 ++GRuntime.Summary.BotsCreated;
                 // Spread the bots over the interval: index % 8 starts in its own eighth.
                 Runtime.Brain.NextThinkAt = Now + static_cast<float>(Index % 8) * (Interval * 0.125f);
+                // Pass 4: pick a season objective. The build's season is not exposed to the server as a version
+                // number here, so the balanced Unknown pool is used; ChooseSeasonObjective carries each season's mix
+                // for callers that know the build (10.40, 12.41, 13.40, 14.60).
+                Runtime.Objective = CustomBots::FSeasonObjectiveState();
+                Runtime.Objective.Objective = CustomBots::ChooseSeasonObjective(CustomBots::ESeason::Unknown, GRuntime.MatchSeed, Bot->GetBotIndex());
+                Runtime.Objective.Target = CustomBots::SeasonObjectiveTarget(CustomBots::ESeason::Unknown, Runtime.Objective.Objective);
+                Runtime.ObjectiveStartKills = Bot->GetKills();
+                Runtime.ObjectiveStartPickedUp = Bot->GetPickedUpItems();
+                Runtime.ObjectiveStartChests = Bot->GetContainersSearched();
+                Runtime.ObjectiveDamage = 0.0f;
+                Runtime.bObjectiveNotified = false;
+                Runtime.bWasInStorm = false;
+                Runtime.bHasObjectiveLocation = false;
+                ++GRuntime.Summary.ObjectivesChosen;
             }
             if (Now < Runtime.Brain.NextThinkAt)
             {
@@ -1106,6 +1221,21 @@ namespace CustomBots
         if (!Manager)
         {
             return;
+        }
+        // Pass 4: damage dealt by a bot counts for its Damage objective, even when the victim is a player or AI.
+        if (Attacker && Attacker != Victim && !Attacker->IsPendingKill() && !Attacker->bIsDying && !Attacker->IsDead())
+        {
+            if (FCoreAthenaBotController* const AttackerBot = Manager->FindBot(reinterpret_cast<const UObject*>(Attacker)))
+            {
+                if (FBotRuntime* const AttackerRuntime = FindRuntime(AttackerBot))
+                {
+                    if (AttackerRuntime->bActive && AttackerRuntime->bInitialized
+                        && AttackerRuntime->Objective.Objective == CustomBots::ESeasonObjective::Damage)
+                    {
+                        AttackerRuntime->ObjectiveDamage += Damage;
+                    }
+                }
+            }
         }
         FCoreAthenaBotController* const Bot = Manager->FindBot(reinterpret_cast<const UObject*>(Victim));
         if (!Bot)
@@ -1220,9 +1350,10 @@ namespace CustomBots
             const CustomBots::FMatchSummary& Summary = GRuntime.Summary;
             const FString States = CustomBots::FormatMatchStates(Summary);
             const FString Counters = CustomBots::FormatMatchCounters(Summary);
+            const FString Objectives = CustomBots::FormatMatchObjectives(Summary);
             const double AverageMs = CustomBots::MatchSummaryAverageMs(Summary);
-            Log::Info(L"CustomBots: match summary: {} bots, states [{}], {} brain updates, avg {:.3f} ms, max {:.3f} ms, {} deferred reports; counters: {}",
-                Summary.BotsCreated, *States, Summary.BrainUpdates, AverageMs, Summary.MaxMs, Summary.Deferred, *Counters);
+            Log::Info(L"CustomBots: match summary: {} bots, states [{}], {} brain updates, avg {:.3f} ms, max {:.3f} ms, {} deferred reports; objectives [{}]; counters: {}",
+                Summary.BotsCreated, *States, Summary.BrainUpdates, AverageMs, Summary.MaxMs, Summary.Deferred, *Objectives, *Counters);
         }
         ResetRuntime();
 #endif

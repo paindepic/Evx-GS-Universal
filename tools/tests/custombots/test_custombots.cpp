@@ -642,13 +642,12 @@ namespace
         Check(ChooseUtility(false, false, true, false, false, false, false, true, false, true) == EUtilityKind::Grappler, "utility grappler beats boogie on bots", __LINE__);
         Check(ChooseUtility(false, false, true, false, false, false, false, false, false, true) == EUtilityKind::None, "utility none", __LINE__);
 
-        Check(ShouldPlaceTrap(500.0f, true, 900.0f, true), "trap in range", __LINE__);
-        Check(!ShouldPlaceTrap(1200.0f, true, 900.0f, true), "trap out of range", __LINE__);
-        Check(!ShouldPlaceTrap(500.0f, false, 900.0f, true), "trap no item", __LINE__);
-        Check(!ShouldPlaceTrap(500.0f, true, 900.0f, false), "trap config off", __LINE__);
-        Check(ShouldPlaceTrap(50.0f, true, 20.0f, true), "trap min range", __LINE__);
-        Check(ShouldPlaceTrap(100.0f, true, 20.0f, true), "trap min range limit", __LINE__);
-        Check(!ShouldPlaceTrap(101.0f, true, 20.0f, true), "trap outside min range", __LINE__);
+        Check(ChooseTrapDecision(500.0f, true, true, 100.0f, false, 900.0f, 40.0f, true) == ETrapDecision::Rush, "trap in range", __LINE__);
+        Check(ChooseTrapDecision(1200.0f, true, false, 100.0f, false, 900.0f, 40.0f, true) == ETrapDecision::None, "trap out of range", __LINE__);
+        Check(ChooseTrapDecision(500.0f, false, true, 100.0f, false, 900.0f, 40.0f, true) == ETrapDecision::None, "trap no item", __LINE__);
+        Check(ChooseTrapDecision(500.0f, true, true, 100.0f, false, 900.0f, 40.0f, false) == ETrapDecision::None, "trap config off", __LINE__);
+        Check(ChooseTrapDecision(100.0f, true, true, 100.0f, false, 20.0f, 40.0f, true) == ETrapDecision::Rush, "trap min range", __LINE__);
+        Check(ChooseTrapDecision(101.0f, true, true, 100.0f, false, 20.0f, 40.0f, true) == ETrapDecision::None, "trap outside min range", __LINE__);
         Check(TrapKindOf(L"Trap_Floor_Damage_C") == ETrapKind::Floor, "trap floor kind", __LINE__);
         Check(TrapKindOf(L"Trap_Wall_Defender_Master_C") == ETrapKind::Wall, "trap wall kind", __LINE__);
         Check(TrapKindOf(L"trap_ceiling_fire_c") == ETrapKind::Ceiling, "trap ceiling kind", __LINE__);
@@ -1559,6 +1558,148 @@ void TestPass3EndgameVehicles()
     Check(WonText.find(L", winner BotA") != std::wstring::npos, "summary names the winner", __LINE__);
 }
 
+void TestPass4SeasonGameplay()
+{
+    using namespace CustomBots;
+
+    // Build-to-season mapping and names.
+    Check(SeasonOfBuild(10) == ESeason::Syndicate, "build 10.40 season", __LINE__);
+    Check(SeasonOfBuild(12) == ESeason::Phoebe, "build 12.41 season", __LINE__);
+    Check(SeasonOfBuild(13) == ESeason::Apollo, "build 13.40 season", __LINE__);
+    Check(SeasonOfBuild(14) == ESeason::Marvel, "build 14.60 season", __LINE__);
+    Check(SeasonOfBuild(99) == ESeason::Unknown, "unknown build season", __LINE__);
+    Check(std::wstring(SeasonName(ESeason::Apollo)) == std::wstring(L"13.40 apollo"), "season name", __LINE__);
+    Check(std::wstring(SeasonObjectiveName(ESeasonObjective::Chest)) == std::wstring(L"chest"), "objective name", __LINE__);
+
+    // Season objective targets and deterministic weighted choice: every season mixes all six goals.
+    Check(SeasonObjectiveTarget(ESeason::Syndicate, ESeasonObjective::Chest) == 2, "syndicate chest target", __LINE__);
+    Check(SeasonObjectiveTarget(ESeason::Phoebe, ESeasonObjective::Chest) == 3, "phoebe chest target", __LINE__);
+    Check(SeasonObjectiveTarget(ESeason::Marvel, ESeasonObjective::Eliminations) == 3, "marvel eliminations target", __LINE__);
+    Check(SeasonObjectiveTarget(ESeason::Apollo, ESeasonObjective::None) == 0, "none target", __LINE__);
+    for (const ESeason Season : { ESeason::Syndicate, ESeason::Phoebe, ESeason::Apollo, ESeason::Marvel, ESeason::Unknown })
+    {
+        bool Seen[static_cast<int32_t>(ESeasonObjective::Count)] = {};
+        for (int32_t Bot = 0; Bot < 100; ++Bot)
+        {
+            const ESeasonObjective First = ChooseSeasonObjective(Season, 0x1234u, Bot);
+            const ESeasonObjective Again = ChooseSeasonObjective(Season, 0x1234u, Bot);
+            Check(First == Again, "objective choice deterministic", __LINE__);
+            Check(First != ESeasonObjective::None && static_cast<int32_t>(First) < static_cast<int32_t>(ESeasonObjective::Count),
+                "objective choice valid", __LINE__);
+            Seen[static_cast<int32_t>(First)] = true;
+        }
+        for (int32_t Objective = static_cast<int32_t>(ESeasonObjective::Eliminations); Objective < static_cast<int32_t>(ESeasonObjective::Count); ++Objective)
+        {
+            Check(Seen[Objective], "season objective pool mixes all goals", __LINE__);
+        }
+    }
+    int32_t PhoebeChestCount = 0;
+    int32_t SyndicateChestCount = 0;
+    for (int32_t Bot = 0; Bot < 200; ++Bot)
+    {
+        PhoebeChestCount += ChooseSeasonObjective(ESeason::Phoebe, 0xCAFEu, Bot) == ESeasonObjective::Chest ? 1 : 0;
+        SyndicateChestCount += ChooseSeasonObjective(ESeason::Syndicate, 0xCAFEu, Bot) == ESeasonObjective::Chest ? 1 : 0;
+    }
+    Check(PhoebeChestCount > SyndicateChestCount, "phoebe favours chests", __LINE__);
+
+    // Objective progress: advance clamps and completes once, observed counters never go backwards.
+    FSeasonObjectiveState State;
+    State.Objective = ESeasonObjective::Chest;
+    State.Target = SeasonObjectiveTarget(ESeason::Phoebe, ESeasonObjective::Chest);
+    AdvanceSeasonObjective(State, -5);
+    Check(State.Progress == 0 && !IsSeasonObjectiveComplete(State), "objective ignores negative advance", __LINE__);
+    AdvanceSeasonObjective(State, 2);
+    Check(State.Progress == 2 && !IsSeasonObjectiveComplete(State), "objective partial progress", __LINE__);
+    SetSeasonObjectiveProgress(State, 1);
+    Check(State.Progress == 2, "objective progress never goes backwards", __LINE__);
+    AdvanceSeasonObjective(State, 5);
+    Check(State.Progress == 3 && State.bComplete && IsSeasonObjectiveComplete(State), "objective completes at target", __LINE__);
+    AdvanceSeasonObjective(State, 2);
+    Check(State.Progress == 3, "completed objective stays complete", __LINE__);
+    Check(!IsSeasonObjectiveComplete(FSeasonObjectiveState()), "none objective never completes", __LINE__);
+
+    // Loot order: weapon > ammo > heal > shield > material > season item, needed before unneeded.
+    Check(ClassifyLootCategory(true, true, true, true, true, true) == ELootCategory::Weapon, "loot weapon first", __LINE__);
+    Check(ClassifyLootCategory(false, true, true, true, true, true) == ELootCategory::Ammo, "loot ammo second", __LINE__);
+    Check(ClassifyLootCategory(false, false, true, true, true, true) == ELootCategory::Heal, "loot heal third", __LINE__);
+    Check(ClassifyLootCategory(false, false, false, true, true, true) == ELootCategory::Shield, "loot shield fourth", __LINE__);
+    Check(ClassifyLootCategory(false, false, false, false, true, true) == ELootCategory::Material, "loot material fifth", __LINE__);
+    Check(ClassifyLootCategory(false, false, false, false, false, true) == ELootCategory::SeasonItem, "loot season item last", __LINE__);
+    Check(ClassifyLootCategory(false, false, false, false, false, false) == ELootCategory::None, "loot none", __LINE__);
+    Check(std::wstring(LootCategoryName(ELootCategory::SeasonItem)) == std::wstring(L"season item"), "loot category name", __LINE__);
+    Check(SeasonLootPriority(ELootCategory::Weapon, true) < SeasonLootPriority(ELootCategory::Ammo, true), "priority weapon over ammo", __LINE__);
+    Check(SeasonLootPriority(ELootCategory::Ammo, true) < SeasonLootPriority(ELootCategory::Heal, true), "priority ammo over heal", __LINE__);
+    Check(SeasonLootPriority(ELootCategory::Heal, true) < SeasonLootPriority(ELootCategory::Shield, true), "priority heal over shield", __LINE__);
+    Check(SeasonLootPriority(ELootCategory::Shield, true) < SeasonLootPriority(ELootCategory::Material, true), "priority shield over material", __LINE__);
+    Check(SeasonLootPriority(ELootCategory::Material, true) < SeasonLootPriority(ELootCategory::SeasonItem, true), "priority material over season item", __LINE__);
+    Check(SeasonLootPriority(ELootCategory::Heal, true) < SeasonLootPriority(ELootCategory::Heal, false), "needed heal first", __LINE__);
+    Check(SeasonLootPriority(ELootCategory::None, true) == 1.0f, "none loot priority", __LINE__);
+
+    // Trap decision: rushing enemy in range, retreat coverage when low health and pursuer close enough.
+    Check(ChooseTrapDecision(500.0f, true, true, 100.0f, false, 900.0f, 40.0f, true) == ETrapDecision::Rush, "trap rush", __LINE__);
+    Check(ChooseTrapDecision(1000.0f, true, false, 30.0f, true, 900.0f, 40.0f, true) == ETrapDecision::Retreat, "trap retreat cover", __LINE__);
+    Check(ChooseTrapDecision(1000.0f, true, false, 70.0f, true, 900.0f, 40.0f, true) == ETrapDecision::None, "trap retreat needs low health", __LINE__);
+    Check(ChooseTrapDecision(1500.0f, true, false, 30.0f, true, 900.0f, 40.0f, true) == ETrapDecision::None, "trap retreat out of range", __LINE__);
+    Check(ChooseTrapDecision(500.0f, false, true, 100.0f, false, 900.0f, 40.0f, true) == ETrapDecision::None, "trap needs item", __LINE__);
+    Check(ChooseTrapDecision(500.0f, true, true, 100.0f, false, 900.0f, 40.0f, false) == ETrapDecision::None, "trap disabled", __LINE__);
+    Check(ChooseTrapDecision(-1.0f, true, true, 100.0f, false, 900.0f, 40.0f, true) == ETrapDecision::None, "trap invalid distance", __LINE__);
+
+    // Explosive safety: visible target in range, clear zone, no ally in the splash.
+    Check(ShouldUseExplosive(true, true, 1500.0f, 600.0f, 4000.0f, true, false), "explosive valid shot", __LINE__);
+    Check(!ShouldUseExplosive(true, true, 400.0f, 600.0f, 4000.0f, true, false), "explosive too close", __LINE__);
+    Check(!ShouldUseExplosive(true, true, 4500.0f, 600.0f, 4000.0f, true, false), "explosive too far", __LINE__);
+    Check(!ShouldUseExplosive(true, true, 1500.0f, 600.0f, 4000.0f, false, false), "explosive blocked zone", __LINE__);
+    Check(!ShouldUseExplosive(true, true, 1500.0f, 600.0f, 4000.0f, true, true), "explosive ally in splash", __LINE__);
+    Check(!ShouldUseExplosive(false, true, 1500.0f, 600.0f, 4000.0f, true, false), "explosive needs item", __LINE__);
+    Check(!ShouldUseExplosive(true, false, 1500.0f, 600.0f, 4000.0f, true, false), "explosive needs sight", __LINE__);
+
+    // Frontal power: in range and facing the target.
+    Check(ShouldUseFrontalPower(true, true, 2000.0f, 3000.0f, 0.8f), "power frontal valid", __LINE__);
+    Check(ShouldUseFrontalPower(true, true, 3000.0f, 3000.0f, 0.5f), "power at range and facing edge", __LINE__);
+    Check(!ShouldUseFrontalPower(true, true, 2000.0f, 3000.0f, 0.2f), "power not facing", __LINE__);
+    Check(!ShouldUseFrontalPower(true, true, 4000.0f, 3000.0f, 0.9f), "power out of range", __LINE__);
+    Check(!ShouldUseFrontalPower(false, true, 2000.0f, 3000.0f, 0.9f), "power missing", __LINE__);
+
+    // Fuel before departure.
+    Check(Near(FuelNeededForTrip(1000.0f, 0.01f, 5.0f), 15.0f), "fuel needed", __LINE__);
+    Check(Near(FuelNeededForTrip(-10.0f, -1.0f, -2.0f), 0.0f), "fuel clamps negatives", __LINE__);
+    Check(ShouldRefuelBeforeTrip(10.0f, 1000.0f, 0.01f, 5.0f, true, true), "refuel before long trip", __LINE__);
+    Check(!ShouldRefuelBeforeTrip(20.0f, 1000.0f, 0.01f, 5.0f, true, true), "enough fuel leaves", __LINE__);
+    Check(!ShouldRefuelBeforeTrip(10.0f, 1000.0f, 0.01f, 5.0f, false, true), "no fuel source", __LINE__);
+    Check(!ShouldRefuelBeforeTrip(10.0f, 1000.0f, 0.01f, 5.0f, true, false), "not at fuel source", __LINE__);
+
+    // Spectator choice order: killer alive, else alive teammate, else last alive, else none.
+    Check(ChooseSpectateTarget(true, true, true) == ESpectateChoice::Killer, "spectate killer first", __LINE__);
+    Check(ChooseSpectateTarget(false, true, true) == ESpectateChoice::Mate, "spectate mate second", __LINE__);
+    Check(ChooseSpectateTarget(false, false, true) == ESpectateChoice::LastAlive, "spectate last alive third", __LINE__);
+    Check(ChooseSpectateTarget(false, false, false) == ESpectateChoice::None, "spectate none", __LINE__);
+
+    // Objective is a first-class brain goal: after survival/combat, before loot/search.
+    FBrainMemory Memory;
+    FBotSnapshot Snapshot;
+    Snapshot.bLootNearby = true;
+    Snapshot.bContainerNearby = true;
+    Snapshot.bPursueObjective = true;
+    Snapshot.ObjectiveState = EBrainState::TravelToPOI;
+    Check(ChooseState(Snapshot, Memory) == EBrainState::TravelToPOI, "objective overrides loot when active", __LINE__);
+    Snapshot.bEnemyVisible = true;
+    Check(ChooseState(Snapshot, Memory) == EBrainState::Hunt, "enemy still before objective", __LINE__);
+    Snapshot.bEnemyVisible = false;
+    Snapshot.bInStorm = true;
+    Check(ChooseState(Snapshot, Memory) == EBrainState::Storm, "storm still before objective", __LINE__);
+
+    // Match summary marks completed objectives and names the breakdown.
+    FMatchSummary Summary;
+    Summary.ObjectivesChosen = 3;
+    Summary.ObjectivesCompleted = 2;
+    Summary.ObjectiveCompletions[static_cast<int32_t>(ESeasonObjective::Eliminations)] = 1;
+    Summary.ObjectiveCompletions[static_cast<int32_t>(ESeasonObjective::Chest)] = 1;
+    const std::wstring Counters = FormatMatchCounters(Summary).ToStdString();
+    Check(Counters.find(L"objectives 2/3") != std::wstring::npos, "summary counters include objectives", __LINE__);
+    Check(FormatMatchObjectives(Summary).ToStdString() == std::wstring(L"eliminations 1, chest 1"), "summary objective breakdown", __LINE__);
+    Check(FormatMatchObjectives(FMatchSummary()).ToStdString() == std::wstring(L"none"), "summary objective none", __LINE__);
+}
+
 int main()
 {
     TestTypesAndBrain();
@@ -1576,6 +1717,7 @@ int main()
     TestPlayerCombatAndTakeover();
     TestPass2ResourcesLootSquad();
     TestPass3EndgameVehicles();
+    TestPass4SeasonGameplay();
     if (Failures == 0)
     {
         std::printf("CustomBots tests OK\n");

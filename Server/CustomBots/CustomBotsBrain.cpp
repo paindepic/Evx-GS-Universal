@@ -95,6 +95,11 @@ namespace CustomBots
         {
             return EBrainState::Hunt;
         }
+        // Pass 4: the bot's season objective is a goal of its own once survival, regrouping and combat are handled.
+        if (Snapshot.bPursueObjective && Snapshot.ObjectiveState != EBrainState::None && Snapshot.ObjectiveState != EBrainState::Count)
+        {
+            return Snapshot.ObjectiveState;
+        }
         // 4. Search then 5. Loot: the nearest container, then the nearest weapon or consumable on the floor.
         if (Snapshot.bContainerNearby)
         {

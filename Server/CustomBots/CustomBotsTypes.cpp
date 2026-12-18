@@ -24,6 +24,20 @@ namespace CustomBots
         }
     }
 
+    const wchar_t* SeasonObjectiveName(ESeasonObjective Objective)
+    {
+        switch (Objective)
+        {
+        case ESeasonObjective::Eliminations: return L"eliminations";
+        case ESeasonObjective::Damage: return L"damage";
+        case ESeasonObjective::Pickup: return L"pickup";
+        case ESeasonObjective::Chest: return L"chest";
+        case ESeasonObjective::StormSurvived: return L"storm";
+        case ESeasonObjective::NamedPOI: return L"poi";
+        default: return L"none";
+        }
+    }
+
     void RecordMatchState(FMatchSummary& Summary, EBrainState State)
     {
         const int32_t Index = static_cast<int32_t>(State);
@@ -92,12 +106,40 @@ namespace CustomBots
         Text += std::to_wstring(Summary.BTStopFailures).c_str();
         Text += L", budget ";
         Text += std::to_wstring(Summary.BudgetOverruns).c_str();
+        if (Summary.ObjectivesChosen > 0)
+        {
+            Text += L", objectives ";
+            Text += std::to_wstring(Summary.ObjectivesCompleted).c_str();
+            Text += L"/";
+            Text += std::to_wstring(Summary.ObjectivesChosen).c_str();
+        }
         if (!Summary.WinnerName.IsEmpty())
         {
             Text += L", winner ";
             Text += Summary.WinnerName;
         }
         return Text;
+    }
+
+    FString FormatMatchObjectives(const FMatchSummary& Summary)
+    {
+        FString Text;
+        for (int32_t Index = static_cast<int32_t>(ESeasonObjective::None) + 1; Index < static_cast<int32_t>(ESeasonObjective::Count); ++Index)
+        {
+            const int32_t Count = Summary.ObjectiveCompletions[Index];
+            if (Count <= 0)
+            {
+                continue;
+            }
+            if (!Text.IsEmpty())
+            {
+                Text += L", ";
+            }
+            Text += SeasonObjectiveName(static_cast<ESeasonObjective>(Index));
+            Text += L" ";
+            Text += std::to_wstring(Count).c_str();
+        }
+        return Text.IsEmpty() ? FString(L"none") : Text;
     }
 
     FVector StormMoveTarget(const FVector& Location, const FVector& CurrentCenter, float CurrentRadius,

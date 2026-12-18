@@ -2,6 +2,59 @@
 
 > **Projet en bêta — en construction et en test. Rien n'est garanti.**
 
+## [v2.4.0] — 18 décembre 2026
+
+### CustomBots — gameplay de saison bout en bout
+
+- **Objectifs de manche** : chaque bot choisit un objectif de saison
+  (`ChooseSeasonObjective` / `SeasonObjectiveTarget` : éliminations, dégâts,
+  ramassage, coffres, tempête évitée, POI nommé ; pondération par saison
+  10.40/12.41/13.40/14.60) et le suit dans le cerveau comme un but à part
+  entière (`FBotSnapshot::bPursueObjective` / `ObjectiveState`, priorité après
+  Storm/Regroup/Hunt et avant Search/Loot). Progression lue sur les compteurs
+  réels (kills, dégâts infligés via `OnBotDamaged`, objets ramassés
+  `GetPickedUpItems`, conteneurs `GetContainersSearched`, sortie de tempête,
+  arrivée à moins de 15 m du POI) ; objectif accompli marqué dans
+  `FMatchSummary` (`ObjectivesChosen/Completed`, compteurs par type,
+  `FormatMatchObjectives`) et toast console plafonné à 12 par manche.
+- **Ramassage** : ordre strict arme > munitions > soins > boucliers >
+  matériaux > objet de saison (`ClassifyLootCategory`, `SeasonLootPriority`)
+  appliqué au score de butin du contrôleur ; les armes gardent leur score de
+  classe/rareté existant, les objets de saison passent après les matériaux.
+- **Pièges et explosifs** : `ChooseTrapDecision` remplace `ShouldPlaceTrap` :
+  piège sur ennemi qui rush à portée (`TrapPlaceDistance`) ou pour couvrir la
+  retraite quand les PV sont sous `criticalRetreatHealth` et le poursuivant à
+  moins de 1,5 × portée ; tout piège porté dont la classe Blueprint contient
+  floor/wall/ceiling reste posé (pièges de glace/fumée/rebond 12.x et piège
+  de saut 13.40 compris s'ils exposent cette classe). Un tir explosif
+  (lance-roquettes, lance-grenades, bazooka, C4/grenades via la classe
+  Launcher) exige cible visible, distance 6–70 m et zone dégagée : aucun
+  coéquipier à moins de 5 m du point d'impact (`ShouldUseExplosive`).
+- **Tempête, spectateur et fin de manche** : un bot mort (tempête, chute,
+  bot ou joueur) entre en spectateur ; `FindPlayerToSpectate` applique
+  `ChooseSpectateTarget` : tueur s'il est vivant, sinon coéquipier vivant
+  (même escouade en grande équipe), sinon dernier joueur ou bot vivant,
+  jusqu'à la fin de la manche ; `OnMatchEnded` écrit le bilan avec la liste
+  des objectifs accomplis et `StartEndGamePhase` termine la manche.
+- **Objets et saisons** : poissons curatifs déjà reconnus par les tags de
+  soin 12.41 ; objets de saison ramassables comptés dans la priorité de
+  butin ; `ShouldUseFrontalPower` (pouvoirs de face, cible visible à portée,
+  dot >= 0,5) et `ShouldRefuelBeforeTrip` / `FuelNeededForTrip` (carburant
+  avant un long trajet) sont fournis comme décisions pures testées, sans être
+  branchés : le SDK de ce dépôt n'expose ni API de carburant de véhicule, ni
+  pouvoir Marvel, ni drone, ni pêche, ni objectifs de map 12.x (capture,
+  coffres à temps, zones mutantes) ; la chasse aux boss MANG existante reste
+  le seul objectif de boss. Aucun comportement inexistant n'est simulé.
+- **Portabilité et charge** : code partagé sous `#if WITH_SERVER_CODE`,
+  aucune nouvelle touche de cheat ni registre, aucune nouvelle allocation
+  dans la boucle du cerveau (objectifs stockés dans `FBotRuntime`) ; test
+  portable `TestPass4SeasonGameplay` ajouté (objectifs, priorité de
+  ramassage, piège/explosif, spectateur, fin de manche, carburant, pouvoirs,
+  priorité cerveau). Vérification : `bash tools/tests/custombots/run_tests.sh`
+  vert (99 bots, 1 800 ticks, 178 200 mises à jour, tick moyen 0,0030 ms,
+  max 0,0560 ms, budget 15 ms, 0 report) ; compilation MSVC par la CI et test
+  en jeu non effectués ici.
+
 ## [v2.3.0] — 17 décembre 2026
 
 ### CustomBots — fin de manche, dernier cercle, grandes rotations et véhicules

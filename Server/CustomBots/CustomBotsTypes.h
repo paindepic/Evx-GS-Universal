@@ -28,6 +28,23 @@ namespace CustomBots
 
     const wchar_t* StateName(EBrainState State);
 
+    // Season objective a bot picks for the match (pass 4): one goal per bot, followed by the brain and marked done in
+    // the match summary. Elimination, damage, pickup, chest, storm-survived and named-POI goals exist on every build;
+    // the season only weights which goals bots prefer.
+    enum class ESeasonObjective : uint8_t
+    {
+        None = 0,
+        Eliminations,
+        Damage,
+        Pickup,
+        Chest,
+        StormSurvived,
+        NamedPOI,
+        Count
+    };
+
+    const wchar_t* SeasonObjectiveName(ESeasonObjective Objective);
+
     // The difficulty mix of docs/custom-bots/01_BRAIN_AND_STATES.md: 40 % Medium, 40 % Good, 20 % Elite.
     enum class EDifficulty : uint8_t
     {
@@ -69,6 +86,10 @@ namespace CustomBots
         int32_t StormDeaths = 0;
         // Winner of the match when a bot or a player's team with bots wins (first winning name, for the summary).
         FString WinnerName;
+        // Pass 4: season objectives chosen by the bots and completed ones, with one counter per objective kind.
+        int32_t ObjectivesChosen = 0;
+        int32_t ObjectivesCompleted = 0;
+        int32_t ObjectiveCompletions[static_cast<int32_t>(ESeasonObjective::Count)] = {};
     };
 
     // Counts one entry into State (None and out-of-range states are ignored).
@@ -81,8 +102,12 @@ namespace CustomBots
     FString FormatMatchStates(const FMatchSummary& Summary);
 
     // "storm 0, damage 0, noise 0/0, accessors 0/0, surplus 0, bt 0/0, budget 0": the capped-event counters, for the
-    // end-of-match summary (no per-event log line during the match).
+    // end-of-match summary (no per-event log line during the match). Appends ", objectives completed/chosen" once a bot
+    // has picked one.
     FString FormatMatchCounters(const FMatchSummary& Summary);
+
+    // "eliminations 2, chest 1": the completed objective kinds, or "none".
+    FString FormatMatchObjectives(const FMatchSummary& Summary);
 
     // Moving-circle aware storm target: recomputed on every tick from the live zone and the bot's position, so a bot
     // follows a moving/shrinking circle instead of running to a cached point. Outside the current circle it heads
@@ -128,5 +153,10 @@ namespace CustomBots
 
         bool bHasPOI = false;
         FVector POILocation;
+
+        // Pass 4: the bot's season objective is a goal of its own, placed after Storm/Regroup/Hunt and before
+        // Search/Loot when it can be pursued now (a named POI to travel to, a nearby chest or pickup, etc.).
+        bool bPursueObjective = false;
+        EBrainState ObjectiveState = EBrainState::None;
     };
 }

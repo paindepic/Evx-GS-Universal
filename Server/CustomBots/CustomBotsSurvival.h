@@ -2,6 +2,7 @@
 
 #include <cstdint>
 
+#include "CustomBots/CustomBotsTypes.h"
 #include "Math/Vector.h"
 
 // Critical retreat, healing order, storm rotation, vehicles, utilities and traps
@@ -137,10 +138,97 @@ namespace CustomBots
     EUtilityKind ChooseUtility(bool bNeedsRotation, bool bNeedsEscape, bool bEnemyNearby, bool bEnemyIsPlayer, bool bTeamFight,
         bool bHasRift, bool bHasShieldBubble, bool bHasGrappler, bool bHasLaunchPad, bool bHasBoogieBomb);
 
-    // Trap placement: enabled, a trap carried and an enemy inside the placement distance.
-    bool ShouldPlaceTrap(float DistanceToEnemy, bool bHasTrap, float TrapPlaceDistance, bool bConfigEnabled);
-
     // Trap kind from the trap blueprint class name ("Trap_Floor_...", "Trap_Wall_...", "Trap_Ceiling_..."),
     // case-insensitive; None when the class is not a known floor, wall or ceiling trap.
     ETrapKind TrapKindOf(const wchar_t* ClassName);
+
+    // --- Pass 4: season gameplay (v2.4.0) ---
+
+    enum class ESeason : uint8_t
+    {
+        Unknown = 0,
+        Syndicate,  // 10.40 (Chapter 1 / Syndicate)
+        Phoebe,     // 12.41 (Chapter 2 Season 2)
+        Apollo,     // 13.40 (Chapter 2 Season 3)
+        Marvel      // 14.60 / 14.30 (Chapter 2 Season 4)
+    };
+
+    // The season of a targeted build from its major version (10, 12, 13, 14); Unknown otherwise.
+    ESeason SeasonOfBuild(int32_t MajorVersion);
+    const wchar_t* SeasonName(ESeason Season);
+
+    // How many units of Objective (eliminations, damage, pickups, chests, storm survivals, named POIs) the bot's
+    // objective needs. None returns 0.
+    int32_t SeasonObjectiveTarget(ESeason Season, ESeasonObjective Objective);
+
+    // Deterministic objective for one bot (Seed and BotIndex), weighted by season: all six objectives are possible
+    // on every build, each season shifts the mix (Phoebe chests/pickups, Apollo POIs, Marvel kills/damage).
+    ESeasonObjective ChooseSeasonObjective(ESeason Season, uint32_t Seed, int32_t BotIndex);
+
+    struct FSeasonObjectiveState
+    {
+        ESeasonObjective Objective = ESeasonObjective::None;
+        int32_t Progress = 0;
+        int32_t Target = 0;
+        bool bComplete = false;
+    };
+
+    // Adds Amount (clamped at 0) to the state's progress and marks it complete at Target.
+    void AdvanceSeasonObjective(FSeasonObjectiveState& State, int32_t Amount);
+    // Sets the progress from an observed counter (never goes backwards) and marks the objective complete at Target.
+    void SetSeasonObjectiveProgress(FSeasonObjectiveState& State, int32_t Progress);
+    bool IsSeasonObjectiveComplete(const FSeasonObjectiveState& State);
+
+    // Loot pickup category order: Weapon > Ammo > Heal > Shield > Material > Season item. The first matching flag
+    // wins. SeasonLootPriority is the lower-is-better distance multiplier (needed items first, +0.20 when not needed).
+    enum class ELootCategory : uint8_t
+    {
+        None = 0,
+        Weapon,
+        Ammo,
+        Heal,
+        Shield,
+        Material,
+        SeasonItem,
+        Count
+    };
+    ELootCategory ClassifyLootCategory(bool bWeapon, bool bAmmo, bool bHeal, bool bShield, bool bMaterial, bool bSeasonItem);
+    const wchar_t* LootCategoryName(ELootCategory Category);
+    float SeasonLootPriority(ELootCategory Category, bool bNeeded);
+
+    // Trap placement decision: Rush on a rushing enemy inside TrapPlaceDistance, Retreat to cover a retreat when
+    // health is at or under HealthThreshold and the pursuer is within 1.5x TrapPlaceDistance.
+    enum class ETrapDecision : uint8_t
+    {
+        None = 0,
+        Rush,
+        Retreat
+    };
+    ETrapDecision ChooseTrapDecision(float DistanceToEnemy, bool bHasTrap, bool bEnemyRushing, float Health, bool bRetreating,
+        float TrapPlaceDistance, float HealthThreshold, bool bConfigEnabled);
+
+    // Explosive (rocket launcher, grenade launcher, grenades, bazooka, C4): only with a visible target inside
+    // [MinRange, MaxRange], a clear blast zone and no ally inside the splash.
+    bool ShouldUseExplosive(bool bHasExplosive, bool bTargetVisible, float Distance, float MinRange, float MaxRange,
+        bool bZoneClear, bool bAllyInSplash);
+
+    // Frontal power (Marvel abilities on 14.60/14.30): held, target visible in range and the bot facing it
+    // (dot product of the facing and target directions >= 0.5, about 60 degrees).
+    bool ShouldUseFrontalPower(bool bHasPower, bool bEnemyVisible, float EnemyDistance, float MaxRange, float FacingDot);
+
+    // Fuel before a long trip: needed fuel is Distance * FuelPerUnitDistance + Reserve (never negative).
+    float FuelNeededForTrip(float Distance, float FuelPerUnitDistance, float Reserve);
+    bool ShouldRefuelBeforeTrip(float CurrentFuel, float Distance, float FuelPerUnitDistance, float Reserve,
+        bool bFuelAvailable, bool bAtFuelSource);
+
+    // Spectator choice after death: the killer while alive, else an alive teammate, else the last player or bot alive;
+    // None when nobody else is alive.
+    enum class ESpectateChoice : uint8_t
+    {
+        None = 0,
+        Killer,
+        Mate,
+        LastAlive
+    };
+    ESpectateChoice ChooseSpectateTarget(bool bKillerAlive, bool bMateAlive, bool bAnyAlive);
 }

@@ -428,3 +428,25 @@ allié ou un coéquipier ; `ApplyBotDamage` ignore les dégâts alliés. Détail
 `02_BUS_DROP_AND_NAVIGATION.md` §5ter et `03_COMBAT_AND_TURBO_BUILDING.md`
 §0.6. Actif sur Phoebe natif et custom bot sous `CustomBots::IsEnabled()` ;
 comportement en jeu non vérifié ici.
+
+## 1.6 Spectateur, fin de manche et objectifs (v2.4.0)
+
+- **Spectateur** : à la mort (tempête, chute, bot ou joueur), le bot choisit
+  sa cible avec `ChooseSpectateTarget` : tueur s'il est encore vivant, sinon
+  coéquipier vivant (même équipe, même escouade en grande équipe), sinon
+  dernier joueur ou bot vivant, sinon arrêt. `FindPlayerToSpectate` cherche
+  dans `AlivePlayers`, `PlayerBots` et `NativeBots` ; `TickSpectating`
+  réévalue toutes les 2 s et `SpectateEndTime` reste lointain pour suivre
+  jusqu'à la fin de la manche, sans dépendre d'un tueur joueur uniquement.
+- **Fin de manche** : `StartEndGamePhase` et `OnMatchEnded` inchangés pour le
+  flux de fin ; le bilan ajoute `objectives [détail]` et
+  `objectives X/Y` dans les compteurs, avec le gagnant (`winner <nom>`) et
+  les compteurs vivants/kills/builds/morts tempête existants.
+- **Ramassage** : ordre strict arme > munitions > soins > boucliers >
+  matériaux > objet de saison (`ClassifyLootCategory`, `SeasonLootPriority`)
+  dans le score de butin ; les armes gardent `WeaponLootPriority` par classe
+  et rareté.
+- **Non branché (SDK absent)** : décisions pures de carburant et de pouvoir
+  frontal, objectifs de map 12.x (capture, coffres à temps, zones mutantes),
+  pêche, drones et pouvoirs Marvel ne sont pas simulés ; la chasse aux boss
+  MANG existante reste active quand `combat.bossHuntingEnabled` est vrai.

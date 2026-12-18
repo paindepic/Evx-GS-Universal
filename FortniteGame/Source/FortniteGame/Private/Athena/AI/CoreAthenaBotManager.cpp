@@ -3,6 +3,7 @@
 #include "CustomBots/CustomBotsConfig.h"
 #include "CustomBots/CustomBotsNavigation.h"
 #include "CustomBots/CustomBotsRuntime.h"
+#include "CustomBots/CustomBotsSurvival.h"
 #include "CustomBots/CustomBotsTeam.h"
 #endif
 #include "Athena/AI/CoreAthenaBotManager.h"
@@ -4773,29 +4774,96 @@ bool FCoreAthenaBotManager::GetSquadMapMarker(const FCoreAthenaBotController* Bo
 
 AFortPlayerStateAthena* FCoreAthenaBotManager::FindPlayerToSpectate(const FCoreAthenaBotController* Bot, AFortPlayerStateAthena* KillerState) const
 {
-    // SpectateOnDeath (3.3 0xA31650) watches the one who eliminated them (PlayerToSpectateOnDeath) while alive, else a
-    // squadmate or anyone alive. A bot only ever watches its eliminator, and only a player (CoreV2 #255: with a
-    // teammate or anyone alive as the fallback, the match's dead bots all piled onto the last player standing): a player
-    // still in the match (the game mode's AlivePlayers) with a pawn alive. KillerState is only compared, never read (a
-    // player who left leaves it stale).
-    AFortGameModeAthena* Athena = GetGameMode();
-    if (!Athena || !KillerState || FindBot(reinterpret_cast<const UObject*>(KillerState)) || KillerState == Bot->GetPlayerState())
+    // Pass 4 spectator order (ChooseSpectateTarget): the killer while alive, else an alive teammate (same squad in a
+    // large team game), else the last player or bot alive, until the match ends. Players come from the game mode's
+    // AlivePlayers, bots from PlayerBots and the native wrappers. KillerState is only compared, never read (a player
+    // who left leaves it stale).
+    if (!Bot)
     {
         return nullptr;
     }
-    const TArray<AFortPlayerControllerAthena*>& Alive = Athena->AlivePlayers;
-    for (int32_t Index = 0; Index < Alive.Num(); ++Index)
+    AFortGameModeAthena* Athena = GetGameMode();
+    const auto IsAlivePawn = [](AFortPawn* Pawn)
     {
-        AFortPlayerControllerAthena* Player = Alive[Index];
-        AFortPlayerStateAthena* State = AthenaStateOf(reinterpret_cast<AController*>(Player));
-        if (!State || State != KillerState)
+        return Pawn && !Pawn->IsPendingKill() && !Pawn->IsDead() && !Pawn->bIsDying;
+    };
+    const auto FindAlive = [&](AFortPlayerStateAthena* Wanted, bool bMateOnly) -> AFortPlayerStateAthena*
+    {
+        const auto Matches = [&](AFortPlayerStateAthena* State)
         {
-            continue;
+            if (!State || State == Bot->GetPlayerState() || (Wanted && State != Wanted))
+            {
+                return false;
+            }
+            if (!bMateOnly)
+            {
+                return true;
+            }
+            if (static_cast<uint8_t>(State->TeamIndex) != Bot->GetTeam())
+            {
+                return false;
+            }
+            return !HasSquadsInTeams() || !AFortPlayerStateAthena::HasSquadId() || static_cast<uint8_t>(State->SquadId) == Bot->GetSquad();
+        };
+        if (Athena)
+        {
+            const TArray<AFortPlayerControllerAthena*>& Alive = Athena->AlivePlayers;
+            for (int32_t Index = 0; Index < Alive.Num(); ++Index)
+            {
+                AFortPlayerControllerAthena* Player = Alive[Index];
+                AFortPlayerStateAthena* State = Player ? AthenaStateOf(reinterpret_cast<AController*>(Player)) : nullptr;
+                if (State && Matches(State) && IsAlivePawn(Cast<AFortPawn>(reinterpret_cast<UObject*>(Player->GetPawn()))))
+                {
+                    return State;
+                }
+            }
         }
-        AFortPawn* Pawn = Cast<AFortPawn>(reinterpret_cast<UObject*>(Player->GetPawn()));
-        return Pawn && !Pawn->IsDead() && !Pawn->IsPendingKill() ? State : nullptr;
+        for (const auto& Other : PlayerBots)
+        {
+            FCoreAthenaBotController* OtherBot = Other.Get();
+            if (!OtherBot || OtherBot == Bot || !OtherBot->IsInMatch())
+            {
+                continue;
+            }
+            AFortPlayerStateAthena* State = OtherBot->GetPlayerState();
+            if (State && Matches(State) && IsAlivePawn(reinterpret_cast<AFortPawn*>(OtherBot->GetPawn())))
+            {
+                return State;
+            }
+        }
+        for (const auto& Other : NativeBots)
+        {
+            FCoreAthenaBotController* OtherBot = Other.Get();
+            if (!OtherBot || OtherBot == Bot || OtherBot->IsNativeGone() || !OtherBot->IsInMatch())
+            {
+                continue;
+            }
+            AFortPlayerStateAthena* State = OtherBot->GetPlayerState();
+            if (State && Matches(State) && IsAlivePawn(reinterpret_cast<AFortPawn*>(OtherBot->GetPawn())))
+            {
+                return State;
+            }
+        }
+        return nullptr;
+    };
+    AFortPlayerStateAthena* Killer = KillerState ? FindAlive(KillerState, false) : nullptr;
+    if (Killer)
+    {
+        return Killer;
     }
-    return nullptr;
+    AFortPlayerStateAthena* Mate = FindAlive(nullptr, true);
+    if (Mate)
+    {
+        return Mate;
+    }
+    AFortPlayerStateAthena* Any = FindAlive(nullptr, false);
+    switch (CustomBots::ChooseSpectateTarget(false, false, Any != nullptr))
+    {
+    case CustomBots::ESpectateChoice::LastAlive:
+        return Any;
+    default:
+        return nullptr;
+    }
 }
 
 bool FCoreAthenaBotManager::HasStandingTeammate(const FCoreAthenaBotController* Bot) const

@@ -438,6 +438,9 @@ public:
     int32_t GetKills() const { return Kills; }
     // Building pieces this bot placed (BuildPiece), for the CustomBots end-of-match summary.
     int32_t GetPiecesBuilt() const { return PiecesBuilt; }
+    // Pass 4 season objectives: items this bot picked up and containers it searched.
+    int32_t GetPickedUpItems() const { return PickedUpItems; }
+    int32_t GetContainersSearched() const { return ContainersSearched; }
     // The enemy the bot is fighting, the opponent it is heading for (Investigate), and the POI it is travelling to (an
     // index into the manager's spots, or -1).
     AFortPawn* GetCurrentTarget() const { return CurrentTarget.Get(); }
@@ -540,12 +543,12 @@ public:
     // there, which pays the dead bot's tokens to DeathInfo.Downer and else drops them as a pickup (CoreV2 #950). The rest of
     // the death is the bot's update's (OnPossesedPawnDied).
     void OnFortPlayerDied(AFortPlayerPawnAthena* DeadPawn);
-    // Out of the match, a bot a player eliminated spectates that player, as an eliminated player's SpectateOnDeath does
-    // (21.40's AFortAthenaAIBotController::OnBeginSpectating): its player state in theirs' Spectators, so their HUD counts
-    // it. Bots have no client, so there's no camera: only the replicated state. It watches for 20 to 120 seconds, or
-    // until that player is out, then stops (OnEndSpectating). A bot eliminated by a bot, the storm or a fall doesn't
-    // spectate (CoreV2 #255).
-    void OnBeginSpectating(AFortPlayerStateAthena* KillerState, float Now);
+    // Out of the match, a bot spectates as an eliminated player's SpectateOnDeath does (21.40's
+    // AFortAthenaAIBotController::OnBeginSpectating): its killer while alive, else an alive teammate, else the last
+    // player or bot alive, until the match ends or nobody is left (OnEndSpectating). Its player state sits in the
+    // watched player's Spectators, so their HUD counts it. Bots have no client, so there is no camera: only the
+    // replicated state.
+    void OnBeginSpectating(AFortPlayerStateAthena* TargetState, float Now);
     void OnEndSpectating();
     bool IsSpectating() const { return SpectateEndTime >= 0.0f; }
     // A playlist that brings its players back (Playground's InfiniteRespawnExceptStorm, CoreV2 #344): the dead bot stays
@@ -1292,6 +1295,7 @@ private:
     TWeakObjectPtr<AFortWeapon> EquippedWeapon;
     bool bPickaxeEquipped = false;
     int32_t Kills = 0;
+    int32_t PickedUpItems = 0;
     int32_t ShotsFired = 0;
 
     FWeakObjectPtr BoardedAircraft;

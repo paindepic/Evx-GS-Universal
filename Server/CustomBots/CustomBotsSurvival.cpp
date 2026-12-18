@@ -296,12 +296,6 @@ namespace CustomBots
         return EUtilityKind::None;
     }
 
-    bool ShouldPlaceTrap(float DistanceToEnemy, bool bHasTrap, float TrapPlaceDistance, bool bConfigEnabled)
-    {
-        const float Range = TrapPlaceDistance < 100.0f ? 100.0f : TrapPlaceDistance;
-        return bConfigEnabled && bHasTrap && DistanceToEnemy >= 0.0f && DistanceToEnemy <= Range;
-    }
-
     static wchar_t LowerAscii(wchar_t Character)
     {
         return Character >= L'A' && Character <= L'Z' ? static_cast<wchar_t>(Character - L'A' + L'a') : Character;
@@ -345,5 +339,224 @@ namespace CustomBots
             return ETrapKind::Floor;
         }
         return ETrapKind::None;
+    }
+
+    ESeason SeasonOfBuild(int32_t MajorVersion)
+    {
+        switch (MajorVersion)
+        {
+        case 10: return ESeason::Syndicate;
+        case 12: return ESeason::Phoebe;
+        case 13: return ESeason::Apollo;
+        case 14: return ESeason::Marvel;
+        default: return ESeason::Unknown;
+        }
+    }
+
+    const wchar_t* SeasonName(ESeason Season)
+    {
+        switch (Season)
+        {
+        case ESeason::Syndicate: return L"10.40 syndicate";
+        case ESeason::Phoebe: return L"12.41 phoebe";
+        case ESeason::Apollo: return L"13.40 apollo";
+        case ESeason::Marvel: return L"14.60 marvel";
+        default: return L"unknown";
+        }
+    }
+
+    int32_t SeasonObjectiveTarget(ESeason Season, ESeasonObjective Objective)
+    {
+        switch (Objective)
+        {
+        case ESeasonObjective::Eliminations:
+            return Season == ESeason::Marvel ? 3 : 2;
+        case ESeasonObjective::Damage:
+            return Season == ESeason::Marvel ? 600 : Season == ESeason::Syndicate ? 400 : 500;
+        case ESeasonObjective::Pickup:
+            return Season == ESeason::Syndicate || Season == ESeason::Phoebe ? 5 : 6;
+        case ESeasonObjective::Chest:
+            return Season == ESeason::Syndicate ? 2 : 3;
+        case ESeasonObjective::StormSurvived:
+            return 1;
+        case ESeasonObjective::NamedPOI:
+            return 1;
+        default:
+            return 0;
+        }
+    }
+
+    ESeasonObjective ChooseSeasonObjective(ESeason Season, uint32_t Seed, int32_t BotIndex)
+    {
+        // Weights out of 100 for Eliminations, Damage, Pickup, Chest, StormSurvived, NamedPOI.
+        static constexpr int32_t Weights[5][6] = {
+            { 22, 18, 18, 16, 12, 14 }, // Unknown: balanced
+            { 22, 18, 18, 16, 12, 14 }, // Syndicate
+            { 14, 15, 20, 26, 10, 15 }, // Phoebe: chests and pickups
+            { 16, 16, 16, 16, 14, 22 }, // Apollo: named POIs
+            { 22, 24, 14, 12, 12, 16 }, // Marvel: eliminations and damage
+        };
+        const int32_t Row = Season == ESeason::Syndicate ? 1 : Season == ESeason::Phoebe ? 2 : Season == ESeason::Apollo ? 3 : Season == ESeason::Marvel ? 4 : 0;
+        uint32_t Hash = Seed ^ (static_cast<uint32_t>(BotIndex) * 2654435761u);
+        Hash ^= Hash >> 16;
+        Hash *= 2246822519u;
+        Hash ^= Hash >> 13;
+        int32_t Roll = static_cast<int32_t>(Hash % 100u);
+        for (int32_t Index = 0; Index < 6; ++Index)
+        {
+            if (Roll < Weights[Row][Index])
+            {
+                return static_cast<ESeasonObjective>(static_cast<int32_t>(ESeasonObjective::Eliminations) + Index);
+            }
+            Roll -= Weights[Row][Index];
+        }
+        return ESeasonObjective::Pickup;
+    }
+
+    void AdvanceSeasonObjective(FSeasonObjectiveState& State, int32_t Amount)
+    {
+        if (State.Objective == ESeasonObjective::None || State.bComplete)
+        {
+            return;
+        }
+        State.Progress = State.Progress + (Amount > 0 ? Amount : 0);
+        if (State.Target > 0 && State.Progress >= State.Target)
+        {
+            State.Progress = State.Target;
+            State.bComplete = true;
+        }
+    }
+
+    void SetSeasonObjectiveProgress(FSeasonObjectiveState& State, int32_t Progress)
+    {
+        if (State.Objective == ESeasonObjective::None || State.bComplete)
+        {
+            return;
+        }
+        if (Progress > State.Progress)
+        {
+            State.Progress = Progress;
+        }
+        if (State.Target > 0 && State.Progress >= State.Target)
+        {
+            State.Progress = State.Target;
+            State.bComplete = true;
+        }
+    }
+
+    bool IsSeasonObjectiveComplete(const FSeasonObjectiveState& State)
+    {
+        return State.Objective != ESeasonObjective::None && (State.bComplete || (State.Target > 0 && State.Progress >= State.Target));
+    }
+
+    ELootCategory ClassifyLootCategory(bool bWeapon, bool bAmmo, bool bHeal, bool bShield, bool bMaterial, bool bSeasonItem)
+    {
+        if (bWeapon)
+        {
+            return ELootCategory::Weapon;
+        }
+        if (bAmmo)
+        {
+            return ELootCategory::Ammo;
+        }
+        if (bHeal)
+        {
+            return ELootCategory::Heal;
+        }
+        if (bShield)
+        {
+            return ELootCategory::Shield;
+        }
+        if (bMaterial)
+        {
+            return ELootCategory::Material;
+        }
+        return bSeasonItem ? ELootCategory::SeasonItem : ELootCategory::None;
+    }
+
+    const wchar_t* LootCategoryName(ELootCategory Category)
+    {
+        switch (Category)
+        {
+        case ELootCategory::Weapon: return L"weapon";
+        case ELootCategory::Ammo: return L"ammo";
+        case ELootCategory::Heal: return L"heal";
+        case ELootCategory::Shield: return L"shield";
+        case ELootCategory::Material: return L"material";
+        case ELootCategory::SeasonItem: return L"season item";
+        default: return L"none";
+        }
+    }
+
+    float SeasonLootPriority(ELootCategory Category, bool bNeeded)
+    {
+        float Base = 1.0f;
+        switch (Category)
+        {
+        case ELootCategory::Weapon: Base = 0.25f; break;
+        case ELootCategory::Ammo: Base = 0.35f; break;
+        case ELootCategory::Heal: Base = 0.42f; break;
+        case ELootCategory::Shield: Base = 0.46f; break;
+        case ELootCategory::Material: Base = 0.50f; break;
+        case ELootCategory::SeasonItem: Base = 0.60f; break;
+        default: return 1.0f;
+        }
+        return bNeeded ? Base : Base + 0.20f;
+    }
+
+    ETrapDecision ChooseTrapDecision(float DistanceToEnemy, bool bHasTrap, bool bEnemyRushing, float Health, bool bRetreating,
+        float TrapPlaceDistance, float HealthThreshold, bool bConfigEnabled)
+    {
+        if (!bConfigEnabled || !bHasTrap || DistanceToEnemy < 0.0f)
+        {
+            return ETrapDecision::None;
+        }
+        const float Range = TrapPlaceDistance < 100.0f ? 100.0f : TrapPlaceDistance;
+        if (bEnemyRushing && DistanceToEnemy <= Range)
+        {
+            return ETrapDecision::Rush;
+        }
+        if (bRetreating && Health > 0.0f && Health <= HealthThreshold && DistanceToEnemy <= Range * 1.5f)
+        {
+            return ETrapDecision::Retreat;
+        }
+        return ETrapDecision::None;
+    }
+
+    bool ShouldUseExplosive(bool bHasExplosive, bool bTargetVisible, float Distance, float MinRange, float MaxRange,
+        bool bZoneClear, bool bAllyInSplash)
+    {
+        return bHasExplosive && bTargetVisible && bZoneClear && !bAllyInSplash && Distance >= MinRange && Distance <= MaxRange;
+    }
+
+    bool ShouldUseFrontalPower(bool bHasPower, bool bEnemyVisible, float EnemyDistance, float MaxRange, float FacingDot)
+    {
+        return bHasPower && bEnemyVisible && EnemyDistance > 0.0f && EnemyDistance <= MaxRange && FacingDot >= 0.5f;
+    }
+
+    float FuelNeededForTrip(float Distance, float FuelPerUnitDistance, float Reserve)
+    {
+        const float Needed = (Distance > 0.0f ? Distance : 0.0f) * (FuelPerUnitDistance > 0.0f ? FuelPerUnitDistance : 0.0f)
+            + (Reserve > 0.0f ? Reserve : 0.0f);
+        return Needed > 0.0f ? Needed : 0.0f;
+    }
+
+    bool ShouldRefuelBeforeTrip(float CurrentFuel, float Distance, float FuelPerUnitDistance, float Reserve,
+        bool bFuelAvailable, bool bAtFuelSource)
+    {
+        return bFuelAvailable && bAtFuelSource && CurrentFuel < FuelNeededForTrip(Distance, FuelPerUnitDistance, Reserve);
+    }
+
+    ESpectateChoice ChooseSpectateTarget(bool bKillerAlive, bool bMateAlive, bool bAnyAlive)
+    {
+        if (bKillerAlive)
+        {
+            return ESpectateChoice::Killer;
+        }
+        if (bMateAlive)
+        {
+            return ESpectateChoice::Mate;
+        }
+        return bAnyAlive ? ESpectateChoice::LastAlive : ESpectateChoice::None;
     }
 }

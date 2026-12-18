@@ -982,3 +982,28 @@ Limites connues et travail restant :
   `FormatMatchCounters` (`winner ...`) ; les compteurs existants restent
   inchangés. Détail : `04_SURVIVAL_VEHICLES_AND_ITEMS.md` §10,
   `05_TEAMPLAY_AND_DEBUG_TOOLS.md` §1.5 et `TEST_VENDREDI.md` bêta v2.3.0.
+
+## 11. Passe 4 CustomBots (v2.4.0) — objectifs de saison et cerveau
+
+- **Choix d'objectif** : chaque bot reçoit un objectif de manche
+  (`ChooseSeasonObjective(Season, Seed, BotIndex)`) parmi éliminations,
+  dégâts, ramassage, coffres, tempête évitée et POI nommé, avec des cibles
+  par saison (`SeasonObjectiveTarget` : 10.40 Syndicate, 12.41 Phoebe,
+  13.40 Apollo, 14.60 Marvel ; `SeasonOfBuild` mappe les versions majeures).
+  Le pool équilibré (`ESeason::Unknown`) est utilisé au runtime car aucun
+  numéro de build n'est exposé au serveur ; les pondérations par saison
+  restent disponibles et testées.
+- **But dans le cerveau** : `FBotSnapshot::bPursueObjective` et
+  `ObjectiveState` placent l'objectif après `Storm`, `Regroup` et `Hunt`,
+  avant `Search`/`Loot` : POI nommé → `TravelToPOI` vers le POI mémorisé,
+  coffre proche → `Search`, butin proche → `Loot`, éliminations/dégâts avec
+  ennemi → `Hunt`. La progression lit les compteurs du contrôleur
+  (`GetKills`, `GetPickedUpItems`, `GetContainersSearched`, dégâts infligés,
+  sortie de tempête, distance POI <= 1500 uu) via
+  `SetSeasonObjectiveProgress` / `AdvanceSeasonObjective`.
+- **Bilan et toasts** : `FMatchSummary` compte les objectifs choisis et
+  accomplis, par type (`ObjectiveCompletions`), `FormatMatchCounters` ajoute
+  `objectives X/Y` et `FormatMatchObjectives` donne le détail
+  (`eliminations 1, chest 1`). Un toast `CustomBots: <bot> completed its
+  <objectif> objective` est écrit en `Warning`, plafonné à 12 par manche
+  pour éviter le spam. `OnMatchEnded` écrit aussi la liste des objectifs.

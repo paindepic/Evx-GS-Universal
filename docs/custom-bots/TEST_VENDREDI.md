@@ -309,6 +309,52 @@ visible, ce qui était attendu et la ligne de journal correspondante.
 
 ---
 
+## Bêta v2.4.0 — protocole de test en jeu d'Orlan (dans l'ordre)
+
+Builds exacts : **10.40**, **12.41**, **13.40**, **14.60**, puis **14.30**
+s'il est disponible. `bots_config.json` par défaut (`debug: false`), journal
+serveur ouvert ; refaire aussi les points de la bêta v2.3.0 ci-dessous.
+
+1. **Objectif de manche** — résultat attendu : chaque bot suit un objectif
+   (éliminations, dégâts, ramassage, coffres, tempête évitée ou POI nommé)
+   visible dans ses états (`HUNT`, `LOOT`, `SEARCH`, `TRAVELTOPOI`, `STORM`)
+   sans bloquer le combat ni la tempête ; à l'accomplissement, une ligne
+   `CustomBots: <bot> completed its <objectif> objective` apparaît (max 12
+   par manche) et le bilan contient `objectives X/Y` et `objectives [détail]`.
+   À noter : objectif impossible à voir, spam de toasts, compteur incohérent.
+2. **Priorité de ramassage** — résultat attendu : à besoin égal, un bot prend
+   une arme avant des munitions, des munitions avant un soin, un soin avant un
+   bouclier, un bouclier avant des matériaux, des matériaux avant un gadget de
+   saison, et ouvre coffres/caisses quand ils sont utiles. À noter : gadget
+   prioritaire sur une arme ou un soin manquant.
+3. **Pièges et explosifs** — résultat attendu : un piège est posé sur un
+   ennemi qui rush à moins de 9 m ou pour couvrir une retraite sous 40 PV
+   (portée 1,5 ×) ; un lance-roquettes/lance-grenades ne tire pas à moins de
+   6 m ni si un coéquipier est à moins de 5 m de l'impact ; aucun dégât allié.
+   À noter : piège sur classe inconnue, tir explosif dans un allié.
+4. **Tempête et spectateur** — résultat attendu : un bot pris dans la tempête
+   subit les dégâts puis meurt ; mort par tempête, chute ou bot, il spectate
+   un coéquipier vivant, sinon le dernier joueur ou bot vivant, jusqu'à la fin
+   de la manche, sans bloquer la fin de manche ni le bilan. À noter : bot
+   figé, spectateur qui s'arrête avant la fin, manche qui ne se termine pas.
+5. **Saisons 12.x / 13.40 / 14.60** — résultat attendu : poissons curatifs
+   utilisés comme soins en 12.41 ; pièges de glace/fumée/rebond et piège de
+   saut posés s'ils exposent une classe floor/wall/ceiling ; aucun lancement
+   simulé de pêche, drone, pouvoir Marvel ou objectif de map 12.x absent du
+   SDK ; boss MANG chassés comme avant sur 12.41+.
+6. **Carburant et pouvoirs (décisions pures)** — vérifier par le test
+   portable uniquement : `ShouldRefuelBeforeTrip` / `FuelNeededForTrip` et
+   `ShouldUseFrontalPower` ; en jeu, aucun ravitaillement ni pouvoir n'est
+   déclenché tant qu'une API SDK n'est pas exposée.
+7. **Bilan, fin de manche et rehost** — résultat attendu : `match summary`
+   contient objectifs, compteurs et gagnant ; retour au menu ou relance sans
+   crash ni spam, aucun bot bloqué en fin de manche.
+8. **Non-régression** — refaire les points v2.3.0, v2.2.0 et v2.1.0 ;
+   `enabled: false` inchangé ; aucun registre ou cheat nouveau ; tick moyen
+   sous 0,05 ms pour 99 bots.
+
+---
+
 ## Bêta v2.3.0 — protocole de test en jeu d'Orlan (dans l'ordre)
 
 Builds exacts : **10.40**, **12.41**, **13.40**, **14.60**, puis **14.30**

@@ -860,3 +860,15 @@ confirmer en boot 12.00.
 - **Vérification** : logique pure couverte par `TestPass3EndgameVehicles` dans
   le test portable ; compilation MSVC via CI et comportement en jeu non
   vérifiés ici.
+
+## Passe 4 (v2.4.0) — explosifs à zone dégagée
+
+- `ShouldUseExplosive` et le contrôle de zone dans `RangeAttack` : un tir
+  `Launcher` part seulement avec cible visible, distance 6 m à portée max de
+  la classe (`WeaponRangeBand(Launcher).Max`, 70 m par défaut) et aucun
+  coéquipier (joueur ou bot) à moins de 5 m du point d'impact ; le contrôle
+  existant de ligne de tir, de recul sous 6 m et de mur proche reste actif.
+- `ShouldUseFrontalPower(bHasPower, bEnemyVisible, EnemyDistance, MaxRange,
+  FacingDot)` est la décision pure de pouvoir frontal (dot >= 0,5) ; aucun
+  pouvoir Marvel n'étant exposé dans le SDK, elle reste testée sans être
+  branchée.

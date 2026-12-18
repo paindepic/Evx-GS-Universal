@@ -429,3 +429,37 @@ soin avant rotation, dernier cercle, défense, véhicules, sortie sûre, partage
 gagnant) ; compilation MSVC par la CI uniquement, aucun boot ni test en jeu
 ici. Chemins ajoutés sous `#if WITH_SERVER_CODE` côté contrôleur ; 10.40,
 12.41, 13.40 et 14.60 (proxy 14.30) partagent les mêmes fonctions pures.
+
+## 11. Passe 4 (v2.4.0) — pièges, explosifs, carburant et saison
+
+- **Pièges** : `ChooseTrapDecision(Distance, bHasTrap, bEnemyRushing, Health,
+  bRetreating, TrapPlaceDistance, HealthThreshold, bConfigEnabled)` remplace
+  `ShouldPlaceTrap` dans `CustomBotsTrapTick` : `Rush` sur l'ennemi qui rush
+  dans `TrapPlaceDistance` (900 uu par défaut), `Retreat` pour couvrir une
+  retraite avec PV <= `criticalRetreatHealth` (40) et poursuivant à moins de
+  1,5 × la portée. Un piège porté dont la classe `BlueprintClass` contient
+  floor, wall ou ceiling est posé comme avant (couvre les pièges 12.x de
+  glace/fumée/rebond et le piège de saut 13.40 s'ils portent ce marqueur) ;
+  une classe inconnue reste ignorée avec un avertissement plafonné.
+- **Explosifs** : `ShouldUseExplosive(bHasExplosive, bTargetVisible,
+  Distance, MinRange, MaxRange, bZoneClear, bAllyInSplash)` est branché dans
+  `RangeAttack` pour les armes `Launcher` : tir seulement si la cible est
+  visible, à 6 m ou plus et dans la portée max de la classe, sans coéquipier
+  (bot ou joueur) à moins de 5 m du point d'impact. Les grenades, lance-
+  grenades, bazooka, lance-roquettes et C4 restent des armes de la classe
+  Launcher/explosive du contrôleur ; aucun lanceur n'est inventé.
+- **Carburant** : `FuelNeededForTrip` et `ShouldRefuelBeforeTrip` calculent
+  le carburant nécessaire (distance × consommation + réserve) et la décision
+  de faire le plein avant un long trajet ; le SDK ne déclarant aucune API de
+  carburant de véhicule dans ce dépôt, la décision reste pure et testée et
+  n'est pas branchée au contrôleur.
+- **Pouvoirs frontaux** : `ShouldUseFrontalPower(bHasPower, bEnemyVisible,
+  EnemyDistance, MaxRange, FacingDot)` exige un pouvoir, une cible visible à
+  portée et un cap vers la cible (dot >= 0,5, environ 60°) ; aucun pouvoir
+  Marvel n'étant exposé par le SDK de ce dépôt, la fonction reste pure et
+  testée, sans activation simulée.
+- **Objets de saison** : les poissons curatifs Florp/Slurp/Small Fry sont
+  déjà reconnus par les tags de soin du contrôleur ; les gadgets de saison
+  (grappin, boule de neige, potions) suivent `CustomBotsCarriedKindOf` et la
+  priorité de butin `SeasonLootPriority` quand leur définition expose un nom
+  ou un type reconnu, sinon ils sont ignorés sans erreur.

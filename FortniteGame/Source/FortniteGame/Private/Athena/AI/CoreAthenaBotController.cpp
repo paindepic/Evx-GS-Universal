@@ -8875,17 +8875,50 @@ bool FCoreAthenaBotController::RangeAttack(float Now)
     bool bLauncherTooClose = Ready && Ready->Type == ECoreAthenaBotWeaponType::Launcher && Distance < 600.0f;
     // Nor into a wall, a floor or a ceiling right in front of it: a 7.00 High Explosives bot match saw a bot under a floor
     // fire up at a target 6 m away and go out with it, the rocket going off on the floor above its head.
+    // Pass 4: an explosive shot also needs a clear blast zone (no teammate within the 5 m splash around the target).
+    bool bExplosiveBlastClear = true;
     if (!bLauncherTooClose && Ready && Ready->Type == ECoreAthenaBotWeaponType::Launcher && bReady && bLoaded && bCanFire && !bFiring)
     {
         const FVector Eye(Location.X, Location.Y, Location.Z + 60.0f);
         UObject* Blocker = nullptr;
         FVector BlockedAt;
         bLauncherTooClose = !HasClearShot(Pawn, Eye, FVector(TargetLocation.X, TargetLocation.Y, TargetLocation.Z + 20.0f), Target, &Blocker, &BlockedAt) && (BlockedAt - Eye).Size() < 600.0f;
+        bool bAllyInSplash = bAllyInLine;
+        if (!bAllyInSplash && Manager)
+        {
+            TArray<AFortPlayerPawnAthena*> PlayerMates;
+            Manager->PlayerTeammatesOf(this, PlayerMates);
+            for (AFortPlayerPawnAthena* Mate : PlayerMates)
+            {
+                if (Mate && !Mate->IsDead() && Dist3D(LocationOf(Mate), TargetLocation) <= 500.0f)
+                {
+                    bAllyInSplash = true;
+                    break;
+                }
+            }
+            if (!bAllyInSplash)
+            {
+                TArray<FCoreAthenaBotController*> BotMates;
+                Manager->TeammatesOf(this, BotMates);
+                for (FCoreAthenaBotController* Mate : BotMates)
+                {
+                    AFortPlayerPawnAthena* MatePawn = Mate ? Mate->GetPawn() : nullptr;
+                    if (MatePawn && !MatePawn->IsDead() && Dist3D(LocationOf(MatePawn), TargetLocation) <= 500.0f)
+                    {
+                        bAllyInSplash = true;
+                        break;
+                    }
+                }
+            }
+        }
+        const float MaxExplosiveRange = Ready ? CustomBots::WeaponRangeBand(CustomBots::EWeaponClass::Launcher).Max : 7000.0f;
+        bExplosiveBlastClear = CustomBots::ShouldUseExplosive(true, bHasVisualLineOfSightOnTarget, Distance, 600.0f, MaxExplosiveRange,
+            !bAllyInSplash, bAllyInSplash) && !bAllyInLine;
     }
     // FiringRestrictedToTargetingActive (11.31 0x7FF6B9F238A8): a sniper 16 m or more away fires only aiming down sights.
     const bool bNeedsTargeting = bReady && bLoaded && Ready && !bTargeting && FiringRestrictedToTargetingActive(Ready->WeaponInfoCategory, Distance);
     // No shot without a clear line to the target or the player's box being taken, and none through a teammate.
-    if (bReady && bLoaded && bCanFire && !bFiring && !bLauncherTooClose && !bOutOfReach && !bNeedsTargeting
+    if (bReady && bLoaded && bCanFire && !bFiring && !bLauncherTooClose && bExplosiveBlastClear && !bOutOfReach && !bNeedsTargeting
         && CustomBots::CanFireAtTarget(bHasVisualLineOfSightOnTarget, bAllyInLine, bCustomBoxTake, CustomBots::IsEnabled()))
     {
         FireShot(Target, Distance);
@@ -9110,8 +9143,21 @@ bool FCoreAthenaBotController::Loot(float Now, float MaxDistance)
                     bNeedsAmmo = bNeedsAmmo || Weapon.AmmoDefinition == Definition;
                 }
             }
-            return Distance * CustomBots::LootPickupPriority(Entry.bWeapon, WeaponClass, Rarity, bAmmo, bMaterial, Entry.bConsumable,
-                bNeedsAmmo, bLootNeedsMaterials, bLootNeedsHeal, bLootNeedsShotgun);
+            if (Entry.bWeapon)
+            {
+                return Distance * CustomBots::LootPickupPriority(true, WeaponClass, Rarity, false, false, false,
+                    bNeedsAmmo, bLootNeedsMaterials, bLootNeedsHeal, bLootNeedsShotgun);
+            }
+            const int32_t HealKind = CustomHealKindOf(Definition);
+            const bool bHeal = HealKind == 1 || HealKind == 2 || HealKind == 5;
+            const bool bShield = HealKind == 3 || HealKind == 4;
+            const bool bSeasonItem = CustomBotsCarriedKindOf(Definition) != ECustomBotsCarriedKind::None;
+            const CustomBots::ELootCategory Category = CustomBots::ClassifyLootCategory(false, bAmmo, bHeal, bShield, bMaterial, bSeasonItem);
+            const bool bNeeded = Category == CustomBots::ELootCategory::Ammo ? bNeedsAmmo
+                : Category == CustomBots::ELootCategory::Material ? bLootNeedsMaterials
+                : (Category == CustomBots::ELootCategory::Heal || Category == CustomBots::ELootCategory::Shield) ? bLootNeedsHeal
+                : true;
+            return Distance * CustomBots::SeasonLootPriority(Category, bNeeded);
         };
         for (const FCoreAthenaBotLoot& Entry : Manager->GetLoot())
         {
@@ -9510,6 +9556,7 @@ void FCoreAthenaBotController::TakePickup(AFortPickup* Pickup)
         GameState->OnPickupPostGivenToPlayer(BotController, Pickup);
         UE_LOG(LogAthenaBots, Log, TEXT("Battle Royale bots: %s takes Endgame stone %d (%s), %s"), *BotName, Stone, *NameOf(reinterpret_cast<const UObject*>(static_cast<UFortItemDefinition*>(Entry.ItemDefinition))),
             Ashton->IsStoneCaptured(Stone) ? L"captured" : L"not captured");
+        ++PickedUpItems;
         Pickup->K2_DestroyActor();
         return;
     }
@@ -9519,6 +9566,7 @@ void FCoreAthenaBotController::TakePickup(AFortPickup* Pickup)
         return;
     }
     Pickup->bPickedUp = true;
+    ++PickedUpItems;
     Manager->ForgetLoot(Pickup);
     Pickup->K2_DestroyActor();
 #endif
@@ -14761,7 +14809,10 @@ bool FCoreAthenaBotController::CustomBotsTrapTick(float Now, bool bHeadingForSaf
     const FVector Location = LocationOf(Pawn);
     const FVector TargetLocation = LocationOf(Target);
     const float Distance = Dist2D(Location, TargetLocation);
-    if (!TrapItem || !CustomBots::ShouldPlaceTrap(Distance, true, Config.TrapPlaceDistance, Config.bTrapsEnabled))
+    const bool bEnemyRushing = Distance <= Config.TrapPlaceDistance;
+    const bool bRetreating = Pawn->GetHealth() <= Config.CriticalRetreatHealth;
+    if (!TrapItem || CustomBots::ChooseTrapDecision(Distance, true, bEnemyRushing, Pawn->GetHealth(), bRetreating,
+        Config.TrapPlaceDistance, Config.CriticalRetreatHealth, Config.bTrapsEnabled) == CustomBots::ETrapDecision::None)
     {
         return false;
     }
@@ -17941,11 +17992,11 @@ void FCoreAthenaBotController::OnPossesedPawnDied(AFortPlayerStateAthena* Killer
         UE_LOG(LogAthenaBots, Log, TEXT("Battle Royale bots: %s respawns in %.0f s, the playlist brings its players back"), *BotName, RespawnDelay);
         return;
     }
-    // Out of the match, it spectates the player who eliminated it, as an eliminated player does (CoreV2 #251). One
-    // eliminated by a bot, the storm, a fall or anything else just leaves the match (CoreV2 #255).
-    if (World && Manager->FindPlayerToSpectate(this, KillerState))
+    // Out of the match, it spectates its killer while alive, else an alive teammate, else the last player or bot
+    // alive, until the match ends (pass 4): a storm, fall or bot elimination also keeps it watching the round.
+    if (AFortPlayerStateAthena* SpectateTarget = World ? Manager->FindPlayerToSpectate(this, KillerState) : nullptr)
     {
-        OnBeginSpectating(KillerState, World->GetTimeSeconds());
+        OnBeginSpectating(SpectateTarget, World->GetTimeSeconds());
     }
 #endif
 }
@@ -18089,19 +18140,19 @@ void FCoreAthenaBotController::RespawnPlayerAfterDeath(float Now)
 #endif
 }
 
-void FCoreAthenaBotController::OnBeginSpectating(AFortPlayerStateAthena* KillerState, float Now)
+void FCoreAthenaBotController::OnBeginSpectating(AFortPlayerStateAthena* TargetState, float Now)
 {
 #if WITH_SERVER_CODE
     // A player's SpectateOnDeath starts 5 seconds after the death and looks again every 2 (1.9's timer, which Core's
-    // AFortPlayerControllerAthena::OnPawnDied sets); the bot does the same, for a while of its own.
+    // AFortPlayerControllerAthena::OnPawnDied sets); the bot watches its chosen target until the match ends.
     AFortPlayerStateAthena* PlayerState = GetPlayerState();
-    if (!PlayerState || !AFortPlayerStateAthena::HasSpectators())
+    if (!PlayerState || !AFortPlayerStateAthena::HasSpectators() || !TargetState)
     {
         return;
     }
-    SpectateEndTime = Now + RandomRange(20.0f, 120.0f);
+    SpectateEndTime = Now + 1000000.0f;
     NextSpectateCheckTime = Now + 5.0f;
-    SpectatedPlayer = KillerState;
+    SpectatedPlayer = TargetState;
 #endif
 }
 
@@ -18126,7 +18177,7 @@ void FCoreAthenaBotController::TickSpectating(float Now)
     {
         PlayerState->SpectatingTarget = nullptr;
     }
-    // Its eliminator while they're in the match; once they're out (or gone), it stops (CoreV2 #255: no other player).
+    // Its killer while alive, else an alive teammate, else the last player or bot alive; it stops when nobody is left.
     AFortPlayerStateAthena* Next = Manager->FindPlayerToSpectate(this, Watched);
     if (!Next)
     {
