@@ -51,7 +51,7 @@ namespace CustomBots
 
     const wchar_t* VersionName()
     {
-        return L"2.11.0";
+        return L"2.12.0";
     }
     const wchar_t* StateName(EBrainState State)
     {

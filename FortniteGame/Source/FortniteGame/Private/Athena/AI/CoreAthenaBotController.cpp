@@ -5364,7 +5364,7 @@ void FCoreAthenaBotController::Tick(float Now, float DeltaSeconds)
         }
     }
     StopEmote();
-    if (HarvestTarget.Get() && IsInCombat(Now) && !bCustomTeamBreaking)
+    if (HarvestTarget.Get() && IsInCombat(Now) && !bCustomForcedHarvest)
     {
         StopHarvesting();
     }
@@ -12604,7 +12604,7 @@ void FCoreAthenaBotController::StopHarvesting()
 {
     HarvestTarget = nullptr;
     bHarvestToUnstick = false;
-    bCustomTeamBreaking = false;
+    bCustomForcedHarvest = false;
     if (bPickaxeEquipped && HasUsableWeapon())
     {
         EquipWeapon(BestWeaponIndex());
@@ -13625,6 +13625,12 @@ void FCoreAthenaBotController::CustomBotsMeleeJump(float Now)
 
 void FCoreAthenaBotController::CustomBotsResetBuildFight()
 {
+#if WITH_SERVER_CODE
+    if (bCustomForcedHarvest && CustomTeamSupport != static_cast<uint8_t>(CustomBots::ETeamBuildSupport::BreakEnemyPiece))
+    {
+        StopHarvesting();
+    }
+#endif
     if (bCustomBuildFightQueue)
     {
         ClearBuildingQueue();
@@ -14104,15 +14110,23 @@ bool FCoreAthenaBotController::CustomBotsBuildFightTick(float Now, bool bHeading
         {
             bActed = CustomBotsBuildFightAction(Now, Target, static_cast<int32_t>(CustomBots::EBuildAction::EditOwnCone));
         }
-        else if (Loop.Pattern == CustomBots::EBuildPatternKind::EnemyConeEdit || Loop.Pattern == CustomBots::EBuildPatternKind::EnemyRampEdit)
+        else if (Loop.Pattern == CustomBots::EBuildPatternKind::EnemyConeEdit || Loop.Pattern == CustomBots::EBuildPatternKind::EnemyRampEdit
+            || Loop.Pattern == CustomBots::EBuildPatternKind::AntiCone)
         {
-            const CustomBots::EBuildAction EditAction = Loop.Pattern == CustomBots::EBuildPatternKind::EnemyConeEdit ? CustomBots::EBuildAction::EditEnemyCone : CustomBots::EBuildAction::EditEnemyRamp;
+            const CustomBots::EBuildAction EditAction = (Loop.Pattern == CustomBots::EBuildPatternKind::EnemyConeEdit || Loop.Pattern == CustomBots::EBuildPatternKind::AntiCone)
+                ? CustomBots::EBuildAction::EditEnemyCone : CustomBots::EBuildAction::EditEnemyRamp;
             bActed = CustomBotsBuildFightAction(Now, Target, static_cast<int32_t>(EditAction));
         }
-        else if (Loop.Pattern == CustomBots::EBuildPatternKind::WallWindowEdit)
+        else if (Loop.Pattern == CustomBots::EBuildPatternKind::AntiBox)
+        {
+            // Anti-box: the blocking wall or roof is broken with the existing pickaxe swing loop before the angle.
+            bActed = CustomBotsBuildFightAction(Now, Target, static_cast<int32_t>(CustomBots::EBuildAction::BreakEnemyPiece));
+        }
+        else if (Loop.Pattern == CustomBots::EBuildPatternKind::WallWindowEdit || Loop.Pattern == CustomBots::EBuildPatternKind::ExitCover)
         {
             // Buildfight window edits skip the long resetEdits cooldown: the window opens, one shot goes through, the
-            // piece goes back, and the next window can open within 0.3 s when the line is still blocked.
+            // piece goes back, and the next window can open within 0.3 s when the line is still blocked. ExitCover keeps
+            // the same opening when the closed box has to be left.
             bActed = CustomBotsBuildFightAction(Now, Target, static_cast<int32_t>(CustomBots::EBuildAction::EditWallWindow));
         }
         if (bActed)
@@ -14572,6 +14586,42 @@ bool FCoreAthenaBotController::CustomBotsBuildFightAction(float Now, AFortPawn* 
         }
         return true;
     }
+    if (Action == CustomBots::EBuildAction::BreakEnemyPiece)
+    {
+        ABuildingSMActor* const ActiveBreak = HarvestTarget.Get();
+        if (bCustomForcedHarvest && ActiveBreak && !ActiveBreak->bDestroyed && !ActiveBreak->IsPendingKill() && ActiveBreak->GetHealth() > 0.0f)
+        {
+            return Harvest(Now);
+        }
+        FVector Hit;
+        UObject* HitActor = nullptr;
+        UObject* HitComponent = nullptr;
+        if (!UKismetSystemLibrary::LineTraceSingle(Pawn, Eye, Aim, 0, false, true, Hit, HitActor, HitComponent))
+        {
+            return false;
+        }
+        ABuildingSMActor* Blocking = HitActor ? Cast<ABuildingSMActor>(HitActor) : nullptr;
+        const uint8_t BotTeam = static_cast<uint8_t>(PlayerState->TeamIndex);
+        if (!Blocking || Blocking->bDestroyed || Blocking->IsPendingKill() || Blocking->GetHealth() <= 0.0f || !Blocking->GetClass()
+            || static_cast<uint8_t>(Blocking->Team) == BotTeam)
+        {
+            return false;
+        }
+        if (bCustomBuildFightQueue || BuildQueue.Descriptors.Num() > 0)
+        {
+            ClearBuildingQueue();
+        }
+        HarvestPoint = Hit;
+        HarvestTarget = Blocking;
+        HarvestTargetTime = Now;
+        bCustomForcedHarvest = true;
+        static int32_t LoggedBuildBreaks = 0;
+        if (LoggedBuildBreaks++ < 12)
+        {
+            UE_LOG(LogAthenaBots, Log, TEXT("Battle Royale bots: %s breaks %s with the pickaxe before taking the angle (anti-box)"), *BotName, *NameOf(reinterpret_cast<UObject*>(Blocking)));
+        }
+        return Harvest(Now);
+    }
     const bool bOwnCone = Action == CustomBots::EBuildAction::EditOwnCone;
     if (Action != CustomBots::EBuildAction::EditEnemyCone && Action != CustomBots::EBuildAction::EditEnemyRamp && !bOwnCone)
     {
@@ -14913,7 +14963,7 @@ void FCoreAthenaBotController::CustomBotsTeamBuildTick(float Now, bool bHeadingF
         TeamSituation.bOwnWallWouldBlockLine = Threat != nullptr && !bOwnLineHit;
     }
     ABuildingSMActor* const BreakingPiece = CustomTeamBreakPiece.Get();
-    if (Threat == nullptr && bCustomTeamBreaking && BreakingPiece && !BreakingPiece->bDestroyed && !BreakingPiece->IsPendingKill() && BreakingPiece->GetHealth() > 0.0f)
+    if (Threat == nullptr && bCustomForcedHarvest && BreakingPiece && !BreakingPiece->bDestroyed && !BreakingPiece->IsPendingKill() && BreakingPiece->GetHealth() > 0.0f)
     {
         // Keep the running break while target memory dips between two fights; cover priorities below still win.
         TeamSituation.bEnemyPieceBlocksSelf = true;
@@ -15064,11 +15114,12 @@ bool FCoreAthenaBotController::CustomBotsTeamBreakTick(float Now)
 {
 #if WITH_SERVER_CODE
     AFortPlayerPawnAthena* Pawn = GetPawn();
-    ABuildingSMActor* Piece = CustomTeamBreakPiece.Get();
+    const bool bTeamBreak = CustomTeamSupport == static_cast<uint8_t>(CustomBots::ETeamBuildSupport::BreakEnemyPiece);
+    ABuildingSMActor* Piece = bCustomForcedHarvest && HarvestTarget.Get() ? HarvestTarget.Get() : CustomTeamBreakPiece.Get();
     if (!Pawn || !CustomBots::IsEnabled() || State != ECoreAthenaBotState::Landed || Pawn->bIsDBNO || Pawn->bIsDying || Pawn->bIsSkydiving || Pawn->bIsParachuteOpen
-        || IsDanceStunned() || CustomTeamSupport != static_cast<uint8_t>(CustomBots::ETeamBuildSupport::BreakEnemyPiece))
+        || IsDanceStunned() || (!bTeamBreak && !bCustomForcedHarvest))
     {
-        if (bCustomTeamBreaking)
+        if (bCustomForcedHarvest)
         {
             StopHarvesting();
         }
@@ -15077,7 +15128,7 @@ bool FCoreAthenaBotController::CustomBotsTeamBreakTick(float Now)
     if (!Piece || Piece->bDestroyed || Piece->IsPendingKill() || Piece->GetHealth() <= 0.0f)
     {
         CustomTeamBreakPiece = nullptr;
-        if (bCustomTeamBreaking)
+        if (bCustomForcedHarvest)
         {
             StopHarvesting();
         }
@@ -15087,13 +15138,13 @@ bool FCoreAthenaBotController::CustomBotsTeamBreakTick(float Now)
     const FVector PieceLocation = LocationOf(Piece);
     if (Dist2D(Location, PieceLocation) > 1800.0f || FMath::Abs(Location.Z - PieceLocation.Z) > 500.0f)
     {
-        if (bCustomTeamBreaking)
+        if (bCustomForcedHarvest)
         {
             StopHarvesting();
         }
         return false;
     }
-    if (!bCustomTeamBreaking || HarvestTarget.Get() != Piece)
+    if (!bCustomForcedHarvest || HarvestTarget.Get() != Piece)
     {
         FVector Hit;
         UObject* HitActor = nullptr;
@@ -15110,12 +15161,12 @@ bool FCoreAthenaBotController::CustomBotsTeamBreakTick(float Now)
         }
         HarvestTarget = Piece;
         HarvestTargetTime = Now;
-        bCustomTeamBreaking = true;
+        bCustomForcedHarvest = true;
     }
     const bool bBreaking = Harvest(Now);
     if (!bBreaking)
     {
-        if (bCustomTeamBreaking)
+        if (bCustomForcedHarvest)
         {
             StopHarvesting();
         }
@@ -17200,7 +17251,7 @@ bool FCoreAthenaBotController::Harvest(float Now)
     const bool bNeedsHarvest = CustomBots::IsEnabled()
         ? CustomBots::NeedsMaterials(Materials[0], Materials[1], Materials[2], HarvestCap, 30, IsInCombat(Now), bHeadingForSafeZone)
         : !CustomBots::ShouldHarvestInMotion(Total, HarvestCap, IsInCombat(Now), bHeadingForSafeZone);
-    if ((IsInCombat(Now) && !bCustomTeamBreaking) || (!bHarvestToUnstick && !bCustomTeamBreaking && !bNeedsHarvest))
+    if ((IsInCombat(Now) && !bCustomForcedHarvest) || (!bHarvestToUnstick && !bCustomForcedHarvest && !bNeedsHarvest))
     {
         if (Target)
         {
@@ -17308,7 +17359,7 @@ bool FCoreAthenaBotController::Harvest(float Now)
         HarvestTarget = Target;
         HarvestTargetTime = Now;
     }
-    if (Now - HarvestTargetTime > (bCustomTeamBreaking ? 6.0f : bHarvestToUnstick ? 30.0f : 20.0f))
+    if (Now - HarvestTargetTime > (bCustomForcedHarvest ? 6.0f : bHarvestToUnstick ? 30.0f : 20.0f))
     {
         MarkUnreachable(Target);
         StopHarvesting();

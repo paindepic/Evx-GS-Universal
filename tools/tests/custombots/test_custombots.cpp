@@ -692,7 +692,7 @@ namespace
     {
         using namespace CustomBots;
         Check(BuildPatternMaxSteps == 4 && BuildPatternMaxPieces == 8, "pattern limits", __LINE__);
-        Check(BuildPatternComboCount == 10000 && BuildPatternKindCount == 18, "library counts", __LINE__);
+        Check(BuildPatternComboCount == 15540 && BuildPatternKindCount == 28, "library counts", __LINE__);
 
         // Phases by living players (players + bots), never a timer.
         Check(BuildPhaseForAlive(99, 50, 20) == EBuildPhase::None, "phase none above light", __LINE__);
@@ -790,6 +790,67 @@ namespace
         Check(Restore.Action == EBuildAction::RestoreEditedWall && Restore.NumSteps == 0, "restore edited wall action", __LINE__);
         const FBuildPattern Repair = BuildRepairDamagedPattern(SeedA, 2);
         Check(Repair.Action == EBuildAction::RepairDamaged && Repair.NumSteps == 0, "repair damaged piece action", __LINE__);
+        // Extended constructions and counter-constructions (v2.12.0): exact pieces, cap and action.
+        const FBuildPattern DoubleRamp = BuildDoubleRampPattern(SeedA, 2);
+        Check(DoubleRamp.Kind == EBuildPatternKind::DoubleRamp && DoubleRamp.NumSteps == 2 && DoubleRamp.TargetHeight == 2
+            && DoubleRamp.Steps[0].NumPieces == 2 && DoubleRamp.Steps[1].NumPieces == 2
+            && ContainsPieceKind(DoubleRamp.Steps[0], EBuildPieceKind::Ramp) && ContainsPieceKind(DoubleRamp.Steps[1], EBuildPieceKind::Ramp),
+            "double ramp climbs two levels with two ramps per step", __LINE__);
+        const FBuildPattern RampSideWall = BuildRampSideWallPattern(SeedA, 2);
+        Check(RampSideWall.Kind == EBuildPatternKind::RampSideWall && RampSideWall.NumSteps == 2 && RampSideWall.TargetHeight == 2
+            && ContainsPieceKind(RampSideWall.Steps[0], EBuildPieceKind::Wall) && ContainsPieceKind(RampSideWall.Steps[0], EBuildPieceKind::Ramp)
+            && ContainsPieceKind(RampSideWall.Steps[1], EBuildPieceKind::Wall) && ContainsPieceKind(RampSideWall.Steps[1], EBuildPieceKind::Ramp),
+            "ramp and side wall rise together", __LINE__);
+        const FBuildPattern ConeJump = BuildConeJumpPattern(SeedA, 2);
+        Check(ConeJump.Kind == EBuildPatternKind::ConeJump && ConeJump.NumSteps == 2 && ConeJump.TargetHeight == 1
+            && ConeJump.Steps[0].NumPieces == 1 && ConeJump.Steps[0].Pieces[0].Kind == EBuildPieceKind::Cone
+            && ConeJump.Steps[1].NumPieces == 1 && ConeJump.Steps[1].Pieces[0].Kind == EBuildPieceKind::Ramp,
+            "cone jump is a cone then a ramp", __LINE__);
+        const FBuildPattern BoxCorner = BuildBoxCornerPattern(SeedA, 2);
+        Check(BoxCorner.Kind == EBuildPatternKind::BoxCorner && BoxCorner.NumSteps == 2 && BoxCorner.TargetHeight == 1
+            && BoxCorner.Steps[0].NumPieces == 2 && BoxCorner.Steps[0].Pieces[0].Kind == EBuildPieceKind::Wall
+            && BoxCorner.Steps[0].Pieces[1].Kind == EBuildPieceKind::Wall
+            && BoxCorner.Steps[0].Pieces[0].Orientation != BoxCorner.Steps[0].Pieces[1].Orientation
+            && BoxCorner.Steps[1].NumPieces == 1 && BoxCorner.Steps[1].Pieces[0].Kind == EBuildPieceKind::Roof
+            && BoxCorner.Steps[1].Pieces[0].Level == 1, "box corner is two perpendicular walls then a roof", __LINE__);
+        const FBuildPattern ExitCover = BuildExitCoverPattern(SeedA, 2);
+        Check(ExitCover.Kind == EBuildPatternKind::ExitCover && ExitCover.NumSteps == 2 && ExitCover.TargetHeight == 1
+            && ExitCover.Steps[0].Pieces[0].Kind == EBuildPieceKind::Wall && ExitCover.Steps[0].Pieces[0].Orientation == 0
+            && ExitCover.Steps[1].Pieces[0].Kind == EBuildPieceKind::Wall && ExitCover.Steps[1].Pieces[0].Orientation != 0
+            && ExitCover.Steps[1].Move == EBuildMove::Push, "exit cover is a front wall then a lateral wall with a push", __LINE__);
+        const FBuildPattern HeightSurplus = BuildHeightSurplusPattern(SeedA, 2);
+        bool bHeightSurplusOk = HeightSurplus.Kind == EBuildPatternKind::HeightSurplus && HeightSurplus.NumSteps == 2 && HeightSurplus.TargetHeight == 2;
+        for (int32_t StepIndex = 0; StepIndex < HeightSurplus.NumSteps; ++StepIndex)
+        {
+            const FBuildStep& Step = HeightSurplus.Steps[StepIndex];
+            bHeightSurplusOk = bHeightSurplusOk && Step.NumPieces == 2 && ContainsPieceKind(Step, EBuildPieceKind::Ramp)
+                && Step.Pieces[Step.NumPieces - 1].Kind == EBuildPieceKind::Cone
+                && Step.Pieces[Step.NumPieces - 1].Level == StepIndex + 1;
+        }
+        Check(bHeightSurplusOk, "height surplus puts a cone above the ramp at each level", __LINE__);
+        const FBuildPattern AntiBox = BuildAntiBoxPattern(SeedA, 2);
+        Check(AntiBox.Kind == EBuildPatternKind::AntiBox && AntiBox.Action == EBuildAction::BreakEnemyPiece && AntiBox.NumSteps == 0,
+            "anti-box breaks the blocking piece with the pickaxe", __LINE__);
+        const FBuildPattern AntiTunnel = BuildAntiTunnelPattern(SeedA, 2);
+        Check(AntiTunnel.Kind == EBuildPatternKind::AntiTunnel && AntiTunnel.Action == EBuildAction::None && AntiTunnel.NumSteps == 2
+            && ContainsPieceKind(AntiTunnel.Steps[0], EBuildPieceKind::Wall) && ContainsPieceKind(AntiTunnel.Steps[1], EBuildPieceKind::Ramp),
+            "anti-tunnel cuts the tunnel with walls and a ramp", __LINE__);
+        const FBuildPattern CounterRamp = BuildCounterRampPattern(SeedA, 2);
+        Check(CounterRamp.Kind == EBuildPatternKind::CounterRamp && CounterRamp.Action == EBuildAction::None && CounterRamp.NumSteps == 2
+            && CounterRamp.TargetHeight == 2 && ContainsPieceKind(CounterRamp.Steps[0], EBuildPieceKind::Cone)
+            && ContainsPieceKind(CounterRamp.Steps[1], EBuildPieceKind::Ramp), "counter-ramp puts a cone then a ramp above", __LINE__);
+        const FBuildPattern AntiCone = BuildAntiConePattern(SeedA, 2);
+        Check(AntiCone.Kind == EBuildPatternKind::AntiCone && AntiCone.Action == EBuildAction::EditEnemyCone && AntiCone.NumSteps == 0,
+            "anti-cone edits or breaks the enemy cone before firing", __LINE__);
+        Check(IsPiecePatternKind(EBuildPatternKind::DoubleRamp) && IsPiecePatternKind(EBuildPatternKind::RampSideWall)
+            && IsPiecePatternKind(EBuildPatternKind::ConeJump) && IsPiecePatternKind(EBuildPatternKind::BoxCorner)
+            && IsPiecePatternKind(EBuildPatternKind::ExitCover) && IsPiecePatternKind(EBuildPatternKind::HeightSurplus)
+            && IsPiecePatternKind(EBuildPatternKind::AntiTunnel) && IsPiecePatternKind(EBuildPatternKind::CounterRamp)
+            && !IsPiecePatternKind(EBuildPatternKind::AntiBox) && !IsPiecePatternKind(EBuildPatternKind::AntiCone),
+            "piece patterns and action counters are separated", __LINE__);
+        Check(IsCounterPatternKind(EBuildPatternKind::AntiBox) && IsCounterPatternKind(EBuildPatternKind::AntiTunnel)
+            && IsCounterPatternKind(EBuildPatternKind::CounterRamp) && IsCounterPatternKind(EBuildPatternKind::AntiCone)
+            && !IsCounterPatternKind(EBuildPatternKind::RushRampWallRamp), "four counter-construction kinds", __LINE__);
 
         // Materials: wood first in fast exchanges, stone or metal under sustained or heavy pressure, within the stocks.
         Check(ChooseBuildMaterial(100, 100, 100, 10, EBuildMaterialPressure::FastExchange, false, false) == 0, "wood first", __LINE__);
@@ -822,7 +883,7 @@ namespace
         const uint32_t MatchSeed = 0xABCDEF00u;
         const uint32_t SeedA = BuildSeedForBot(7, MatchSeed);
 
-        // 10 000 combinations: all kinds, common/rare/epic split, valid pieces, deterministic per seed.
+        // 15 540 combinations: all kinds, common/rare/epic split, valid pieces, deterministic per seed.
         int32_t RarityCounts[3] = {};
         int32_t KindCounts[BuildPatternKindCount] = {};
         std::set<int32_t> ComboIds;
@@ -884,8 +945,8 @@ namespace
                 }
             }
         }
-        Check(BadCombos == 0, "10000 build combinations valid", __LINE__);
-        Check(ComboIds.size() == static_cast<size_t>(BuildPatternComboCount), "10000 unique combinations", __LINE__);
+        Check(BadCombos == 0, "15540 build combinations valid", __LINE__);
+        Check(ComboIds.size() == static_cast<size_t>(BuildPatternComboCount), "15540 unique combinations", __LINE__);
         Check(RarityCounts[0] > 6000 && RarityCounts[1] > 1500 && RarityCounts[2] > 500, "common rare epic distribution", __LINE__);
         for (int32_t Kind = 0; Kind < BuildPatternKindCount; ++Kind)
         {
@@ -963,16 +1024,24 @@ namespace
             "edited wall restored at once in defense", __LINE__);
         ActionSituation = Situation;
         ActionSituation.bEnemyConeBlocks = true;
-        Check(ChooseBuildPattern(ActionSituation, Style, 0, EBuildPhase::Full, 8, 4500.0f, 30, 25.0f, 0.12f, 0.55f).Kind == EBuildPatternKind::EnemyConeEdit,
-            "enemy cone edit chosen against a cone", __LINE__);
+        const EBuildPatternKind ExpectedConeCounter = StyleHasPattern(Style, EBuildPatternKind::AntiCone) ? EBuildPatternKind::AntiCone : EBuildPatternKind::EnemyConeEdit;
+        Check(ChooseBuildPattern(ActionSituation, Style, 0, EBuildPhase::Full, 8, 4500.0f, 30, 25.0f, 0.12f, 0.55f).Kind == ExpectedConeCounter,
+            "enemy cone counter chosen against a cone", __LINE__);
         ActionSituation = Situation;
         ActionSituation.bEnemyRampBlocks = true;
-        Check(ChooseBuildPattern(ActionSituation, Style, 0, EBuildPhase::Full, 8, 4500.0f, 30, 25.0f, 0.12f, 0.55f).Kind == EBuildPatternKind::EnemyRampEdit,
-            "enemy ramp edit chosen against a ramp", __LINE__);
+        const EBuildPatternKind ExpectedRampCounter = StyleHasPattern(Style, EBuildPatternKind::CounterRamp) ? EBuildPatternKind::CounterRamp : EBuildPatternKind::EnemyRampEdit;
+        Check(ChooseBuildPattern(ActionSituation, Style, 0, EBuildPhase::Full, 8, 4500.0f, 30, 25.0f, 0.12f, 0.55f).Kind == ExpectedRampCounter,
+            "enemy ramp counter chosen against a ramp", __LINE__);
         ActionSituation = Situation;
         ActionSituation.bEnemyWallBlocks = true;
-        Check(ChooseBuildPattern(ActionSituation, Style, 0, EBuildPhase::Full, 8, 4500.0f, 30, 25.0f, 0.12f, 0.55f).Kind == EBuildPatternKind::WallWindowEdit,
-            "wall window edit chosen against a wall", __LINE__);
+        const EBuildPatternKind ExpectedBoxCounter = StyleHasPattern(Style, EBuildPatternKind::AntiBox) ? EBuildPatternKind::AntiBox : EBuildPatternKind::WallWindowEdit;
+        Check(ChooseBuildPattern(ActionSituation, Style, 0, EBuildPhase::Full, 8, 4500.0f, 30, 25.0f, 0.12f, 0.55f).Kind == ExpectedBoxCounter,
+            "enemy wall counter chosen against a closed box", __LINE__);
+        ActionSituation.bEnemyRushing = true;
+        ActionSituation.EnemyDistance = 900.0f;
+        const EBuildPatternKind ExpectedTunnelCounter = StyleHasPattern(Style, EBuildPatternKind::AntiTunnel) ? EBuildPatternKind::AntiTunnel : EBuildPatternKind::WallWindowEdit;
+        Check(ChooseBuildPattern(ActionSituation, Style, 0, EBuildPhase::Full, 8, 4500.0f, 30, 25.0f, 0.12f, 0.55f).Kind == ExpectedTunnelCounter,
+            "enemy tunneling counter chosen against a rushing wall", __LINE__);
         ActionSituation = Situation;
         ActionSituation.bDamagedPieceNearby = true;
         ActionSituation.bBeingShot = true;
@@ -1205,15 +1274,32 @@ namespace
         Combat.bEnemyPieceBlocks = true;
         Situation.bEnemyRampBlocks = true;
         Loop = ChooseBuildFightLoop(Situation, Combat, Style, 25.0f, 4500.0f);
-        Check(Loop.Mode == EBuildFightMode::Edit && Loop.bBreakEnemyPiece && Loop.Pattern == EBuildPatternKind::EnemyRampEdit, "enemy rush ramp is edited", __LINE__);
+        if (StyleHasPattern(Style, EBuildPatternKind::CounterRamp))
+        {
+            Check(Loop.Mode == EBuildFightMode::Height && Loop.bBuildPiece && !Loop.bEdit && Loop.Pattern == EBuildPatternKind::CounterRamp,
+                "enemy rush ramp: counter-ramp retakes the height", __LINE__);
+        }
+        else
+        {
+            Check(Loop.Mode == EBuildFightMode::Edit && Loop.bBreakEnemyPiece && Loop.Pattern == EBuildPatternKind::EnemyRampEdit, "enemy rush ramp is edited", __LINE__);
+        }
         Situation.bEnemyRampBlocks = false;
         Situation.bEnemyConeBlocks = true;
         Loop = ChooseBuildFightLoop(Situation, Combat, Style, 25.0f, 4500.0f);
-        Check(Loop.bBreakEnemyPiece && Loop.Pattern == EBuildPatternKind::EnemyConeEdit, "enemy rush cone is edited", __LINE__);
+        const EBuildPatternKind ConeCounter = StyleHasPattern(Style, EBuildPatternKind::AntiCone) ? EBuildPatternKind::AntiCone : EBuildPatternKind::EnemyConeEdit;
+        Check(Loop.Mode == EBuildFightMode::Edit && Loop.bBreakEnemyPiece && Loop.Pattern == ConeCounter, "enemy rush cone is edited or broken before firing", __LINE__);
         Situation.bEnemyConeBlocks = false;
         Situation.bEnemyWallBlocks = true;
         Loop = ChooseBuildFightLoop(Situation, Combat, Style, 25.0f, 4500.0f);
-        Check(Loop.bBreakEnemyPiece && Loop.Pattern == EBuildPatternKind::WallWindowEdit, "enemy rush wall is edited", __LINE__);
+        if (StyleHasPattern(Style, EBuildPatternKind::AntiTunnel))
+        {
+            Check(Loop.Mode == EBuildFightMode::Rush && Loop.bBuildPiece && !Loop.bEdit && Loop.Pattern == EBuildPatternKind::AntiTunnel,
+                "enemy rush wall: anti-tunnel cuts the tunnel", __LINE__);
+        }
+        else
+        {
+            Check(Loop.bBreakEnemyPiece && Loop.Pattern == EBuildPatternKind::WallWindowEdit, "enemy rush wall is edited", __LINE__);
+        }
 
         // Indoors or under a roof: walls, ceilings and cones instead of ramps; height is capped.
         Combat = FBuildFightCombatState();
@@ -1380,8 +1466,7 @@ namespace
             const int32_t NextSlot = NextBuildStyleSlot(RushStyle, StartSlot, false);
             Check(NextSlot >= 0 && NextSlot != StartSlot, "next style slot changes pattern", __LINE__);
             const EBuildPatternKind NextKind = RushStyle.Order[NextSlot];
-            Check(static_cast<uint8_t>(NextKind) <= static_cast<uint8_t>(EBuildPatternKind::RushRampWallRamp) || NextKind == EBuildPatternKind::SlowEnemy,
-                "next style slot is a piece pattern", __LINE__);
+            Check(IsPiecePatternKind(NextKind), "next style slot is a piece pattern", __LINE__);
             const int32_t SkipBoxSlot = NextBuildStyleSlot(BoxStyle, FindStylePattern(BoxStyle, EBuildPatternKind::RetreatBox), true);
             Check(SkipBoxSlot >= 0 && BoxStyle.Order[SkipBoxSlot] != EBuildPatternKind::RetreatBox, "next style slot skips the box on cooldown", __LINE__);
         }
@@ -1684,8 +1769,9 @@ namespace
         BoxMemory.TimeSinceLastShot = 1.0f;
         BoxMemory.bBoxClosed = true;
         const FBuildFightLoopDecision ExitLoop = ChooseBuildFightLoop(BoxExit, BoxMemory, BoxStyle, 25.0f, 4500.0f);
+        const EBuildPatternKind ExitPattern = StyleHasPattern(BoxStyle, EBuildPatternKind::ExitCover) ? EBuildPatternKind::ExitCover : EBuildPatternKind::WallWindowEdit;
         Check(ExitLoop.bBoxExit && ExitLoop.bEdit && ExitLoop.bDescend && !ExitLoop.bBuildPiece && !ExitLoop.bTakeHeight
-            && ExitLoop.Pattern == EBuildPatternKind::WallWindowEdit && ExitLoop.bShoot, "box exit opens the wall and pushes out", __LINE__);
+            && ExitLoop.Pattern == ExitPattern && ExitLoop.bShoot, "box exit opens the wall and pushes out with the exit cover", __LINE__);
         BoxMemory.bBoxClosed = false;
         const FBuildFightLoopDecision InsideLoop = ChooseBuildFightLoop(BoxExit, BoxMemory, BoxStyle, 25.0f, 4500.0f);
         Check(!InsideLoop.bBoxExit, "no box exit without a closed box", __LINE__);
@@ -1961,8 +2047,9 @@ namespace
         PlacedMemory.bEnemyPieceBlocks = true;
         PlacedMemory.bEnemyRushing = true;
         const FBuildFightLoopDecision PlacedLoop = ChooseBuildFightLoop(Placed, PlacedMemory, RushStyle, 25.0f, 4500.0f);
+        const EBuildPatternKind PlacedConeCounter = StyleHasPattern(RushStyle, EBuildPatternKind::AntiCone) ? EBuildPatternKind::AntiCone : EBuildPatternKind::EnemyConeEdit;
         Check(PlacedLoop.Mode == EBuildFightMode::Edit && PlacedLoop.bSeekAngle && PlacedLoop.bEdit && PlacedLoop.bBreakEnemyPiece
-            && PlacedLoop.Pattern == EBuildPatternKind::EnemyConeEdit && !PlacedLoop.bShoot, "fresh enemy piece: edited to break the line of sight", __LINE__);
+            && PlacedLoop.Pattern == PlacedConeCounter && !PlacedLoop.bShoot, "fresh enemy piece: edited to break the line of sight", __LINE__);
 
         // 2. Attack window: one shot when line and cadence allow, short window then restore, never into a wall or an ally.
         FBuildFightCombatState WindowMemory;
@@ -2046,7 +2133,8 @@ namespace
         FBuildFightCombatState TrapMemory = ChaseMemory;
         TrapMemory.bBoxClosed = true;
         const FBuildFightLoopDecision TrapLoop = ChooseBuildFightLoop(Chase, TrapMemory, RushStyle, 25.0f, 4500.0f);
-        Check(TrapLoop.bBoxExit && TrapLoop.bEdit && TrapLoop.bDescend && !TrapLoop.bBuildPiece && TrapLoop.Pattern == EBuildPatternKind::WallWindowEdit,
+        const EBuildPatternKind TrapExitPattern = StyleHasPattern(RushStyle, EBuildPatternKind::ExitCover) ? EBuildPatternKind::ExitCover : EBuildPatternKind::WallWindowEdit;
+        Check(TrapLoop.bBoxExit && TrapLoop.bEdit && TrapLoop.bDescend && !TrapLoop.bBuildPiece && TrapLoop.Pattern == TrapExitPattern,
             "pursuit leaves a closed box instead of staying trapped in it", __LINE__);
 
         // 4. Height defense: high ground held with cone, edge wall and counter-ramp; descent only under pressure or shortage.
@@ -2418,6 +2506,171 @@ namespace
         Check(Alone.Support == ETeamBuildSupport::None && !Alone.bBuildPiece && !Alone.bBreakEnemyPiece, "no nearby mate: no team action", __LINE__);
     }
 
+    void TestBuildFightExtended()
+    {
+        using namespace CustomBots;
+        const uint32_t MixSeed = 0x2EC00000u;
+        const auto FindStyle = [MixSeed](EBuildPatternKind Required, EBuildPatternKind Avoid = EBuildPatternKind::Count)
+        {
+            for (int32_t Lane = 0; Lane < 1024; ++Lane)
+            {
+                const FBuildStyle Candidate = BuildStyleForBot(BuildSeedForBot(Lane, MixSeed));
+                if (StyleHasPattern(Candidate, Required) && (Avoid == EBuildPatternKind::Count || !StyleHasPattern(Candidate, Avoid)))
+                {
+                    return Candidate;
+                }
+            }
+            return FBuildStyle();
+        };
+        FBuildFightSituation Base;
+        Base.EnemyDistance = 800.0f;
+        Base.bEnemyVisible = true;
+        Base.bHasWeapon = true;
+        Base.Health = 100.0f;
+        Base.Shield = 50.0f;
+        Base.Wood = 200;
+        Base.Materials = 200;
+        Base.HeldWeapon = EHeldWeapon::Rifle;
+        FBuildFightCombatState Memory;
+        Memory.TimeSinceLastShot = 1.0f;
+
+        // Height climb: double ramp when the style has it, cone jump when the style has it without double ramp.
+        const FBuildStyle DoubleStyle = FindStyle(EBuildPatternKind::DoubleRamp);
+        FBuildFightSituation Climb = Base;
+        Climb.bEnemyAbove = true;
+        Climb.HeightDelta = 420.0f;
+        FBuildFightCombatState ClimbMemory = Memory;
+        ClimbMemory.bOverheadConePlaced = true;
+        const FBuildFightLoopDecision DoubleLoop = ChooseBuildFightLoop(Climb, ClimbMemory, DoubleStyle, 25.0f, 4500.0f);
+        Check(StyleHasPattern(DoubleStyle, EBuildPatternKind::DoubleRamp) && DoubleLoop.Mode == EBuildFightMode::Height
+            && DoubleLoop.bTakeHeight && DoubleLoop.bBuildPiece && DoubleLoop.Pattern == EBuildPatternKind::DoubleRamp,
+            "double ramp climbs toward an enemy above", __LINE__);
+        const FBuildStyle ConeJumpStyle = FindStyle(EBuildPatternKind::ConeJump, EBuildPatternKind::DoubleRamp);
+        const FBuildFightLoopDecision ConeJumpLoop = ChooseBuildFightLoop(Climb, ClimbMemory, ConeJumpStyle, 25.0f, 4500.0f);
+        Check(StyleHasPattern(ConeJumpStyle, EBuildPatternKind::ConeJump) && ConeJumpLoop.Mode == EBuildFightMode::Height
+            && ConeJumpLoop.bTakeHeight && ConeJumpLoop.bBuildPiece && ConeJumpLoop.Pattern == EBuildPatternKind::ConeJump,
+            "cone jump changes level quickly toward an enemy above", __LINE__);
+
+        // Height surplus: enemy already above an existing ramp, the cone goes above the ramp first.
+        const FBuildStyle HeightSpaceStyle = FindStyle(EBuildPatternKind::HeightSurplus);
+        FBuildFightSituation Surplus = Climb;
+        FBuildFightCombatState SurplusMemory = ClimbMemory;
+        SurplusMemory.RushLevel = 1;
+        const FBuildFightLoopDecision SurplusLoop = ChooseBuildFightLoop(Surplus, SurplusMemory, HeightSpaceStyle, 25.0f, 4500.0f);
+        Check(StyleHasPattern(HeightSpaceStyle, EBuildPatternKind::HeightSurplus) && SurplusLoop.Mode == EBuildFightMode::Height
+            && SurplusLoop.Pattern == EBuildPatternKind::HeightSurplus && SurplusLoop.bBuildPiece,
+            "height surplus cones over an existing ramp when the enemy gains ground", __LINE__);
+
+        // Exposed rush: ramp and side wall go up together.
+        const FBuildStyle SideWallStyle = FindStyle(EBuildPatternKind::RampSideWall);
+        FBuildFightSituation Exposed = Base;
+        Exposed.EnemyDistance = 400.0f;
+        Exposed.bEnemyRushing = true;
+        Exposed.bShotgunRush = true;
+        Exposed.HeldWeapon = EHeldWeapon::Shotgun;
+        const FBuildFightLoopDecision SideWallLoop = ChooseBuildFightLoop(Exposed, Memory, SideWallStyle, 25.0f, 4500.0f);
+        Check(StyleHasPattern(SideWallStyle, EBuildPatternKind::RampSideWall) && SideWallLoop.Mode == EBuildFightMode::Rush
+            && SideWallLoop.Pattern == EBuildPatternKind::RampSideWall && SideWallLoop.bBuildPiece && SideWallLoop.bTakeHeight,
+            "ramp and side wall answer an exposed rush", __LINE__);
+
+        // Partial box while reloading and covered exit under fire.
+        const FBuildStyle CornerStyle = FindStyle(EBuildPatternKind::BoxCorner);
+        FBuildFightSituation Reloading = Base;
+        Reloading.EnemyDistance = 700.0f;
+        Reloading.bBeingShot = true;
+        Reloading.bReloading = true;
+        Reloading.Health = 80.0f;
+        const FBuildFightLoopDecision CornerLoop = ChooseBuildFightLoop(Reloading, Memory, CornerStyle, 25.0f, 4500.0f);
+        Check(StyleHasPattern(CornerStyle, EBuildPatternKind::BoxCorner) && CornerLoop.Mode == EBuildFightMode::Defense
+            && CornerLoop.Pattern == EBuildPatternKind::BoxCorner && CornerLoop.bBuildPiece,
+            "box corner protects the exposed side while reloading", __LINE__);
+        const FBuildStyle ExitStyle = FindStyle(EBuildPatternKind::ExitCover);
+        FBuildFightSituation UnderFire = Base;
+        UnderFire.EnemyDistance = 500.0f;
+        UnderFire.bBeingShot = true;
+        UnderFire.Health = 80.0f;
+        const FBuildFightLoopDecision ExitCoverLoop = ChooseBuildFightLoop(UnderFire, Memory, ExitStyle, 25.0f, 4500.0f);
+        Check(StyleHasPattern(ExitStyle, EBuildPatternKind::ExitCover) && ExitCoverLoop.Mode == EBuildFightMode::Defense
+            && ExitCoverLoop.Pattern == EBuildPatternKind::ExitCover && ExitCoverLoop.bBuildPiece,
+            "exit cover puts a wall ahead then a lateral wall under fire", __LINE__);
+
+        // Counter-constructions chosen from the real detected enemy piece.
+        const FBuildStyle AntiBoxStyle = FindStyle(EBuildPatternKind::AntiBox);
+        FBuildFightSituation Boxed = Base;
+        Boxed.EnemyDistance = 750.0f;
+        Boxed.bEnemyWallBlocks = true;
+        FBuildFightCombatState BoxedMemory = Memory;
+        BoxedMemory.bEnemyPieceBlocks = true;
+        const FBuildFightLoopDecision AntiBoxLoop = ChooseBuildFightLoop(Boxed, BoxedMemory, AntiBoxStyle, 25.0f, 4500.0f);
+        Check(StyleHasPattern(AntiBoxStyle, EBuildPatternKind::AntiBox) && AntiBoxLoop.Mode == EBuildFightMode::Edit
+            && AntiBoxLoop.bEdit && AntiBoxLoop.bBreakEnemyPiece && AntiBoxLoop.Pattern == EBuildPatternKind::AntiBox && !AntiBoxLoop.bBuildPiece,
+            "anti-box breaks the closed wall or roof with the pickaxe", __LINE__);
+        const FBuildStyle AntiTunnelStyle = FindStyle(EBuildPatternKind::AntiTunnel);
+        FBuildFightSituation Tunneling = Boxed;
+        Tunneling.bEnemyRushing = true;
+        FBuildFightCombatState TunnelingMemory = BoxedMemory;
+        TunnelingMemory.bEnemyRushing = true;
+        const FBuildFightLoopDecision AntiTunnelLoop = ChooseBuildFightLoop(Tunneling, TunnelingMemory, AntiTunnelStyle, 25.0f, 4500.0f);
+        Check(StyleHasPattern(AntiTunnelStyle, EBuildPatternKind::AntiTunnel) && AntiTunnelLoop.Mode == EBuildFightMode::Rush
+            && AntiTunnelLoop.Pattern == EBuildPatternKind::AntiTunnel && AntiTunnelLoop.bBuildPiece && !AntiTunnelLoop.bEdit,
+            "anti-tunnel cuts the enemy tunnel with a wall and a ramp", __LINE__);
+        const FBuildStyle CounterRampStyle = FindStyle(EBuildPatternKind::CounterRamp);
+        FBuildFightSituation Ramping = Base;
+        Ramping.EnemyDistance = 700.0f;
+        Ramping.bEnemyRampBlocks = true;
+        FBuildFightCombatState RampingMemory = Memory;
+        RampingMemory.bEnemyPieceBlocks = true;
+        RampingMemory.bEnemyRushing = true;
+        const FBuildFightLoopDecision CounterRampLoop = ChooseBuildFightLoop(Ramping, RampingMemory, CounterRampStyle, 25.0f, 4500.0f);
+        Check(StyleHasPattern(CounterRampStyle, EBuildPatternKind::CounterRamp) && CounterRampLoop.Mode == EBuildFightMode::Height
+            && CounterRampLoop.Pattern == EBuildPatternKind::CounterRamp && CounterRampLoop.bBuildPiece && CounterRampLoop.bTakeHeight,
+            "counter-ramp cones then ramps above the enemy ramp", __LINE__);
+        const FBuildStyle AntiConeStyle = FindStyle(EBuildPatternKind::AntiCone);
+        FBuildFightSituation ConeBlock = Base;
+        ConeBlock.EnemyDistance = 700.0f;
+        ConeBlock.bEnemyConeBlocks = true;
+        FBuildFightCombatState ConeMemory = Memory;
+        ConeMemory.bEnemyPieceBlocks = true;
+        const FBuildFightLoopDecision AntiConeLoop = ChooseBuildFightLoop(ConeBlock, ConeMemory, AntiConeStyle, 25.0f, 4500.0f);
+        Check(StyleHasPattern(AntiConeStyle, EBuildPatternKind::AntiCone) && AntiConeLoop.Mode == EBuildFightMode::Edit
+            && AntiConeLoop.bEdit && AntiConeLoop.bBreakEnemyPiece && AntiConeLoop.Pattern == EBuildPatternKind::AntiCone && !AntiConeLoop.bBuildPiece,
+            "anti-cone edits or breaks the cone before firing", __LINE__);
+
+        // New kinds are optional and varied: no bot gets all of them, every bot keeps 14 to 16 patterns.
+        int32_t NewKindsPerBot[32] = {};
+        int32_t KindPresent[4] = {};
+        for (int32_t Lane = 0; Lane < 32; ++Lane)
+        {
+            const FBuildStyle Candidate = BuildStyleForBot(BuildSeedForBot(Lane, MixSeed));
+            Check(Candidate.PatternCount >= 14 && Candidate.PatternCount <= BuildStyleMaxPatterns, "extended styles keep 14 to 16 patterns", __LINE__);
+            const EBuildPatternKind NewKinds[10] = { EBuildPatternKind::DoubleRamp, EBuildPatternKind::RampSideWall, EBuildPatternKind::ConeJump,
+                EBuildPatternKind::BoxCorner, EBuildPatternKind::ExitCover, EBuildPatternKind::HeightSurplus,
+                EBuildPatternKind::AntiBox, EBuildPatternKind::AntiTunnel, EBuildPatternKind::CounterRamp, EBuildPatternKind::AntiCone };
+            for (int32_t Index = 0; Index < 10; ++Index)
+            {
+                if (FindStylePattern(Candidate, NewKinds[Index]) >= 0)
+                {
+                    ++NewKindsPerBot[Lane];
+                    if (Index >= 6)
+                    {
+                        ++KindPresent[Index - 6];
+                    }
+                }
+            }
+        }
+        bool bVariedNewKinds = true;
+        bool bAnyNewKind = false;
+        bool bAllNewKinds = false;
+        for (int32_t Lane = 0; Lane < 32; ++Lane)
+        {
+            bVariedNewKinds = bVariedNewKinds && NewKindsPerBot[Lane] >= 1 && NewKindsPerBot[Lane] < 10;
+            bAnyNewKind = bAnyNewKind || NewKindsPerBot[Lane] > 0;
+            bAllNewKinds = bAllNewKinds || NewKindsPerBot[Lane] == 10;
+        }
+        Check(bVariedNewKinds && bAnyNewKind && !bAllNewKinds, "new patterns are optional and vary per bot", __LINE__);
+        Check(KindPresent[0] + KindPresent[1] + KindPresent[2] + KindPresent[3] > 0, "counter kinds appear across bot styles", __LINE__);
+    }
+
     void TestLoad100Bots()
     {
         using namespace CustomBots;
@@ -2447,6 +2700,21 @@ namespace
         int32_t TeamCoverHealing = 0;
         int32_t TeamHighGround = 0;
         int32_t TeamBreaks = 0;
+        int32_t RolePatternSlots[3] = {};
+        int32_t RoleConstructionSlots[3] = {};
+        int32_t RoleCounterSlots[3] = {};
+        int32_t RoleCounterDecisions[3] = {};
+        int32_t RoleConstructionDecisions[3] = {};
+        int32_t TotalDecisions = 0;
+        int32_t CounterDecisions = 0;
+        int32_t ConstructionDecisions = 0;
+        int32_t LoopCounterDecisions = 0;
+        int32_t LoopConstructionDecisions = 0;
+        const auto IsConstructionKind = [](EBuildPatternKind Kind)
+        {
+            return Kind == EBuildPatternKind::DoubleRamp || Kind == EBuildPatternKind::RampSideWall || Kind == EBuildPatternKind::ConeJump
+                || Kind == EBuildPatternKind::BoxCorner || Kind == EBuildPatternKind::ExitCover || Kind == EBuildPatternKind::HeightSurplus;
+        };
         for (int32_t Bot = 0; Bot < Bots; ++Bot)
         {
             Load[Bot].Seed = BuildSeedForBot(Bot, 0x5EED0000u);
@@ -2468,6 +2736,19 @@ namespace
             if (bNewProfile)
             {
                 ++RoleDistinctProfiles[RoleIndex];
+            }
+            for (int32_t Slot = 0; Slot < Load[Bot].Style.PatternCount; ++Slot)
+            {
+                const EBuildPatternKind Kind = Load[Bot].Style.Order[Slot];
+                ++RolePatternSlots[RoleIndex];
+                if (IsConstructionKind(Kind))
+                {
+                    ++RoleConstructionSlots[RoleIndex];
+                }
+                if (IsCounterPatternKind(Kind))
+                {
+                    ++RoleCounterSlots[RoleIndex];
+                }
             }
             Load[Bot].Snapshot.bEnemyPresent = true;
             Load[Bot].Snapshot.bHasPOI = true;
@@ -2495,7 +2776,7 @@ namespace
                 State.Snapshot.bNeedsHeal = State.Snapshot.Health < 35.0f;
                 State.Snapshot.bInStorm = (Bot % 17 == 0) && (Tick % 120 < 10);
                 State.Memory.State = ChooseState(State.Snapshot, State.Memory);
-                const EBuildPhase Phase = BuildPhaseForAlive(Bots - (Tick / 36), 50, 20);
+                const EBuildPhase Phase = BuildPhaseForAlive(Bots - (Tick / 12), 50, 20);
                 FBuildFightSituation Situation;
                 Situation.Health = State.Snapshot.Health;
                 Situation.EnemyDistance = EnemyDistance;
@@ -2511,17 +2792,50 @@ namespace
                 Situation.Stone = 20;
                 Situation.Metal = 10;
                 Situation.HeldWeapon = (Bot % 5 == 0) ? EHeldWeapon::Shotgun : EHeldWeapon::Rifle;
+                const int32_t Scenario = (Tick + Bot * 5) % 20;
+                Situation.bBeingShot = Situation.bBeingShot || Scenario <= 2 || Scenario == 9 || Scenario == 12;
+                Situation.bEnemyConeBlocks = Scenario == 0 || Scenario == 7;
+                Situation.bEnemyRampBlocks = Scenario == 1 || Scenario == 8;
+                Situation.bEnemyWallBlocks = Scenario == 2 || Scenario == 9 || Scenario == 10;
+                Situation.bEnemyRushing = Situation.bEnemyWallBlocks || Scenario == 11;
+                Situation.bEnemyAbove = Scenario == 12 || Scenario == 16;
+                Situation.HeightDelta = Situation.bEnemyAbove ? 420.0f : 0.0f;
+                Situation.bReloading = Scenario == 13;
+                Situation.bEnemyFleeing = Scenario == 14;
                 const FBuildStyle& Style = State.Style;
+                const int32_t RoleIndex = static_cast<int32_t>(BuildStyleRole(Style));
                 const FBuildFightDecision Decision = ChooseBuildPattern(Situation, Style, State.Counter, Phase, 8, 4500.0f, 30, 25.0f, 0.12f, Roll);
                 FBuildFightCombatState Combat;
                 Combat.TimeSinceLastShot = static_cast<float>((Tick + Bot) % 9) * 0.03f;
                 Combat.TimeSinceDamage = static_cast<float>((Tick + Bot * 3) % 13) * 0.25f;
                 Combat.bSameAttacker = Situation.bBeingShot;
-                Combat.bEnemyRushing = Situation.bBeingShot && EnemyDistance <= 600.0f;
+                Combat.bEnemyRushing = Situation.bEnemyRushing;
+                Combat.bEnemyPieceBlocks = Situation.bEnemyConeBlocks || Situation.bEnemyRampBlocks || Situation.bEnemyWallBlocks;
                 Combat.bContactConePlaced = ((Tick + Bot) % 5) != 0;
                 Combat.bIndoors = (Bot % 19) == 0;
                 const FBuildFightLoopDecision Loop = ChooseBuildFightLoop(Situation, Combat, Style, 25.0f, 4500.0f);
-                const int32_t RoleIndex = static_cast<int32_t>(BuildStyleRole(Style));
+                if (Decision.bEngage)
+                {
+                    ++TotalDecisions;
+                    if (IsCounterPatternKind(Decision.Kind))
+                    {
+                        ++CounterDecisions;
+                        ++RoleCounterDecisions[RoleIndex];
+                    }
+                    if (IsConstructionKind(Decision.Kind))
+                    {
+                        ++ConstructionDecisions;
+                        ++RoleConstructionDecisions[RoleIndex];
+                    }
+                }
+                if ((Loop.bBuildPiece || Loop.bEdit) && IsCounterPatternKind(Loop.Pattern))
+                {
+                    ++LoopCounterDecisions;
+                }
+                if (Loop.bBuildPiece && IsConstructionKind(Loop.Pattern))
+                {
+                    ++LoopConstructionDecisions;
+                }
                 FTeamBuildSituation TeamSituation;
                 TeamSituation.bTeammateNearby = true;
                 TeamSituation.TeammateDistance = 350.0f;
@@ -2645,8 +2959,22 @@ namespace
         std::printf("Load style profiles: box %d bots distinct %d; cone-edit %d bots distinct %d; rush %d bots distinct %d; team protections %d (protect %d, downed %d, healing %d, high-ground %d), enemy breaks %d\n",
             RoleCounts[0], RoleDistinctProfiles[0], RoleCounts[1], RoleDistinctProfiles[1], RoleCounts[2], RoleDistinctProfiles[2],
             TeamProtections, TeamProtectMate, TeamCoverDowned, TeamCoverHealing, TeamHighGround, TeamBreaks);
+        const int32_t CounterBasisPoints = TotalDecisions > 0 ? (CounterDecisions * 10000) / TotalDecisions : 0;
+        std::printf("Load pattern mix: box %d slots (extended %d, counters %d) counter decisions %d extended decisions %d; cone-edit %d slots (extended %d, counters %d) counter decisions %d extended decisions %d; rush %d slots (extended %d, counters %d) counter decisions %d extended decisions %d\n",
+            RolePatternSlots[0], RoleConstructionSlots[0], RoleCounterSlots[0], RoleCounterDecisions[0], RoleConstructionDecisions[0],
+            RolePatternSlots[1], RoleConstructionSlots[1], RoleCounterSlots[1], RoleCounterDecisions[1], RoleConstructionDecisions[1],
+            RolePatternSlots[2], RoleConstructionSlots[2], RoleCounterSlots[2], RoleCounterDecisions[2], RoleConstructionDecisions[2]);
+        std::printf("Load pattern share: %d counter decisions of %d engaged (%.2f%%), %d extended construction decisions, loop counter patterns %d, loop extended patterns %d\n",
+            CounterDecisions, TotalDecisions, static_cast<double>(CounterBasisPoints) / 100.0, ConstructionDecisions, LoopCounterDecisions, LoopConstructionDecisions);
         Check(TeamProtections > 0 && TeamProtectMate > 0 && TeamCoverDowned > 0 && TeamCoverHealing > 0 && TeamHighGround > 0 && TeamBreaks > 0,
             "load team support covers every support kind", __LINE__);
+        Check(RoleCounterSlots[0] > 0 && RoleCounterSlots[1] > 0 && RoleCounterSlots[2] > 0
+            && RoleConstructionSlots[0] > 0 && RoleConstructionSlots[1] > 0 && RoleConstructionSlots[2] > 0,
+            "every role style carries extended constructions and counters", __LINE__);
+        Check(CounterDecisions > 0 && TotalDecisions > 0 && CounterDecisions < TotalDecisions && CounterBasisPoints >= 100,
+            "counter-constructions take a real share of engaged decisions", __LINE__);
+        Check(ConstructionDecisions > 0 && LoopCounterDecisions > 0 && LoopConstructionDecisions > 0,
+            "extended constructions and counters are selected by the buildfight loop", __LINE__);
         Check(AvgBrainMs < 1.0, "load avg brain under 1 ms", __LINE__);
         Check(AvgTickMs < 0.05, "load avg tick under 0.05 ms", __LINE__);
         Check(AvgTickMs < BudgetMs, "load avg tick under budget", __LINE__);
@@ -3355,7 +3683,7 @@ void TestPass4SeasonGameplay()
     void TestPass5StabilityAndDiagnostics()
     {
         using namespace CustomBots;
-        Check(std::wstring(VersionName()) == L"2.11.0", "version 2.11.0", __LINE__);
+        Check(std::wstring(VersionName()) == L"2.12.0", "version 2.12.0", __LINE__);
         FMatchSummary Summary;
         Summary.MatchSeed = 0x5EED0000u;
         Summary.DurationSeconds = 612.0f;
@@ -3374,7 +3702,7 @@ void TestPass4SeasonGameplay()
         Summary.ObjectiveCompletions[static_cast<int32_t>(ESeasonObjective::Eliminations)] = 2;
         Summary.ObjectiveCompletions[static_cast<int32_t>(ESeasonObjective::Chest)] = 1;
         const std::wstring SummaryLine = FormatMatchSummaryLine(Summary).ToStdString();
-        Check(SummaryLine.find(L"v2.11.0") != std::wstring::npos, "summary line has version", __LINE__);
+        Check(SummaryLine.find(L"v2.12.0") != std::wstring::npos, "summary line has version", __LINE__);
         Check(SummaryLine.find(L"seed 0x5EED0000") != std::wstring::npos, "summary line has seed", __LINE__);
         Check(SummaryLine.find(L"duration 612s") != std::wstring::npos, "summary line has duration", __LINE__);
         Check(SummaryLine.find(L"100 bots") != std::wstring::npos, "summary line has bots", __LINE__);
@@ -3436,6 +3764,7 @@ int main()
     TestBuildFightHardening();
     TestBuildFightAdvanced();
     TestBuildFightDecisions();
+    TestBuildFightExtended();
     TestLoad100Bots();
     TestMissingActorsAndInvalidInputs();
     TestReactionsAndSummary();

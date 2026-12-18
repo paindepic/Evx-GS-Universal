@@ -142,7 +142,7 @@ namespace CustomBots
         int32_t ObjectiveProgress = 0;
         int32_t ObjectiveTarget = 0;
         bool bObjectiveComplete = false;
-        // Buildfight style, per-bot profile and team support (v2.11.0).
+        // Buildfight style, per-bot profile, team support and extended/counter patterns (v2.12.0).
         uint8_t BuildStyleRole = 0;
         float EngageDistanceScale = 1.0f;
         int32_t PiecesBeforeShot = 0;

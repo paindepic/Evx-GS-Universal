@@ -1292,7 +1292,7 @@ private:
     TWeakObjectPtr<ABuildingSMActor> CustomTeamBreakPiece;
     uint8_t CustomTeamSupport = 0;
     uint8_t CustomTeamEdgeSide = 1;
-    bool bCustomTeamBreaking = false;
+    bool bCustomForcedHarvest = false;
     // Hardening (v2.8.0): next style pattern after a blocked cell, queue progress timeout, immediate restore, action gap.
     int32_t CustomBuildFightForcedSlot = -1;
     float CustomBuildFightLastActionAt = 0.0f;

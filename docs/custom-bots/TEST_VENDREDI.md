@@ -309,6 +309,79 @@ visible, ce qui était attendu et la ligne de journal correspondante.
 
 ---
 
+## Bêta v2.12.0 — protocole de test en jeu d'Orlan (dans l'ordre, court)
+
+Builds exacts : **10.40**, **12.41**, **13.40**, **14.60**, puis **14.30**
+s'il est disponible. `bots_config.json` par défaut (`debug: false`), journal
+serveur ouvert. Objectif : **bibliothèque de patterns étendue et
+contre-constructions** (28 patterns, 15 540 combinaisons, 7 modes et 3 rôles
+inchangés, mêmes file de poses et commandes). Test portable final avant ces
+essais : 100 bots, 1 800 ticks, 180 000 mises à jour cerveau, cerveau moyen
+0,0003 ms/bot, tick moyen 0,0308 ms, p99 0,0662 ms, max 0,0730 ms, budget
+15 ms, 0 report ; places de patterns dans les styles : boîte 359 (59
+constructions étendues, 26 contre-constructions), cône-édition 588 (81, 55),
+rush 553 (72, 52) ; 3 300 décisions de contre-construction sur 56 452
+décisions engagées (5,84 %), 3 814 décisions de constructions étendues,
+13 177 sélections de contre-construction et 617 constructions étendues dans
+la boucle.
+
+1. **Double rampe** — ennemi plus haut ou écart de hauteur : un bot dont le
+   style contient `DoubleRamp` monte avec deux rampes parallèles ou en
+   éventail par niveau, sans dépasser le plafond de 3 niveaux ni poser sur un
+   allié. À noter : une seule rampe, pièce à un niveau interdit, rampe dans
+   le vide ou sur un coéquipier.
+2. **Rampe et mur latéral au rush à découvert** — rush à la pompe ou sous
+   feu à découvert : le bot pose la rampe et le mur latéral ensemble, puis
+   monte en restant couvert du côté exposé. À noter : flanc nu, mur manquant
+   ou rampe posée sans protection.
+3. **Cône-saut** — changement de niveau rapide vers un ennemi au-dessus :
+   cône puis rampe montent dans l'ordre, le cône restant en dernier dans son
+   pas. À noter : rampe avant le cône, cône bloqué par la grille ou bot qui
+   reste au sol.
+4. **Coin de boîte** — bot en rechargement ou menacé sur un côté exposé :
+   deux murs perpendiculaires puis un toit au niveau 1 forment un coin
+   protecteur sans boîte complète. À noter : murs parallèles, toit manquant
+   ou pièce sur l'ennemi.
+5. **Couverture de sortie** — bot sous feu dans une boîte fermée : un mur
+   devant part, puis un mur latéral accompagne le retrait et la poussée hors
+   de la boîte ; le style sans `ExitCover` garde l'ouverture de mur
+   existante. À noter : bot coincé dans la boîte, mur non posé ou sortie sans
+   couverture.
+6. **Surcroît de hauteur** — l'adversaire gagne du terrain au-dessus d'une
+   rampe déjà posée : un cône part au-dessus de la rampe avant la suite de
+   l'escalade. À noter : cône au mauvais niveau, rampe non prolongée ou bot
+   qui redescend.
+7. **Anti-boîte** — l'adversaire se ferme derrière un mur ou un toit à
+   portée : le bot trace la pièce ennemie réelle, passe à la pioche
+   (`BreakEnemyPiece`), la casse en quelques coups puis reprend l'angle ou
+   pose un cône. À noter : mauvaise pièce visée, bot qui tire dans le mur,
+   pioche bloquée ou arme perdue.
+8. **Anti-tunnel** — l'adversaire tunnelise vers le bot : un mur et une
+   rampe coupent le tunnel au lieu de reculer, tandis que le style sans
+   `AntiTunnel` garde l'édition de mur. À noter : bot passif, tunnel non
+   coupé ou pièce posée sur l'adversaire.
+9. **Contre-rampe** — l'adversaire monte sur une rampe : cône puis rampe
+   passent au-dessus pour reprendre la hauteur, sans attendre l'édition de
+   secours. À noter : bot qui reste en contrebas, rampe au même niveau ou
+   plafond dépassé.
+10. **Anti-cône** — un cône adverse bloque le tir depuis le haut : le bot
+    l'édite ou le casse avant de tirer, une fois le geste choisi par la
+    recherche d'angle ; le style sans `AntiCone` garde `EnemyConeEdit`. À
+    noter : tir dans le cône, cône resté fermé ou mauvais timing de tir.
+11. **Variété par rôle et graine** — chaque bot garde 14 à 16 patterns (8
+    obligatoires + 6 à 8 optionnels parmi 20) ; les nouveaux types ne sont
+    pas tous présents chez tous les bots et se répartissent entre boîte,
+    cône-édition et rush (voir les places de styles ci-dessus). À noter :
+    tous les bots avec les mêmes cinq nouveaux patterns, style illisible ou
+    rôle absent.
+12. **Non-régression 10.40 / 12.41 / 13.40 / 14.60** — 28 patterns, 15 540
+    combinaisons, 7 modes, file de poses et commandes existantes inchangées ;
+    aucun avertissement d'accesseur nouveau, pas de crash ni de bot figé. À
+    noter : style illisible, premier tir avant les pièces du rôle, soin
+    manquant à 40 PV, régression de performance ou plantage.
+
+---
+
 ## Bêta v2.11.0 — protocole de test en jeu d'Orlan (dans l'ordre, court)
 
 Builds exacts : **10.40**, **12.41**, **13.40**, **14.60**, puis **14.30**

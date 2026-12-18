@@ -510,3 +510,35 @@ comportement en jeu non vérifié ici.
   ennemie ; profils distincts : boîte 24/24, cône-édition 39/39, rush 37/37 ;
   test portable final vert, tick moyen 0,0129 ms, p99 0,0180 ms, max 0,0651
   ms, 0 report. Comportement en jeu non vérifié ici (aucun boot headless).
+
+## 1.9 Bibliothèque étendue et contre-constructions (v2.12.0)
+
+- **Modèle pur** : `EBuildPatternKind` compte 28 types (`BuildPatternKindCount`),
+  `BuildPatternComboCount = 28 × 555 = 15 540`. Six constructions étendues
+  (`DoubleRamp`, `RampSideWall`, `ConeJump`, `BoxCorner`, `ExitCover`,
+  `HeightSurplus`) et quatre contre-constructions (`AntiBox`, `AntiTunnel`,
+  `CounterRamp`, `AntiCone`) ; `IsPiecePatternKind` sépare les patterns à
+  pièces des actions et `IsCounterPatternKind` regroupe les quatre
+  contre-constructions.
+- **Sélection** : `ChooseBuildPattern`, `ChooseBuildFightMode` et
+  `ChooseBuildFightLoop` remplacent les branches cône/rampe/mur par les
+  contre-constructions du style (repli `EnemyConeEdit`, `EnemyRampEdit`,
+  `WallWindowEdit`) et ajoutent les constructions étendues selon la hauteur,
+  le rush à découvert, le rechargement, le feu subi et la sortie de boîte.
+  Chaque style garde 8 patterns obligatoires et en tire 6 à 8 parmi 20
+  optionnels (14 à 16 patterns par bot), donc les nouveaux types restent
+  variés d'un bot à l'autre.
+- **Exécuteur** : `AntiBox` utilise `EBuildAction::BreakEnemyPiece` (trace de
+  la pièce ennemie, file vidée puis boucle de pioche existante `Harvest` via
+  `bCustomForcedHarvest`, partagée avec `CustomBotsTeamBreakTick`) ; `AntiCone`
+  passe par `EditEnemyCone` ; `ExitCover` en sortie de boîte réutilise
+  l'ouverture `EditWallWindow` ; les autres passent par la file de poses
+  existante. Aucune nouvelle API versionnée, tout sous `WITH_SERVER_CODE`.
+- **Preuves portables** : 28 patterns, 15 540 combinaisons ; test 100 bots :
+  3 300 décisions de contre-construction sur 56 452 décisions engagées
+  (5,84 %), 3 814 constructions étendues, 13 177 sélections de
+  contre-construction et 617 de construction étendue dans la boucle ; places
+  de patterns par rôle : boîte 359 (59 étendues, 26 contre-constructions),
+  cône-édition 588 (81, 55), rush 553 (72, 52) ; tick moyen 0,0308 ms, p99
+  0,0662 ms, max 0,0730 ms, 0 report. Comportement en jeu non vérifié ici
+  (aucun boot headless).

@@ -873,8 +873,8 @@ Intégration des exécuteurs (mise à jour) :
   Tremplin, Grappin, **Bulle protectrice** via l'`AbilitySet` du gadget) et
   `CustomBotsTrapTick` pose les pièges au sol, sur un mur entre le bot et
   l'ennemi ou sous un plafond (`TrapKindOf`, doc 04) ;
-- **construction par bot (v2.6.0, boucle de combat v2.10.0)** : bibliothèque de
-  18 patterns et 10 000 combinaisons communes/rares/épiques
+- **construction par bot (v2.6.0, boucle de combat v2.10.0, bibliothèque étendue v2.12.0)** : bibliothèque de
+  28 patterns et 15 540 combinaisons communes/rares/épiques
   (`BuildPatternForCombo`, `ChooseBuildPattern`), style ordonné de 14 à 16
   patterns tiré par bot (toujours une boîte, un rush, un cône et les actions
   d'édition/repose/réparation), matériaux bois prioritaire puis pierre/métal,
@@ -904,7 +904,12 @@ Intégration des exécuteurs (mise à jour) :
   et la hauteur partagée, `CustomBotsTeamBuildTick` réutilise la file de poses
   et `CustomBotsTeamBreakTick` la boucle de pioche existante, et les logs
   périodiques comme `cheat botsstatus` affichent style, profil, mode,
-  support d'équipe et nombre de protections (docs 03, 05, 06) ;
+  support d'équipe et nombre de protections (docs 03, 05, 06) ; en v2.12.0,
+  six constructions étendues (double rampe, rampe et mur latéral, cône-saut,
+  coin de boîte, couverture de sortie, surcroît de hauteur) et quatre
+  contre-constructions (anti-boîte, anti-tunnel, contre-rampe, anti-cône)
+  rejoignent les styles optionnels et les décisions existantes, avec 28
+  patterns et 15 540 combinaisons au total ;
 - **réaction aux joueurs, tirs et bruit (v1.8.0)** : tirs captés par les
   délégués natifs `OnWeaponEquippedDelegate` / `OnLocalAmmoChanged` et par le
   balayage `AmmoCount` de secours, bruits de pas lus dans `NoiseEvents`,

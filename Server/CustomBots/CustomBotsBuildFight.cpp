@@ -253,6 +253,8 @@ namespace
         case EBuildPatternKind::EnemyRampEdit: return EBuildAction::EditEnemyRamp;
         case EBuildPatternKind::RestoreEditedWall: return EBuildAction::RestoreEditedWall;
         case EBuildPatternKind::RepairDamaged: return EBuildAction::RepairDamaged;
+        case EBuildPatternKind::AntiBox: return EBuildAction::BreakEnemyPiece;
+        case EBuildPatternKind::AntiCone: return EBuildAction::EditEnemyCone;
         default: return EBuildAction::None;
         }
     }
@@ -290,6 +292,16 @@ namespace CustomBots
         case EBuildPatternKind::RestoreEditedWall: return L"restore_edited_wall";
         case EBuildPatternKind::RepairDamaged: return L"repair_damaged";
         case EBuildPatternKind::SlowEnemy: return L"slow_enemy";
+        case EBuildPatternKind::DoubleRamp: return L"double_ramp";
+        case EBuildPatternKind::RampSideWall: return L"ramp_side_wall";
+        case EBuildPatternKind::ConeJump: return L"cone_jump";
+        case EBuildPatternKind::BoxCorner: return L"box_corner";
+        case EBuildPatternKind::ExitCover: return L"exit_cover";
+        case EBuildPatternKind::HeightSurplus: return L"height_surplus";
+        case EBuildPatternKind::AntiBox: return L"anti_box";
+        case EBuildPatternKind::AntiTunnel: return L"anti_tunnel";
+        case EBuildPatternKind::CounterRamp: return L"counter_ramp";
+        case EBuildPatternKind::AntiCone: return L"anti_cone";
         default: return L"none";
         }
     }
@@ -316,6 +328,16 @@ namespace CustomBots
         case EBuildPatternKind::RestoreEditedWall: return L"repose du mur édité";
         case EBuildPatternKind::RepairDamaged: return L"réparation d'une pièce";
         case EBuildPatternKind::SlowEnemy: return L"ralentissement (mur et rampe latérale)";
+        case EBuildPatternKind::DoubleRamp: return L"double rampe";
+        case EBuildPatternKind::RampSideWall: return L"rampe et mur latéral";
+        case EBuildPatternKind::ConeJump: return L"cône-saut";
+        case EBuildPatternKind::BoxCorner: return L"coin de boîte";
+        case EBuildPatternKind::ExitCover: return L"couverture de sortie";
+        case EBuildPatternKind::HeightSurplus: return L"surcroît de hauteur";
+        case EBuildPatternKind::AntiBox: return L"anti-boîte";
+        case EBuildPatternKind::AntiTunnel: return L"anti-tunnel";
+        case EBuildPatternKind::CounterRamp: return L"contre-rampe";
+        case EBuildPatternKind::AntiCone: return L"anti-cône";
         default: return L"aucun";
         }
     }
@@ -624,6 +646,163 @@ namespace CustomBots
         return Pattern;
     }
 
+    FBuildPattern BuildDoubleRampPattern(uint32_t Seed, int32_t Variant)
+    {
+        FBuildPattern Pattern = MakePattern(EBuildPatternKind::DoubleRamp, Seed, Variant);
+        const FPatternSeedFields Fields = FieldsOf(Seed, Variant);
+        const int8_t Right = Fields.Side >= 0 ? 1 : -1;
+        const uint8_t Side = Fields.Side >= 0 ? 1 : 3;
+        const bool bFan = ((static_cast<uint32_t>(Variant) + Seed) & 1u) == 0;
+        for (int32_t Level = 0; Level < 2; ++Level)
+        {
+            FBuildStep& Step = Pattern.Steps[Level];
+            AddPiece(Step, EBuildPieceKind::Ramp, Level, 0, Level, 0);
+            AddPiece(Step, EBuildPieceKind::Ramp, bFan ? Level + 1 : Level, bFan ? 0 : Right, Level, bFan ? Side : static_cast<uint8_t>((Side + 2) % 4));
+            SetMove(Step, EBuildMove::PushJump, 0.28f);
+        }
+        Pattern.NumSteps = 2;
+        Pattern.TargetHeight = 2;
+        FinishPattern(Pattern, Seed, Variant);
+        return Pattern;
+    }
+
+    FBuildPattern BuildRampSideWallPattern(uint32_t Seed, int32_t Variant)
+    {
+        FBuildPattern Pattern = MakePattern(EBuildPatternKind::RampSideWall, Seed, Variant);
+        const FPatternSeedFields Fields = FieldsOf(Seed, Variant);
+        const uint8_t Side = Fields.Side >= 0 ? 1 : 3;
+        const uint8_t OtherSide = Side == 1 ? 3 : 1;
+        FBuildStep& First = Pattern.Steps[0];
+        AddPiece(First, EBuildPieceKind::Wall, 0, 0, 0, 0);
+        AddPiece(First, EBuildPieceKind::Wall, 0, 0, 0, OtherSide);
+        AddPiece(First, EBuildPieceKind::Ramp, 0, 0, 0, 0);
+        SetMove(First, EBuildMove::PushJump, 0.28f);
+        FBuildStep& Second = Pattern.Steps[1];
+        AddPiece(Second, EBuildPieceKind::Ramp, 1, 0, 1, 0);
+        AddPiece(Second, EBuildPieceKind::Wall, 1, 0, 1, Side);
+        SetMove(Second, EBuildMove::PushJump, 0.28f);
+        Pattern.NumSteps = 2;
+        Pattern.TargetHeight = 2;
+        FinishPattern(Pattern, Seed, Variant);
+        return Pattern;
+    }
+
+    FBuildPattern BuildConeJumpPattern(uint32_t Seed, int32_t Variant)
+    {
+        FBuildPattern Pattern = MakePattern(EBuildPatternKind::ConeJump, Seed, Variant);
+        FBuildStep& First = Pattern.Steps[0];
+        AddPiece(First, EBuildPieceKind::Cone, 0, 0, 1, 0);
+        SetMove(First, EBuildMove::Hold, 0.10f);
+        FBuildStep& Second = Pattern.Steps[1];
+        AddPiece(Second, EBuildPieceKind::Ramp, 1, 0, 0, 0);
+        SetMove(Second, EBuildMove::PushJump, 0.26f);
+        Pattern.NumSteps = 2;
+        Pattern.TargetHeight = 1;
+        FinishPattern(Pattern, Seed, Variant);
+        return Pattern;
+    }
+
+    FBuildPattern BuildBoxCornerPattern(uint32_t Seed, int32_t Variant)
+    {
+        FBuildPattern Pattern = MakePattern(EBuildPatternKind::BoxCorner, Seed, Variant);
+        const FPatternSeedFields Fields = FieldsOf(Seed, Variant);
+        const uint8_t Side = Fields.Side >= 0 ? 1 : 3;
+        FBuildStep& First = Pattern.Steps[0];
+        AddPiece(First, EBuildPieceKind::Wall, 0, 0, 0, 0);
+        AddPiece(First, EBuildPieceKind::Wall, 0, 0, 0, Side);
+        SetMove(First, EBuildMove::Hold, 0.10f);
+        FBuildStep& Second = Pattern.Steps[1];
+        AddPiece(Second, EBuildPieceKind::Roof, 0, 0, 1, 0);
+        SetMove(Second, EBuildMove::Hold, 0.12f);
+        Pattern.NumSteps = 2;
+        Pattern.TargetHeight = 1;
+        FinishPattern(Pattern, Seed, Variant);
+        return Pattern;
+    }
+
+    FBuildPattern BuildExitCoverPattern(uint32_t Seed, int32_t Variant)
+    {
+        FBuildPattern Pattern = MakePattern(EBuildPatternKind::ExitCover, Seed, Variant);
+        const FPatternSeedFields Fields = FieldsOf(Seed, Variant);
+        const uint8_t Side = Fields.Side >= 0 ? 1 : 3;
+        FBuildStep& First = Pattern.Steps[0];
+        AddPiece(First, EBuildPieceKind::Wall, 0, 0, 0, 0);
+        SetMove(First, EBuildMove::Hold, 0.10f);
+        FBuildStep& Second = Pattern.Steps[1];
+        AddPiece(Second, EBuildPieceKind::Wall, 0, 0, 0, Side);
+        SetMove(Second, EBuildMove::Push, 0.24f);
+        Pattern.NumSteps = 2;
+        Pattern.TargetHeight = 1;
+        FinishPattern(Pattern, Seed, Variant);
+        return Pattern;
+    }
+
+    FBuildPattern BuildHeightSurplusPattern(uint32_t Seed, int32_t Variant)
+    {
+        FBuildPattern Pattern = MakePattern(EBuildPatternKind::HeightSurplus, Seed, Variant);
+        for (int32_t Level = 0; Level < 2; ++Level)
+        {
+            FBuildStep& Step = Pattern.Steps[Level];
+            AddPiece(Step, EBuildPieceKind::Ramp, Level, 0, Level, 0);
+            AddPiece(Step, EBuildPieceKind::Cone, Level, 0, Level + 1, 0);
+            SetMove(Step, EBuildMove::PushJump, 0.22f);
+        }
+        Pattern.NumSteps = 2;
+        Pattern.TargetHeight = 2;
+        FinishPattern(Pattern, Seed, Variant);
+        return Pattern;
+    }
+
+    FBuildPattern BuildAntiBoxPattern(uint32_t Seed, int32_t Variant)
+    {
+        FBuildPattern Pattern = MakePattern(EBuildPatternKind::AntiBox, Seed, Variant, EBuildPhase::Light);
+        FinishPattern(Pattern, Seed, Variant);
+        return Pattern;
+    }
+
+    FBuildPattern BuildAntiTunnelPattern(uint32_t Seed, int32_t Variant)
+    {
+        FBuildPattern Pattern = MakePattern(EBuildPatternKind::AntiTunnel, Seed, Variant);
+        const FPatternSeedFields Fields = FieldsOf(Seed, Variant);
+        const uint8_t Side = Fields.Side >= 0 ? 1 : 3;
+        const uint8_t OtherSide = Side == 1 ? 3 : 1;
+        FBuildStep& First = Pattern.Steps[0];
+        AddPiece(First, EBuildPieceKind::Wall, 1, 0, 0, 0);
+        AddPiece(First, EBuildPieceKind::Wall, 1, 0, 0, Side);
+        SetMove(First, EBuildMove::Hold, 0.10f);
+        FBuildStep& Second = Pattern.Steps[1];
+        AddPiece(Second, EBuildPieceKind::Ramp, 1, 0, 0, 0);
+        AddPiece(Second, EBuildPieceKind::Wall, 1, 0, 0, OtherSide);
+        SetMove(Second, EBuildMove::PushJump, 0.24f);
+        Pattern.NumSteps = 2;
+        Pattern.TargetHeight = 1;
+        FinishPattern(Pattern, Seed, Variant);
+        return Pattern;
+    }
+
+    FBuildPattern BuildCounterRampPattern(uint32_t Seed, int32_t Variant)
+    {
+        FBuildPattern Pattern = MakePattern(EBuildPatternKind::CounterRamp, Seed, Variant);
+        FBuildStep& First = Pattern.Steps[0];
+        AddPiece(First, EBuildPieceKind::Ramp, 0, 0, 0, 0);
+        AddPiece(First, EBuildPieceKind::Cone, 0, 0, 1, 0);
+        SetMove(First, EBuildMove::PushJump, 0.22f);
+        FBuildStep& Second = Pattern.Steps[1];
+        AddPiece(Second, EBuildPieceKind::Ramp, 0, 0, 1, 0);
+        SetMove(Second, EBuildMove::PushJump, 0.24f);
+        Pattern.NumSteps = 2;
+        Pattern.TargetHeight = 2;
+        FinishPattern(Pattern, Seed, Variant);
+        return Pattern;
+    }
+
+    FBuildPattern BuildAntiConePattern(uint32_t Seed, int32_t Variant)
+    {
+        FBuildPattern Pattern = MakePattern(EBuildPatternKind::AntiCone, Seed, Variant, EBuildPhase::Light);
+        FinishPattern(Pattern, Seed, Variant);
+        return Pattern;
+    }
+
     FBuildStep BuildRushRampStep(int32_t Level, int32_t MaxLevel, bool bEnemyAbove, int32_t Variant)
     {
         FBuildStep Step;
@@ -730,6 +909,16 @@ namespace CustomBots
         case EBuildPatternKind::RestoreEditedWall: Pattern = BuildRestoreEditedWallPattern(Seed, Variant); break;
         case EBuildPatternKind::RepairDamaged: Pattern = BuildRepairDamagedPattern(Seed, Variant); break;
         case EBuildPatternKind::SlowEnemy: Pattern = BuildSlowEnemyPattern(Seed, Variant); break;
+        case EBuildPatternKind::DoubleRamp: Pattern = BuildDoubleRampPattern(Seed, Variant); break;
+        case EBuildPatternKind::RampSideWall: Pattern = BuildRampSideWallPattern(Seed, Variant); break;
+        case EBuildPatternKind::ConeJump: Pattern = BuildConeJumpPattern(Seed, Variant); break;
+        case EBuildPatternKind::BoxCorner: Pattern = BuildBoxCornerPattern(Seed, Variant); break;
+        case EBuildPatternKind::ExitCover: Pattern = BuildExitCoverPattern(Seed, Variant); break;
+        case EBuildPatternKind::HeightSurplus: Pattern = BuildHeightSurplusPattern(Seed, Variant); break;
+        case EBuildPatternKind::AntiBox: Pattern = BuildAntiBoxPattern(Seed, Variant); break;
+        case EBuildPatternKind::AntiTunnel: Pattern = BuildAntiTunnelPattern(Seed, Variant); break;
+        case EBuildPatternKind::CounterRamp: Pattern = BuildCounterRampPattern(Seed, Variant); break;
+        case EBuildPatternKind::AntiCone: Pattern = BuildAntiConePattern(Seed, Variant); break;
         default: Pattern = BuildSimpleWallPattern(Seed, Variant); break;
         }
         Pattern.Id = Safe;
@@ -800,7 +989,7 @@ namespace CustomBots
         {
             const int32_t Kind = static_cast<int32_t>(Combined[Slot]);
             const uint32_t Hash = Hash32(Seed ^ (static_cast<uint32_t>(Slot) * 0x9E3779B1u) ^ (static_cast<uint32_t>(Kind) * 0x85EBCA6Bu));
-            const int32_t Combo = static_cast<int32_t>(Hash % 555u) * BuildPatternKindCount + Kind;
+            const int32_t Combo = static_cast<int32_t>(Hash % static_cast<uint32_t>(BuildPatternVariantsPerKind)) * BuildPatternKindCount + Kind;
             Style.Order[Slot] = Combined[Slot];
             Style.Combos[Slot] = ClampInt(Combo, 0, BuildPatternComboCount - 1);
             Style.Rarities[Slot] = PatternRarityOfCombo(Style.Combos[Slot]);
@@ -1007,10 +1196,74 @@ namespace CustomBots
 
     namespace
     {
-        bool IsPiecePatternKind(EBuildPatternKind Kind)
+        EBuildPatternKind PickEditCounter(const FBuildFightSituation& Situation, const FBuildFightCombatState& State, const FBuildStyle& Style)
         {
-            return static_cast<uint8_t>(Kind) <= static_cast<uint8_t>(EBuildPatternKind::RushRampWallRamp) || Kind == EBuildPatternKind::SlowEnemy;
+            const bool bRushing = Situation.bEnemyRushing || State.bEnemyRushing;
+            if (Situation.bEnemyConeBlocks && Situation.EnemyDistance <= 1500.0f)
+            {
+                if (StyleHasPattern(Style, EBuildPatternKind::AntiCone))
+                {
+                    return EBuildPatternKind::AntiCone;
+                }
+                if (StyleHasPattern(Style, EBuildPatternKind::EnemyConeEdit))
+                {
+                    return EBuildPatternKind::EnemyConeEdit;
+                }
+            }
+            if (Situation.bEnemyRampBlocks && Situation.EnemyDistance <= 1500.0f)
+            {
+                return EBuildPatternKind::EnemyRampEdit;
+            }
+            if (Situation.bEnemyWallBlocks && Situation.EnemyDistance <= 2500.0f)
+            {
+                if (!bRushing && StyleHasPattern(Style, EBuildPatternKind::AntiBox))
+                {
+                    return EBuildPatternKind::AntiBox;
+                }
+                if (StyleHasPattern(Style, EBuildPatternKind::WallWindowEdit))
+                {
+                    return EBuildPatternKind::WallWindowEdit;
+                }
+            }
+            return EBuildPatternKind::Count;
         }
+    }
+
+    bool IsPiecePatternKind(EBuildPatternKind Kind)
+    {
+        switch (Kind)
+        {
+        case EBuildPatternKind::SimpleWall:
+        case EBuildPatternKind::WallRamp:
+        case EBuildPatternKind::RampToEnemy:
+        case EBuildPatternKind::RampUp:
+        case EBuildPatternKind::RampReturn:
+        case EBuildPatternKind::CeilingBlock:
+        case EBuildPatternKind::FloorUnder:
+        case EBuildPatternKind::ConeOnSelf:
+        case EBuildPatternKind::ConeOnEnemy:
+        case EBuildPatternKind::RetreatBox:
+        case EBuildPatternKind::DefensiveTower:
+        case EBuildPatternKind::RushRampWallRamp:
+        case EBuildPatternKind::SlowEnemy:
+        case EBuildPatternKind::DoubleRamp:
+        case EBuildPatternKind::RampSideWall:
+        case EBuildPatternKind::ConeJump:
+        case EBuildPatternKind::BoxCorner:
+        case EBuildPatternKind::ExitCover:
+        case EBuildPatternKind::HeightSurplus:
+        case EBuildPatternKind::AntiTunnel:
+        case EBuildPatternKind::CounterRamp:
+            return true;
+        default:
+            return false;
+        }
+    }
+
+    bool IsCounterPatternKind(EBuildPatternKind Kind)
+    {
+        return Kind == EBuildPatternKind::AntiBox || Kind == EBuildPatternKind::AntiTunnel
+            || Kind == EBuildPatternKind::CounterRamp || Kind == EBuildPatternKind::AntiCone;
     }
 
     int32_t NextBuildStyleSlot(const FBuildStyle& Style, int32_t CurrentSlot, bool bSkipBox)
@@ -1138,11 +1391,11 @@ namespace CustomBots
         }
 
         const float SafeRoll = ClampFloat(Roll, 0.0f, 0.9999f);
-        EBuildPatternKind Preferred[12];
+        EBuildPatternKind Preferred[24];
         int32_t NumPreferred = 0;
         const auto AddPreferred = [&Preferred, &NumPreferred](EBuildPatternKind Kind)
         {
-            if (NumPreferred < 12)
+            if (NumPreferred < 24)
             {
                 Preferred[NumPreferred++] = Kind;
             }
@@ -1160,17 +1413,28 @@ namespace CustomBots
         }
         else if (Situation.bEnemyConeBlocks && Situation.EnemyDistance <= 1500.0f)
         {
-            AddPreferred(EBuildPatternKind::EnemyConeEdit);
+            AddPreferred(StyleHasPattern(Style, EBuildPatternKind::AntiCone) ? EBuildPatternKind::AntiCone : EBuildPatternKind::EnemyConeEdit);
             bStrict = true;
         }
         else if (Situation.bEnemyRampBlocks && Situation.EnemyDistance <= 1500.0f)
         {
-            AddPreferred(EBuildPatternKind::EnemyRampEdit);
+            AddPreferred(StyleHasPattern(Style, EBuildPatternKind::CounterRamp) ? EBuildPatternKind::CounterRamp : EBuildPatternKind::EnemyRampEdit);
             bStrict = true;
         }
         else if (Situation.bEnemyWallBlocks && Situation.EnemyDistance <= 2500.0f)
         {
-            AddPreferred(EBuildPatternKind::WallWindowEdit);
+            if (Situation.bEnemyRushing && !Situation.bIndoors && StyleHasPattern(Style, EBuildPatternKind::AntiTunnel))
+            {
+                AddPreferred(EBuildPatternKind::AntiTunnel);
+            }
+            else if (!Situation.bEnemyRushing && StyleHasPattern(Style, EBuildPatternKind::AntiBox))
+            {
+                AddPreferred(EBuildPatternKind::AntiBox);
+            }
+            else
+            {
+                AddPreferred(EBuildPatternKind::WallWindowEdit);
+            }
             bStrict = true;
         }
         else if (Situation.bDamagedPieceNearby && Situation.bBeingShot)
@@ -1189,8 +1453,17 @@ namespace CustomBots
                 AddPreferred(EBuildPatternKind::RetreatBox);
                 bForceFirst = true;
             }
+            if (!bBox && !bCritical && Situation.Health > SafeBoxHealth
+                && (Situation.bBeingShot || Situation.bReloading) && Situation.EnemyDistance <= 900.0f)
+            {
+                AddPreferred(EBuildPatternKind::BoxCorner);
+                AddPreferred(EBuildPatternKind::ExitCover);
+            }
             if (Situation.bEnemyAbove || Situation.HeightDelta > 250.0f)
             {
+                AddPreferred(EBuildPatternKind::HeightSurplus);
+                AddPreferred(EBuildPatternKind::DoubleRamp);
+                AddPreferred(EBuildPatternKind::ConeJump);
                 AddPreferred(Situation.EnemyDistance > 1000.0f ? EBuildPatternKind::DefensiveTower : EBuildPatternKind::CeilingBlock);
                 AddPreferred(EBuildPatternKind::CeilingBlock);
                 AddPreferred(EBuildPatternKind::RampUp);
@@ -1209,6 +1482,7 @@ namespace CustomBots
             if (Situation.bShotgunRush || Situation.HeldWeapon == EHeldWeapon::Shotgun)
             {
                 AddPreferred(EBuildPatternKind::RushRampWallRamp);
+                AddPreferred(EBuildPatternKind::RampSideWall);
                 AddPreferred(EBuildPatternKind::WallRamp);
                 if (!bForceFirst)
                 {
@@ -1218,11 +1492,13 @@ namespace CustomBots
             if (Situation.bBeingShot || Situation.bEnemyRushing)
             {
                 AddPreferred(EBuildPatternKind::SlowEnemy);
+                AddPreferred(EBuildPatternKind::RampSideWall);
                 AddPreferred(EBuildPatternKind::WallRamp);
                 AddPreferred(EBuildPatternKind::SimpleWall);
             }
             if (Situation.HeightDelta > 100.0f)
             {
+                AddPreferred(EBuildPatternKind::ConeJump);
                 AddPreferred(EBuildPatternKind::RampUp);
                 AddPreferred(EBuildPatternKind::DefensiveTower);
             }
@@ -1240,6 +1516,8 @@ namespace CustomBots
             if (Situation.EnemyDistance <= 600.0f)
             {
                 AddPreferred(EBuildPatternKind::WallRamp);
+                AddPreferred(EBuildPatternKind::ExitCover);
+                AddPreferred(EBuildPatternKind::BoxCorner);
                 AddPreferred(EBuildPatternKind::RampToEnemy);
                 AddPreferred(EBuildPatternKind::ConeOnEnemy);
             }
@@ -1255,9 +1533,9 @@ namespace CustomBots
             AddPreferred(EBuildPatternKind::ConeOnSelf);
         }
 
-        int32_t Candidates[12];
+        int32_t Candidates[24];
         int32_t NumCandidates = 0;
-        for (int32_t Index = 0; Index < NumPreferred && NumCandidates < 12; ++Index)
+        for (int32_t Index = 0; Index < NumPreferred && NumCandidates < 24; ++Index)
         {
             const int32_t Slot = FindStylePattern(Style, Preferred[Index]);
             if (Slot >= 0)
@@ -1290,9 +1568,9 @@ namespace CustomBots
             Chosen = Candidates[Pick < NumCandidates ? Pick : 0];
         }
         const EBuildPatternKind Kind = Style.Order[Chosen];
-        const bool bNeedsPieces = Kind < EBuildPatternKind::WallWindowEdit;
+        const bool bNeedsPieces = IsPiecePatternKind(Kind) || Kind == EBuildPatternKind::RepairDamaged;
         int32_t MaterialKind = -1;
-        if (bNeedsPieces || Kind == EBuildPatternKind::RepairDamaged)
+        if (bNeedsPieces)
         {
             const int32_t Wood = Sum > 0 ? Situation.Wood : (Situation.Materials > 0 ? Situation.Materials : 0);
             const bool bFar = Situation.EnemyDistance >= 1500.0f;
@@ -1418,6 +1696,16 @@ namespace CustomBots
         if ((State.bOwnWallBlocks || State.bOwnConeBlocks) && HasStylePattern(Style, EBuildPatternKind::WallWindowEdit, EBuildPatternKind::EnemyConeEdit))
         {
             return EBuildFightMode::Edit;
+        }
+        if (!bIndoor && !bCritical && bCanPay && MaxRush > 0 && State.RushLevel < MaxRush
+            && Situation.bEnemyRampBlocks && StyleHasPattern(Style, EBuildPatternKind::CounterRamp))
+        {
+            return EBuildFightMode::Height;
+        }
+        if (!bIndoor && bCanPay && Situation.bEnemyWallBlocks && (Situation.bEnemyRushing || State.bEnemyRushing)
+            && StyleHasPattern(Style, EBuildPatternKind::AntiTunnel))
+        {
+            return EBuildFightMode::Rush;
         }
         if (State.bEnemyPieceBlocks && HasStylePattern(Style, EBuildPatternKind::EnemyConeEdit, EBuildPatternKind::EnemyRampEdit, EBuildPatternKind::WallWindowEdit))
         {
@@ -1595,46 +1883,35 @@ namespace CustomBots
                 Loop.bEditOwnCone = true;
                 return Loop;
             }
-            if (State.bEnemyPieceBlocks && State.bEnemyRushing)
+            if (State.bEnemyPieceBlocks)
             {
-                Loop.bBreakEnemyPiece = true;
+                const EBuildPatternKind Counter = PickEditCounter(Situation, State, Style);
+                if (Counter != EBuildPatternKind::Count)
+                {
+                    Loop.Pattern = Counter;
+                    Loop.bEdit = true;
+                    Loop.bBreakEnemyPiece = Counter == EBuildPatternKind::AntiCone || Counter == EBuildPatternKind::AntiBox
+                        || Counter == EBuildPatternKind::EnemyRampEdit || State.bEnemyRushing;
+                    return Loop;
+                }
+                Loop.Pattern = EBuildPatternKind::WallWindowEdit;
                 Loop.bEdit = true;
-                if (Situation.bEnemyConeBlocks && StyleHasPattern(Style, EBuildPatternKind::EnemyConeEdit))
-                {
-                    Loop.Pattern = EBuildPatternKind::EnemyConeEdit;
-                }
-                else if (Situation.bEnemyRampBlocks && StyleHasPattern(Style, EBuildPatternKind::EnemyRampEdit))
-                {
-                    Loop.Pattern = EBuildPatternKind::EnemyRampEdit;
-                }
-                else
-                {
-                    Loop.Pattern = EBuildPatternKind::WallWindowEdit;
-                }
+                Loop.bBreakEnemyPiece = Situation.bEnemyConeBlocks || Situation.bEnemyRampBlocks || Situation.bEnemyWallBlocks;
+                return Loop;
             }
-            else if (State.bOwnWallBlocks)
+            if (State.bOwnWallBlocks)
             {
                 Loop.Pattern = EBuildPatternKind::WallWindowEdit;
                 Loop.bEdit = true;
+                return Loop;
             }
-            else
             {
+                const EBuildPatternKind Counter = PickEditCounter(Situation, State, Style);
                 Loop.bEdit = true;
                 Loop.bBreakEnemyPiece = Situation.bEnemyConeBlocks || Situation.bEnemyRampBlocks || Situation.bEnemyWallBlocks;
-                if (Situation.bEnemyConeBlocks && StyleHasPattern(Style, EBuildPatternKind::EnemyConeEdit))
-                {
-                    Loop.Pattern = EBuildPatternKind::EnemyConeEdit;
-                }
-                else if (Situation.bEnemyRampBlocks && StyleHasPattern(Style, EBuildPatternKind::EnemyRampEdit))
-                {
-                    Loop.Pattern = EBuildPatternKind::EnemyRampEdit;
-                }
-                else
-                {
-                    Loop.Pattern = EBuildPatternKind::WallWindowEdit;
-                }
+                Loop.Pattern = Counter != EBuildPatternKind::Count ? Counter : EBuildPatternKind::WallWindowEdit;
+                return Loop;
             }
-            return Loop;
         case EBuildFightMode::Repair:
             Loop.Pattern = EBuildPatternKind::RepairDamaged;
             Loop.bRepair = true;
@@ -1696,6 +1973,18 @@ namespace CustomBots
                 Loop.bTakeHeight = false;
                 Loop.Pattern = FirstStylePattern(Style, EBuildPatternKind::SlowEnemy, EBuildPatternKind::WallRamp, EBuildPatternKind::ConeOnSelf, EBuildPatternKind::CeilingBlock);
             }
+            else if (!bCritical && Situation.bReloading && Situation.Health > SafeBoxHealth && Situation.EnemyDistance <= 900.0f
+                && StyleHasPattern(Style, EBuildPatternKind::BoxCorner))
+            {
+                // Reloading under partial cover: two perpendicular walls then a roof protect the exposed side.
+                Loop.Pattern = EBuildPatternKind::BoxCorner;
+            }
+            else if (!bCritical && Situation.bBeingShot && Situation.EnemyDistance <= 650.0f
+                && StyleHasPattern(Style, EBuildPatternKind::ExitCover))
+            {
+                // Covered exit: a wall goes up in front, then a lateral wall covers the sideways move out of the box.
+                Loop.Pattern = EBuildPatternKind::ExitCover;
+            }
             else if (Loop.bPursue && !bIndoor)
             {
                 // Chasing under fire: ramp and lateral protection stay between the bot and the enemy.
@@ -1751,6 +2040,30 @@ namespace CustomBots
                 Loop.bTakeHeight = false;
                 Loop.Pattern = EBuildPatternKind::CeilingBlock;
             }
+            else if (Situation.bEnemyRampBlocks && StyleHasPattern(Style, EBuildPatternKind::CounterRamp))
+            {
+                // Counter-ramp: a cone over the enemy ramp then a ramp above it to retake the height.
+                Loop.bTakeHeight = true;
+                Loop.Pattern = EBuildPatternKind::CounterRamp;
+            }
+            else if (Situation.bEnemyAbove && State.RushLevel > 0 && StyleHasPattern(Style, EBuildPatternKind::HeightSurplus))
+            {
+                // Enemy gains ground over an existing ramp: a cone goes above the ramp first.
+                Loop.bTakeHeight = true;
+                Loop.Pattern = EBuildPatternKind::HeightSurplus;
+            }
+            else if ((Situation.bEnemyAbove || Situation.HeightDelta > 100.0f) && StyleHasPattern(Style, EBuildPatternKind::DoubleRamp))
+            {
+                // Two ramps side by side or fanned climb faster toward the enemy height.
+                Loop.bTakeHeight = true;
+                Loop.Pattern = EBuildPatternKind::DoubleRamp;
+            }
+            else if ((Situation.bEnemyAbove || Situation.HeightDelta > 100.0f) && StyleHasPattern(Style, EBuildPatternKind::ConeJump))
+            {
+                // Cone then ramp when only the quick level change is in the style.
+                Loop.bTakeHeight = true;
+                Loop.Pattern = EBuildPatternKind::ConeJump;
+            }
             else if (Situation.bEnemyFleeing && !Situation.bEnemyAbove)
             {
                 // Enemy backing off: ramp and follow on the same level, lateral protection stays up.
@@ -1792,10 +2105,20 @@ namespace CustomBots
         {
             if (State.bEnemyPieceBlocks && State.bEnemyRushing)
             {
-                Loop.bEdit = true;
-                Loop.bBreakEnemyPiece = true;
-                Loop.Pattern = Situation.bEnemyConeBlocks && StyleHasPattern(Style, EBuildPatternKind::EnemyConeEdit) ? EBuildPatternKind::EnemyConeEdit
-                    : Situation.bEnemyRampBlocks && StyleHasPattern(Style, EBuildPatternKind::EnemyRampEdit) ? EBuildPatternKind::EnemyRampEdit : EBuildPatternKind::WallWindowEdit;
+                if (Situation.bEnemyWallBlocks && !bIndoor && StyleHasPattern(Style, EBuildPatternKind::AntiTunnel))
+                {
+                    // Anti-tunnel: a wall plus a ramp cut the tunnel the enemy is building toward the bot.
+                    Loop.bEdit = false;
+                    Loop.bBreakEnemyPiece = false;
+                    Loop.Pattern = EBuildPatternKind::AntiTunnel;
+                }
+                else
+                {
+                    const EBuildPatternKind Counter = PickEditCounter(Situation, State, Style);
+                    Loop.bEdit = true;
+                    Loop.bBreakEnemyPiece = true;
+                    Loop.Pattern = Counter != EBuildPatternKind::Count ? Counter : EBuildPatternKind::WallWindowEdit;
+                }
             }
             else if (Loop.bDescend)
             {
@@ -1823,6 +2146,14 @@ namespace CustomBots
                 Loop.Pattern = Role == EBuildStyleRole::Rush && StyleHasPattern(Style, EBuildPatternKind::RushRampWallRamp)
                     ? EBuildPatternKind::RushRampWallRamp
                     : FirstStylePattern(Style, EBuildPatternKind::RampToEnemy, EBuildPatternKind::WallRamp, EBuildPatternKind::RushRampWallRamp, EBuildPatternKind::SimpleWall);
+            }
+            else if (!bIndoor && State.RushLevel < MaxRush && !State.bEnemyPieceBlocks && Situation.HeightDelta <= 100.0f
+                && (Situation.bBeingShot || Situation.bEnemyRushing || Situation.bShotgunRush) && Situation.EnemyDistance > 300.0f
+                && StyleHasPattern(Style, EBuildPatternKind::RampSideWall))
+            {
+                // Exposed rush: the ramp and its lateral wall go up together.
+                Loop.bTakeHeight = true;
+                Loop.Pattern = EBuildPatternKind::RampSideWall;
             }
             else if (Role == EBuildStyleRole::ConeEdit && Situation.EnemyDistance <= 450.0f && State.bContactConePlaced)
             {
@@ -1872,13 +2203,12 @@ namespace CustomBots
             Loop.bHoldHeight = false;
             Loop.bTunnel = false;
             Loop.bRetakeHeight = false;
-            Loop.Pattern = EBuildPatternKind::WallWindowEdit;
+            Loop.Pattern = StyleHasPattern(Style, EBuildPatternKind::ExitCover) ? EBuildPatternKind::ExitCover : EBuildPatternKind::WallWindowEdit;
             Loop.bBuildPiece = false;
             Loop.bShoot = bShootNow;
             return Loop;
         }
-        const bool bPiecePattern = !Loop.bEdit && Loop.Pattern != EBuildPatternKind::WallWindowEdit && Loop.Pattern != EBuildPatternKind::EnemyConeEdit
-            && Loop.Pattern != EBuildPatternKind::EnemyRampEdit && Loop.Pattern != EBuildPatternKind::RestoreEditedWall && Loop.Pattern != EBuildPatternKind::RepairDamaged;
+        const bool bPiecePattern = !Loop.bEdit && IsPiecePatternKind(Loop.Pattern);
         Loop.bBuildPiece = bPiecePattern && !bNoBuildThisTick;
         if (!bCanPay)
         {
@@ -1895,7 +2225,8 @@ namespace CustomBots
         }
         Loop.bSideWall = Loop.bBuildPiece && bCanPay && !Loop.bOverheadCone && !Loop.bTunnel
             && (!Loop.bRetakeHeight || Loop.bPursue)
-            && (Loop.Pattern != EBuildPatternKind::RetreatBox || Loop.bHeal)
+            && ((Loop.Pattern != EBuildPatternKind::RetreatBox || Loop.bHeal) && Loop.Pattern != EBuildPatternKind::BoxCorner
+                && Loop.Pattern != EBuildPatternKind::ExitCover)
             && (Situation.bReloading || (Loop.bHeal && Loop.Pattern == EBuildPatternKind::RetreatBox)
                 || ((Loop.Mode == EBuildFightMode::Rush || Loop.Mode == EBuildFightMode::Height) && Situation.bEnemyVisible && !bIndoor)
                 || Loop.bSeekAngle || Loop.bPursue || Loop.bHoldHeight);

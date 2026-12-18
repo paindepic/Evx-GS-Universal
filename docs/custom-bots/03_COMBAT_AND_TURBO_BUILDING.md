@@ -780,14 +780,15 @@ mettre `boxEditEnabled: false` pour la désactiver. `BoxEditPoint` reste le
 helper de point de visée de la prise de boîte. La compilation et les tests
 portables sont faits par la CI ; aucun boot en match n'a été réalisé ici.
 
-## 6. Build fight (bibliothèque de patterns et boucle de combat, v2.11.0)
+## 6. Build fight (bibliothèque de patterns et boucle de combat, v2.12.0)
 
 Module `CustomBotsBuildFight.h/.cpp` et exécuteur `CustomBotsBuildFightTick`
 dans le contrôleur de base, détaillés dans
 [`06_BUILD_FIGHT.md`](06_BUILD_FIGHT.md). En résumé : la bibliothèque contient
-18 patterns (murs, double mur-rampe, rampes, plafond, plancher, cônes, boîte,
-tour, rush, ralentissement, éditions, repose et réparation) et
-10 000 combinaisons communes/rares/épiques. Chaque bot tire de la graine de
+28 patterns (murs, double mur-rampe, rampes, plafond, plancher, cônes, boîte,
+tour, rush, ralentissement, éditions, repose et réparation, plus les six
+constructions étendues et les quatre contre-constructions de la v2.12.0) et
+15 540 combinaisons communes/rares/épiques. Chaque bot tire de la graine de
 manche et de son index un sous-ensemble ordonné qui garde toujours une boîte,
 un rush, un cône et les actions d'édition/réparation. `ChooseBuildPattern`
 analyse santé, bouclier, distance, hauteur, pente, intérieur/toit,
@@ -844,8 +845,8 @@ d'une pièce endommagée passent par les accesseurs natifs existants, sous
 `WITH_SERVER_CODE`, sans nouvelle API versionnée. Les logs de debug par
 pattern restent absents.
 
-**Techniques avancées (v2.9.0)** : les mêmes 7 modes, 18 patterns et
-10 000 combinaisons, avec la même file de poses, portent six techniques :
+**Techniques avancées (v2.9.0)** : les mêmes 7 modes, 28 patterns et
+15 540 combinaisons, avec la même file de poses, portent six techniques :
 **tunnel** du style rush en défense sous le feu (murs latéraux droit et
 gauche, toit, mur et rampe avant, puis poussée et saut) ; **box fight**
 avec boîte complète (4 murs + toit cône ou toit plat, sol existant, ni rampe
@@ -916,6 +917,37 @@ final : 100 bots, 1 800 ticks, 180 000 mises à jour cerveau, cerveau moyen
 0,0001 ms/bot, tick moyen 0,0129 ms, p99 0,0180 ms, max 0,0651 ms, budget
 15 ms, 0 report ; décisions de style inchangées (boîte 44,0 % de défenses et
 16,6 % de soins, cône/édition 24,2 % et 14,3 %, rush 24,1 % et 13,9 %).
+
+**Bibliothèque étendue et contre-constructions (v2.12.0)** : la bibliothèque
+passe à **28 patterns** et **15 540 combinaisons** (28 types × 555
+variantes). Six constructions étendues : **double rampe** parallèle ou en
+éventail, **rampe et mur latéral** au rush à découvert, **cône-saut** (cône
+puis rampe), **coin de boîte** (deux murs perpendiculaires puis toit),
+**couverture de sortie** (mur devant puis mur latéral avec poussée) et
+**surcroît de hauteur** (cône au-dessus d'une rampe déjà posée quand
+l'adversaire gagne du terrain). Quatre contre-constructions choisies sur la
+pièce adverse réelle déjà détectée : **anti-boîte** (`AntiBox`, casse du mur
+ou du toit à la pioche par `BreakEnemyPiece` puis angle ou cône), **anti-tunnel**
+(murs et rampe qui coupent le tunnel), **contre-rampe** (cône puis rampe
+au-dessus pour reprendre la hauteur) et **anti-cône** (`AntiCone`, édition
+ou casse du cône avant le tir via `EditEnemyCone`). La sélection reste dans
+`ChooseBuildPattern`, `ChooseBuildFightMode` et `ChooseBuildFightLoop`, avec
+les drapeaux existants (`bEnemyWallBlocks`, `bEnemyRampBlocks`,
+`bEnemyConeBlocks`, `bEnemyRushing`, `bEnemyAbove`, `HeightDelta`,
+`bSeekAngle`, `bPursue`, `bHoldHeight`), le rôle et la graine : chaque style
+garde 8 patterns obligatoires et tire 6 à 8 patterns parmi 20 optionnels (14 à
+16 patterns par bot), donc les bots ne jouent pas tous les mêmes nouveaux
+patterns. Preuves portables v2.12.0 : 28 patterns, 15 540 combinaisons ;
+places de patterns dans les styles du test 100 bots : boîte 359 (59
+constructions étendues, 26 contre-constructions), cône-édition 588 (81, 55),
+rush 553 (72, 52) ; 3 300 décisions de contre-construction sur 56 452
+décisions engagées (5,84 %), 3 814 décisions de constructions étendues,
+13 177 sélections de contre-construction et 617 sélections de construction
+étendue dans la boucle ; 100 bots, 1 800 ticks, 180 000 mises à jour
+cerveau, cerveau moyen 0,0003 ms/bot, tick moyen 0,0308 ms, p99 0,0662 ms,
+max 0,0730 ms, budget 15 ms, 0 report ; profils distincts 24/24 boîte,
+39/39 cône-édition, 37/37 rush ; 120 000 protections d'équipier et 60 000
+casses de pièce ennemie.
 
 ## 12. Chasse aux boss et sbires MANG (v1.4.0)
 

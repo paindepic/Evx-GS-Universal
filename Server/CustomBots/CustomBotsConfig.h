@@ -83,7 +83,7 @@ namespace CustomBots
         bool bBoxEditEnemyWalls = true;
         // Edits a triangle when the build has a triangle class, else falls back to the window edit.
         bool bBoxEditTriangle = true;
-        // Build fight: each bot gets a seed at creation and draws its subset and order from the 10 000-combination
+        // Build fight: each bot gets a seed at creation and draws its subset and order from the 15 540-combination
         // pattern library (box, rush, cone, walls, ramps, ceilings, tower, edits and repair). Since v2.7.0 a per-tick
         // combat loop picks the mode (rush, defense, height, edit, repair, fallback) and keeps the bot firing and moving
         // while a non-blocking fight queue places its pieces. Since v2.8.0 the loop keeps all delays under 0.4 s, drops a
@@ -96,6 +96,8 @@ namespace CustomBots
         // Since v2.11.0 the role profile varies per bot from the existing style seed inside role bounds, team support
         // covers a downed, healing or building teammate and breaks the blocking enemy piece, and two high-ground
         // teammates spread across opposite edges; debug logs and botsstatus show the style, profile and support.
+        // Since v2.12.0 the library holds 28 patterns (six extended constructions and four counter-constructions
+        // answering the real detected enemy piece) selected by the same decisions, style role and seed.
         bool bBuildFightEnabled = true;
         // 1 to 10: reach and determination (higher widens the engage distance and shortens the pause between patterns).
         int32_t BuildFightAggression = 8;

@@ -9,8 +9,9 @@ namespace CustomBots
     constexpr int32_t BuildPatternMaxSteps = 4;
     constexpr int32_t BuildPatternMaxPieces = 8;
     constexpr int32_t BuildStyleMaxPatterns = 16;
-    constexpr int32_t BuildPatternComboCount = 10000;
-    constexpr int32_t BuildPatternKindCount = 18;
+    constexpr int32_t BuildPatternVariantsPerKind = 555;
+    constexpr int32_t BuildPatternKindCount = 28;
+    constexpr int32_t BuildPatternComboCount = BuildPatternKindCount * BuildPatternVariantsPerKind;
     constexpr int32_t BuildMaterialMinPieces = 30;
     constexpr int32_t BuildPieceCost = 10;
     // One building level is 384 uu (the player building grid). A rush ramp never passes the build's height limit.
@@ -43,7 +44,7 @@ namespace CustomBots
     };
     EBuildPhase BuildPhaseForAlive(int32_t AlivePlayers, int32_t LightAlive, int32_t FullAlive);
 
-    // The 18 patterns of the library. The first 12 build pieces, the next 6 act on an existing piece.
+    // The 28 patterns of the library: 18 pieces/actions from v2.6.0, 6 extended constructions and 4 counter-constructions.
     enum class EBuildPatternKind : uint8_t
     {
         SimpleWall = 0,
@@ -64,10 +65,25 @@ namespace CustomBots
         RestoreEditedWall,
         RepairDamaged,
         SlowEnemy,         // wall between the bot and the enemy, then lateral ramp
+        // Extended constructions (v2.12.0): faster height, exposed rush, quick level change, partial box, exit cover,
+        // extra height over an existing ramp.
+        DoubleRamp,
+        RampSideWall,
+        ConeJump,
+        BoxCorner,
+        ExitCover,
+        HeightSurplus,
+        // Counter-constructions (v2.12.0): answer the real enemy piece already detected.
+        AntiBox,
+        AntiTunnel,
+        CounterRamp,
+        AntiCone,
         Count
     };
     const wchar_t* PatternKindName(EBuildPatternKind Kind);
     const wchar_t* PatternKindLabel(EBuildPatternKind Kind);
+    bool IsPiecePatternKind(EBuildPatternKind Kind);
+    bool IsCounterPatternKind(EBuildPatternKind Kind);
 
     enum class EBuildAction : uint8_t
     {
@@ -77,7 +93,8 @@ namespace CustomBots
         EditEnemyRamp,
         RestoreEditedWall,
         RepairDamaged,
-        EditOwnCone
+        EditOwnCone,
+        BreakEnemyPiece
     };
 
     enum class EPatternRarity : uint8_t
@@ -127,7 +144,7 @@ namespace CustomBots
 
     struct FBuildPattern
     {
-        // Combination index in the 10000-pattern library, 0 to BuildPatternComboCount - 1.
+        // Combination index in the 15540-pattern library, 0 to BuildPatternComboCount - 1.
         int32_t Id = 0;
         uint32_t Seed = 0;
         EBuildPatternKind Kind = EBuildPatternKind::SimpleWall;
@@ -163,8 +180,18 @@ namespace CustomBots
     FBuildPattern BuildRestoreEditedWallPattern(uint32_t Seed, int32_t Variant);
     FBuildPattern BuildRepairDamagedPattern(uint32_t Seed, int32_t Variant);
     FBuildPattern BuildSlowEnemyPattern(uint32_t Seed, int32_t Variant);
+    FBuildPattern BuildDoubleRampPattern(uint32_t Seed, int32_t Variant);
+    FBuildPattern BuildRampSideWallPattern(uint32_t Seed, int32_t Variant);
+    FBuildPattern BuildConeJumpPattern(uint32_t Seed, int32_t Variant);
+    FBuildPattern BuildBoxCornerPattern(uint32_t Seed, int32_t Variant);
+    FBuildPattern BuildExitCoverPattern(uint32_t Seed, int32_t Variant);
+    FBuildPattern BuildHeightSurplusPattern(uint32_t Seed, int32_t Variant);
+    FBuildPattern BuildAntiBoxPattern(uint32_t Seed, int32_t Variant);
+    FBuildPattern BuildAntiTunnelPattern(uint32_t Seed, int32_t Variant);
+    FBuildPattern BuildCounterRampPattern(uint32_t Seed, int32_t Variant);
+    FBuildPattern BuildAntiConePattern(uint32_t Seed, int32_t Variant);
 
-    // One combination of the 10000-combination library, deterministic and allocation-free.
+    // One combination of the 15540-combination library, deterministic and allocation-free.
     EPatternRarity PatternRarityOfCombo(int32_t ComboIndex);
     EBuildPatternKind PatternKindOfCombo(int32_t ComboIndex);
     FBuildPattern BuildPatternForCombo(uint32_t Seed, int32_t ComboIndex);
