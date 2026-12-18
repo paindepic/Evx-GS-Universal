@@ -1007,3 +1007,22 @@ Limites connues et travail restant :
   (`eliminations 1, chest 1`). Un toast `CustomBots: <bot> completed its
   <objectif> objective` est écrit en `Warning`, plafonné à 12 par manche
   pour éviter le spam. `OnMatchEnded` écrit aussi la liste des objectifs.
+
+## 12. Passe 5 (v2.5.0) — stabilité, mesure et observation
+
+- **Garde des chemins chauds** : `OnBotRemoved` vide l'entrée runtime
+  (pointeur, pawn, cerveau, combat, label) avant qu'un contrôleur soit libéré
+  par `RemoveSurplusBots` ; un pawn `bIsDying`/`IsDead` est vu comme mort par
+  le cerveau ; un pickup détruit ou sans définition est ignoré ; un piège
+  n'est pas posé par un pawn mourant ; un joueur ou état en pending kill est
+  ignoré par le spectateur.
+- **Mesure 100 bots** : le test portable exécute 100 bots × 1 800 ticks et
+  imprime moyenne, p99 et max du tick cérébral avec le budget de 15 ms ; les
+  chemins de cette nuit restent sous le budget et aucun report n'est attendu.
+- **Bilan lisible** : `FormatMatchSummaryLine` produit une ligne unique avec
+  version, graine de manche, durée, nombre de bots, objectifs remplis, kills,
+  constructions, morts par tempête, gagnant, états, temps cerveau et
+  compteurs ; `OnMatchEnded` l'écrit en `Log::Info`. `OnMatchInit` note aussi
+  version et graine.
+- **Diagnostic** : `CustomBots::DescribeState` alimente
+  `cheat botsstatus [index | name]` (voir `05_TEAMPLAY_AND_DEBUG_TOOLS.md`).

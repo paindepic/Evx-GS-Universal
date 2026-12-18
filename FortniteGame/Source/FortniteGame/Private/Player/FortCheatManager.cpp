@@ -13,6 +13,7 @@
 #include "Athena/FortGameModeAthena.h"
 #if WITH_SERVER_CODE
 #include "CustomBots/CustomBotsConfig.h"
+#include "CustomBots/CustomBotsRuntime.h"
 #endif
 #include "Athena/FortPlayerControllerAthena.h"
 #include "Athena/Mutators/FortAthenaMutator_Bots.h"
@@ -831,6 +832,7 @@ static constexpr FCoreCheat CoreCheats[] = {
     { L"World", nullptr, L"spawnactor <class | path | LF_name | mesh path> [scale]", L"spawn an actor, an LF_ plot or a static mesh (spawn)", ECheatMode::Both },
     { L"World", nullptr, L"spawnbot [count]", L"Phoebe bots around you, 50 at most (bot; 11.00+)", ECheatMode::BattleRoyale },
     { L"World", nullptr, L"reloadbotsconfig (reloadbots)", L"read bots_config.json again, without rebuilding", ECheatMode::Both },
+    { L"World", nullptr, L"botsstatus [index | name]", L"CustomBots match or one bot state, one line", ECheatMode::BattleRoyale },
     { L"World", nullptr, L"copytargetpath [class | mesh | name]", L"copy what you look at", ECheatMode::Both },
     { L"World", L"Slomo", L"slomo <speed>", L"game speed, for everyone", ECheatMode::Both },
     { L"World", L"DestroyTarget", L"destroytarget", L"destroy what you look at", ECheatMode::Both },
@@ -3175,6 +3177,15 @@ void UFortCheatManager::ReloadBotsConfig(const FString& Arguments)
         Config.bEnabled ? TEXT("enabled") : TEXT("disabled"), static_cast<double>(Config.ShotReactionRadius), static_cast<double>(Config.ReactionDelaySeconds), Config.bMeleeJump ? TEXT("on") : TEXT("off"),
         Config.BuildSeed, Config.BuildPhaseLightAlive, Config.BuildPhaseFullAlive, static_cast<double>(Config.CriticalRetreatHealth),
         static_cast<double>(Config.StormContactDistance), static_cast<double>(Config.ReviveSafeEnemyDistance)));
+#else
+    (void)Arguments;
+#endif
+}
+
+void UFortCheatManager::BotsStatus(const FString& Arguments)
+{
+#if WITH_SERVER_CODE
+    Reply(CustomBots::DescribeState(Arguments));
 #else
     (void)Arguments;
 #endif

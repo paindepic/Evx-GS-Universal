@@ -95,7 +95,7 @@ namespace CustomBots
         {
             return EBrainState::Hunt;
         }
-        // Pass 4: the bot's season objective is a goal of its own once survival, regrouping and combat are handled.
+        // The bot's season objective is a goal of its own once survival, regrouping and combat are handled.
         if (Snapshot.bPursueObjective && Snapshot.ObjectiveState != EBrainState::None && Snapshot.ObjectiveState != EBrainState::Count)
         {
             return Snapshot.ObjectiveState;

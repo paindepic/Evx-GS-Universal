@@ -309,6 +309,44 @@ visible, ce qui était attendu et la ligne de journal correspondante.
 
 ---
 
+## Bêta v2.5.0 — protocole de test en jeu d'Orlan (dans l'ordre, court)
+
+Builds exacts : **10.40**, **12.41**, **13.40**, **14.60**, puis **14.30**
+s'il est disponible. `bots_config.json` par défaut (`debug: false`), journal
+serveur ouvert. Les logs détaillés restent désactivés ; le bilan de fin et
+`cheat botsstatus` donnent les preuves.
+
+1. **Rush pompe** — un bot armé d'une pompe ferme la distance, construit
+   rampe/mur, saute et tire à portée courte sans toucher un allié ; aucun tir
+   sans ligne de vue. À noter : bot immobile, tir dans un allié ou mur.
+2. **Prise en main dès le bus** — en 12.41+ (Phoebe) et 10.40, les bots
+   montent dans le bus, sautent vers un POI nommé, atterrissent dispersés et
+   obéissent au cerveau dès l'échauffement ; `enabled: false` rend la main au
+   comportement de base. À noter : bot resté dans le bus ou muet.
+3. **Butin et matériaux** — coffres/caisses ouverts, ordre arme > munitions >
+   soins > boucliers > matériaux > objet de saison, surplus laissé au sol,
+   récolte seulement hors combat et hors rotation (total < 250 ou type < 30),
+   matériaux pour construire. À noter : objet inutile ramassé, bot bloqué.
+4. **Fin de manche et véhicules** — rotation vers le prochain cercle avec
+   véhicule si long trajet, sortie sur sol sûr (jamais dans l'eau profonde),
+   abandon après 2 s bloqué ; dernier cercle tenu avec balayage des angles et
+   défense ; `match summary` lisible avec version, graine, durée, bots,
+   objectifs, kills, constructions, morts tempête et gagnant. À noter :
+   véhicule cassé sous le bot, bot qui reste dedans ou dans la tempête.
+5. **Gameplay de saison** — objectif de manche suivi (toast max 12 par
+   manche, marqué dans le bilan), pièges sur rush ou retraite, explosifs
+   seulement à zone dégagée, poissons curatifs en 12.41, boss MANG chassés
+   selon la config ; rien n'est simulé si le SDK ne l'expose pas (pêche,
+   drones, pouvoirs Marvel, carburant). À noter : piège sur classe inconnue,
+   tir explosif dans un allié.
+6. **Spectateur et fin de manche** — blessé par la tempête puis mort, le bot
+   spectate un coéquipier vivant, sinon le dernier joueur ou bot vivant,
+   jusqu'à la fin ; la manche se termine proprement (bilan, menu ou rehost)
+   sans bot bloqué. Tester aussi `cheat botsstatus` et
+   `cheat botsstatus <index | nom>` : une seule ligne de réponse, sans spam.
+
+---
+
 ## Bêta v2.4.0 — protocole de test en jeu d'Orlan (dans l'ordre)
 
 Builds exacts : **10.40**, **12.41**, **13.40**, **14.60**, puis **14.30**

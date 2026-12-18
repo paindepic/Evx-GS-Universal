@@ -2,6 +2,53 @@
 
 > **Projet en bêta — en construction et en test. Rien n'est garanti.**
 
+## [v2.5.0] — 18 décembre 2026 — release candidate de la nuit
+
+### Bilan de la nuit (passes 1 à 5)
+
+Cinq passes livrées sans boot ni test en jeu headless : rush pompe et combat
+rapproché (v2.1.0), ressources/butin/atterrissage/escouade (v2.2.0), fin de
+manche, dernier cercle, rotations et véhicules (v2.3.0), gameplay de saison,
+objectifs, pièges/explosifs et spectateur (v2.4.0), puis stabilité,
+performances, observation et diagnostic (v2.5.0). Le test portable unique
+couvre les passes 1 à 5 ; la compilation MSVC est faite par la CI Windows.
+
+### Stabilité et performances (v2.5.0)
+
+- **Robustesse des chemins ajoutés** : un bot qui perd son contrôleur est
+  retiré du runtime avant libération (`OnBotRemoved`, appelé par
+  `RemoveSurplusBots`), les pointeurs bruts ne sont plus utilisés après coup ;
+  un pawn en train de mourir (`bIsDying`/`IsDead`) est traité comme mort par
+  le cerveau ; un joueur ou un état en pending kill est ignoré par le
+  spectateur ; un pickup détruit ou sans définition est ignoré ; un piège
+  n'est plus posé par un pawn mourant ; un véhicule détruit ou libéré réinitialise
+  la conduite ; les dégâts d'objectif ne s'accumulent plus une fois
+  l'objectif terminé ; un watcher d'arme en pending kill n'est plus lié.
+- **Mesure 100 bots** : le test portable passe à 100 bots et 1 800 ticks avec
+  moyenne, p99 et max du tick ; le budget reste 15 ms. Run final :
+  100 bots, 1 800 ticks, 180 000 mises à jour cerveau, tick moyen 0,0059 ms,
+  p99 0,0120 ms, max 0,0752 ms, budget 15 ms, 0 report.
+- **Bilan de manche lisible** : une seule ligne
+  `CustomBots: match summary: v2.5.0, seed 0x..., duration ..., N bots,
+  objectives X/Y [...], kills ..., builds ..., storm deaths ..., winner ...,
+  states [...], ... brain updates, avg ... ms, max ... ms, ... deferred
+  reports, ... overruns; counters: ...` ; la ligne d'init indique aussi la
+  version et la graine.
+- **Diagnostic console** : nouvelle commande unique
+  `cheat botsstatus [index | name]` (déclarée dans `corecheats`, catégorie
+  World), qui répond en une ligne : état de la manche (version, graine,
+  durée, bots suivis/créés/vivants, objectifs, kills, constructions, morts
+  tempête, gagnant, temps cerveau) ou état d'un bot (nom, index, équipe,
+  état, vie/bouclier, matériaux, kills, constructions, ramassages, coffres,
+  objectif et progression). Aucun log périodique ajouté ; `debug` reste
+  désactivé par défaut.
+- **Test portable** : `TestLoad100Bots` (100 bots, 1 800 ticks, moyenne,
+  p99, max, budget, 0 report) et `TestPass5StabilityAndDiagnostics`
+  (version, ligne de bilan, statut de manche, statut de bot, bot introuvable) ;
+  les tests des passes 1 à 4 restent appelés par le même exécutable.
+- **Documentation** : `TEST_VENDREDI.md` bêta v2.5.0 (liste courte ordonnée
+  pour Orlan), README et docs/custom-bots à jour.
+
 ## [v2.4.0] — 18 décembre 2026
 
 ### CustomBots — gameplay de saison bout en bout

@@ -142,7 +142,7 @@ namespace CustomBots
     // case-insensitive; None when the class is not a known floor, wall or ceiling trap.
     ETrapKind TrapKindOf(const wchar_t* ClassName);
 
-    // --- Pass 4: season gameplay (v2.4.0) ---
+    // --- Season gameplay ---
 
     enum class ESeason : uint8_t
     {

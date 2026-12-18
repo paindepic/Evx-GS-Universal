@@ -188,6 +188,9 @@ public:
     // Core's own command, "cheat reloadbotsconfig" (or "reloadbots"): reads bots_config.json again now, without
     // rebuilding; the previous configuration is kept when the file is missing or invalid.
     void ReloadBotsConfig(const FString& Arguments);
+    // Core's own command, "cheat botsstatus [index | name]": one line with the CustomBots match state (version, seed,
+    // duration, bots, objectives, kills, builds, storm deaths, winner, brain timing) or one bot's state.
+    void BotsStatus(const FString& Arguments);
     // The actor class a name or path means (SpawnActor's lookup, loading the class when a path names one not loaded).
     static UClass* FindActorClass(const FString& Query);
     // Core's own command, "cheat tpactor <class, name or path> [n]" (#146): the player's pawn goes on top of the nearest

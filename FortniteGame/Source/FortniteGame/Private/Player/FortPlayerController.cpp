@@ -3773,6 +3773,7 @@ void AFortPlayerController::RunServerCheat(const FString& Msg)
         { L"testbot", &UFortCheatManager::TestBot },
         { L"reloadbotsconfig", &UFortCheatManager::ReloadBotsConfig },
         { L"reloadbots", &UFortCheatManager::ReloadBotsConfig },
+        { L"botsstatus", &UFortCheatManager::BotsStatus },
         { L"fiendsenses", &UFortCheatManager::FiendSenses },
         { L"tpactor", &UFortCheatManager::TpActor },
         { L"nocooldown", &UFortCheatManager::NoCooldown },

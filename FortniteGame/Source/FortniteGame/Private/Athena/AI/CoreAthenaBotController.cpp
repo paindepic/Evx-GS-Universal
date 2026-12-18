@@ -5481,7 +5481,7 @@ void FCoreAthenaBotController::Tick(float Now, float DeltaSeconds)
         SetTargeting(false);
         Intent = L"revive";
     }
-    // CustomBots pass 3: a hurt bot still safe in the zone takes its heal before starting the rotation; if the heal
+    // A hurt bot still safe in the zone takes its heal before starting the rotation; if the heal
     // cannot start (in combat), the normal storm priority below decides between running and a winning contact fight.
     else if (bCustomHealBeforeRotation && Heal(Now))
     {
@@ -8875,7 +8875,7 @@ bool FCoreAthenaBotController::RangeAttack(float Now)
     bool bLauncherTooClose = Ready && Ready->Type == ECoreAthenaBotWeaponType::Launcher && Distance < 600.0f;
     // Nor into a wall, a floor or a ceiling right in front of it: a 7.00 High Explosives bot match saw a bot under a floor
     // fire up at a target 6 m away and go out with it, the rocket going off on the floor above its head.
-    // Pass 4: an explosive shot also needs a clear blast zone (no teammate within the 5 m splash around the target).
+    // An explosive shot also needs a clear blast zone (no teammate within the 5 m splash around the target).
     bool bExplosiveBlastClear = true;
     if (!bLauncherTooClose && Ready && Ready->Type == ECoreAthenaBotWeaponType::Launcher && bReady && bLoaded && bCanFire && !bFiring)
     {
@@ -9518,8 +9518,13 @@ bool FCoreAthenaBotController::PlayEmote(float Now, float Duration)
 void FCoreAthenaBotController::TakePickup(AFortPickup* Pickup)
 {
 #if WITH_SERVER_CODE
-    if (!Manager || !Pickup)
+    if (!Manager || !Pickup || Pickup->IsPendingKill())
     {
+        return;
+    }
+    if (!Pickup->PrimaryPickupItemEntry.ItemDefinition)
+    {
+        MarkUnreachable(Pickup);
         return;
     }
     FBotUpdateStep Step(*this, L"pick up", reinterpret_cast<const UObject*>(Pickup->PrimaryPickupItemEntry.ItemDefinition));
@@ -10021,7 +10026,7 @@ void FCoreAthenaBotController::Wander(float Now)
     AFortPlayerPawnAthena* Pawn = GetPawn();
     const FVector Location = LocationOf(Pawn);
 #if WITH_SERVER_CODE
-    // CustomBots pass 3: in the final circle, an idle bot holds a cover spot with its own angle and sweeps its view
+    // In the final circle, an idle bot holds a cover spot with its own angle and sweeps its view
     // instead of running in circles; it only walks to its spot when it is outside the inner half.
     if (CustomBots::IsEnabled() && Pawn && State == ECoreAthenaBotState::Landed && Manager)
     {
@@ -14197,7 +14202,7 @@ bool FCoreAthenaBotController::CustomBotsEndgameTarp(float Now)
 bool FCoreAthenaBotController::CustomBotsShareTick(float Now)
 {
 #if WITH_SERVER_CODE
-    // CustomBots pass 3: out of combat and near a hurt squadmate, drop one spare heal item or surplus ammo for them.
+    // Out of combat and near a hurt squadmate, drop one spare heal item or surplus ammo for them.
     // The game's own pickup (DropItem) does the transfer: a teammate walking over it takes it, as players do.
     if (!CustomBots::IsEnabled() || !Manager || Manager->GetTeamSize() <= 1 || Now < NextCustomShareAt)
     {
@@ -14787,7 +14792,7 @@ bool FCoreAthenaBotController::CustomBotsTrapTick(float Now, bool bHeadingForSaf
 #if WITH_SERVER_CODE
     const CustomBots::FConfig& Config = CustomBots::GetConfig();
     AFortPlayerPawnAthena* Pawn = GetPawn();
-    if (!CustomBots::IsEnabled() || !Config.bTrapsEnabled || !Pawn || Pawn->bIsDBNO || State != ECoreAthenaBotState::Landed || bCustomDriving || HealingItem
+    if (!CustomBots::IsEnabled() || !Config.bTrapsEnabled || !Pawn || Pawn->bIsDBNO || Pawn->bIsDying || Pawn->IsDead() || State != ECoreAthenaBotState::Landed || bCustomDriving || HealingItem
         || BuildQueue.Descriptors.Num() > 0 || IsDanceStunned() || bHeadingForSafeZone || Now < NextCustomTrapAt || Traps.Num() == 0)
     {
         return false;
@@ -15013,7 +15018,7 @@ static CustomBots::EVehicleKind VehicleKindOf(const AActor* Actor)
 
 // v1.11.0: after leaving a vehicle, put the pawn on the ground beside it (never inside, under it or in deep water).
 // Tries the six exit spots in order; the trace ignores pawns and keeps the ground close to the vehicle's height
-// (pass 3: IsSafeVehicleExitGround, 350 uu), so a deep drop or a missing ground (deep water, pit) is refused.
+// (IsSafeVehicleExitGround, 350 uu), so a deep drop or a missing ground (deep water, pit) is refused.
 static bool PlacePawnBesideVehicle(AFortPlayerPawnAthena* Pawn, AFortAthenaVehicle* Vehicle)
 {
     if (!Pawn || !Vehicle)
@@ -15062,7 +15067,7 @@ static bool PlacePawnBesideVehicle(AFortPlayerPawnAthena* Pawn, AFortAthenaVehic
 bool FCoreAthenaBotController::CustomBotsUseVehicle(float Now)
 {
 #if WITH_SERVER_CODE
-    // CustomBots pass 3: a long storm rotation (the next circle's edge farther than vehicleMinDistance, 200 m by
+    // A long storm rotation (the next circle's edge farther than vehicleMinDistance, 200 m by
     // default) or a long hunt towards a far enemy focus. A Quadcrasher, Car (13.40+), Driftboard, Baller or Motorboat
     // (on water only) within 3000 uu is picked by ChooseVehicleKind; the bot walks to it and ForceSeatSinglePawn seats it
     // (-1: the vehicle's own seat choice), as AFortAthenaMutator_DeployToVehicle seats a player. False leaves the turn to
@@ -17993,8 +17998,8 @@ void FCoreAthenaBotController::OnPossesedPawnDied(AFortPlayerStateAthena* Killer
         return;
     }
     // Out of the match, it spectates its killer while alive, else an alive teammate, else the last player or bot
-    // alive, until the match ends (pass 4): a storm, fall or bot elimination also keeps it watching the round.
-    if (AFortPlayerStateAthena* SpectateTarget = World ? Manager->FindPlayerToSpectate(this, KillerState) : nullptr)
+    // alive, until the match ends: a storm, fall or bot elimination also keeps it watching the round.
+    if (AFortPlayerStateAthena* SpectateTarget = World && Manager ? Manager->FindPlayerToSpectate(this, KillerState) : nullptr)
     {
         OnBeginSpectating(SpectateTarget, World->GetTimeSeconds());
     }
@@ -18178,7 +18183,7 @@ void FCoreAthenaBotController::TickSpectating(float Now)
         PlayerState->SpectatingTarget = nullptr;
     }
     // Its killer while alive, else an alive teammate, else the last player or bot alive; it stops when nobody is left.
-    AFortPlayerStateAthena* Next = Manager->FindPlayerToSpectate(this, Watched);
+    AFortPlayerStateAthena* Next = Manager ? Manager->FindPlayerToSpectate(this, Watched) : nullptr;
     if (!Next)
     {
         OnEndSpectating();

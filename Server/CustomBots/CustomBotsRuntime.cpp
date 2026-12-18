@@ -49,7 +49,7 @@ namespace
         bool bActive = false;
         float LastReactionLogAt = -1000.0f;
         TWeakObjectPtr<AFortPawn> LastReactionLogSource;
-        // Pass 4: season objective (chosen at first bind, then followed by the brain and marked done in the summary).
+        // Season objective: chosen at first bind, followed by the brain and marked done in the summary.
         CustomBots::FSeasonObjectiveState Objective;
         int32_t ObjectiveStartKills = 0;
         int32_t ObjectiveStartPickedUp = 0;
@@ -68,6 +68,7 @@ namespace
         CustomBots::FMatchSummary Summary;
         float NextSummaryAt = 0.0f;
         uint32_t MatchSeed = 0;
+        double MatchStartRealSeconds = 0.0;
         // Persistent per-bot contexts, synced in place every frame (no per-frame copy or allocation).
         TArray<FBotRuntime> Bots;
         // Reused scratch arrays: capacity is kept across frames and bots.
@@ -309,7 +310,7 @@ namespace
             UnbindWatchWeapon(*Watch);
             Watch->Weapon = TWeakObjectPtr<AFortWeapon>(Weapon);
             Watch->LastAmmo = Weapon && AFortWeapon::HasAmmoCount() ? static_cast<int32_t>(Weapon->AmmoCount) : 0;
-            if (Weapon && GAmmoChangedHandler)
+            if (Weapon && !Weapon->IsPendingKill() && GAmmoChangedHandler)
             {
                 Weapon->OnLocalAmmoChanged.AddUniqueDynamic(Weapon, GAmmoChangedHandler->GetFName());
             }
@@ -585,6 +586,7 @@ namespace
         GRuntime.Summary = CustomBots::FMatchSummary();
         GRuntime.NextSummaryAt = 0.0f;
         GRuntime.MatchSeed = 0;
+        GRuntime.MatchStartRealSeconds = 0.0;
         GRuntime.Bots.Reset();
         GRuntime.FrameBots.Reset();
         GRuntime.ScratchTeammates.Reset();
@@ -618,7 +620,7 @@ namespace
         Snapshot.Shield = Pawn->GetShield();
         Snapshot.Materials = Bot.GetMaterialCount();
         Snapshot.bWarmup = Manager.IsWarmup();
-        Snapshot.bDead = !Bot.IsAlive();
+        Snapshot.bDead = !Bot.IsAlive() || Pawn->bIsDying || Pawn->IsDead();
 
         // Safe zones: inside the current circle, outside the next one, and the shrink timer.
         float NextRadius = 0.0f;
@@ -868,7 +870,7 @@ namespace
             bNeedsRotation || bEndgameCircle);
         Snapshot.bHarvestTargetAvailable = Snapshot.bNeedsMaterials && !Snapshot.bEnemyVisible;
 
-        // Pass 4: season objective progress from the live counters and the objective as a brain goal of its own.
+        // Season objective progress from the live counters, then the objective as a brain goal of its own.
         if (Runtime.Objective.Objective != CustomBots::ESeasonObjective::None && !Runtime.Objective.bComplete)
         {
             int32_t Progress = Runtime.Objective.Progress;
@@ -1065,13 +1067,15 @@ namespace CustomBots
         // Per-match seed: buildSeed is the base and a fresh time/random part makes each match's patterns different.
         const uint32_t TimeBits = static_cast<uint32_t>(static_cast<uint64_t>(FPlatformTime::Seconds() * 1000000.0));
         GRuntime.MatchSeed = (Config.BuildSeed ^ TimeBits ^ (static_cast<uint32_t>(FMath::Rand()) << 8)) & 0xFFFFFF00u;
+        GRuntime.MatchStartRealSeconds = FPlatformTime::Seconds();
+        GRuntime.Summary.MatchSeed = GRuntime.MatchSeed;
         if (Config.bEnabled)
         {
             InitDelegateNatives();
         }
-        Log::Info(L"CustomBots: match init (enabled {}, think {} s, budget {} ms, max bots {}, difficulty mix {}/{}/{} % at levels {}/{}/{})",
-            Config.bEnabled, Config.ThinkIntervalSeconds, Config.FrameBudgetMs, Config.MaxBots,
-            Config.MediumPercent, Config.GoodPercent, Config.ElitePercent, Config.MediumSkillLevel, Config.GoodSkillLevel, Config.EliteSkillLevel);
+        Log::Info(L"CustomBots: match init v{} (enabled {}, think {} s, budget {} ms, max bots {}, seed {}, difficulty mix {}/{}/{} % at levels {}/{}/{})",
+            CustomBots::VersionName(), Config.bEnabled, Config.ThinkIntervalSeconds, Config.FrameBudgetMs, Config.MaxBots,
+            GRuntime.MatchSeed, Config.MediumPercent, Config.GoodPercent, Config.ElitePercent, Config.MediumSkillLevel, Config.GoodSkillLevel, Config.EliteSkillLevel);
 #endif
     }
 
@@ -1150,7 +1154,7 @@ namespace CustomBots
                 ++GRuntime.Summary.BotsCreated;
                 // Spread the bots over the interval: index % 8 starts in its own eighth.
                 Runtime.Brain.NextThinkAt = Now + static_cast<float>(Index % 8) * (Interval * 0.125f);
-                // Pass 4: pick a season objective. The build's season is not exposed to the server as a version
+                // Pick a season objective. The build's season is not exposed to the server as a version
                 // number here, so the balanced Unknown pool is used; ChooseSeasonObjective carries each season's mix
                 // for callers that know the build (10.40, 12.41, 13.40, 14.60).
                 Runtime.Objective = CustomBots::FSeasonObjectiveState();
@@ -1222,14 +1226,14 @@ namespace CustomBots
         {
             return;
         }
-        // Pass 4: damage dealt by a bot counts for its Damage objective, even when the victim is a player or AI.
+        // Damage dealt by a bot counts for its Damage objective, even when the victim is a player or AI.
         if (Attacker && Attacker != Victim && !Attacker->IsPendingKill() && !Attacker->bIsDying && !Attacker->IsDead())
         {
             if (FCoreAthenaBotController* const AttackerBot = Manager->FindBot(reinterpret_cast<const UObject*>(Attacker)))
             {
                 if (FBotRuntime* const AttackerRuntime = FindRuntime(AttackerBot))
                 {
-                    if (AttackerRuntime->bActive && AttackerRuntime->bInitialized
+                    if (AttackerRuntime->bActive && AttackerRuntime->bInitialized && !AttackerRuntime->Objective.bComplete
                         && AttackerRuntime->Objective.Objective == CustomBots::ESeasonObjective::Damage)
                     {
                         AttackerRuntime->ObjectiveDamage += Damage;
@@ -1347,15 +1351,116 @@ namespace CustomBots
                 GRuntime.Summary.Kills = Kills;
                 GRuntime.Summary.Builds = Builds;
             }
-            const CustomBots::FMatchSummary& Summary = GRuntime.Summary;
-            const FString States = CustomBots::FormatMatchStates(Summary);
-            const FString Counters = CustomBots::FormatMatchCounters(Summary);
-            const FString Objectives = CustomBots::FormatMatchObjectives(Summary);
-            const double AverageMs = CustomBots::MatchSummaryAverageMs(Summary);
-            Log::Info(L"CustomBots: match summary: {} bots, states [{}], {} brain updates, avg {:.3f} ms, max {:.3f} ms, {} deferred reports; objectives [{}]; counters: {}",
-                Summary.BotsCreated, *States, Summary.BrainUpdates, AverageMs, Summary.MaxMs, Summary.Deferred, *Objectives, *Counters);
+            GRuntime.Summary.DurationSeconds = static_cast<float>(FMath::Max(FPlatformTime::Seconds() - GRuntime.MatchStartRealSeconds, 0.0));
+            const FString Line = CustomBots::FormatMatchSummaryLine(GRuntime.Summary);
+            Log::Info(L"CustomBots: match summary: {}", *Line);
         }
         ResetRuntime();
+#endif
+    }
+
+    void OnBotRemoved(const FCoreAthenaBotController* Bot)
+    {
+#if WITH_SERVER_CODE
+        if (!Bot)
+        {
+            return;
+        }
+        for (FBotRuntime& Runtime : GRuntime.Bots)
+        {
+            if (Runtime.Bot == Bot)
+            {
+                Runtime.bActive = false;
+                Runtime.Bot = nullptr;
+                Runtime.Pawn = nullptr;
+                Runtime.Brain = CustomBots::FBrainMemory();
+                Runtime.Combat = CustomBots::FCombatMemory();
+                Runtime.DebugLabel.Reset();
+                Runtime.LastReactionLogSource = nullptr;
+            }
+        }
+#else
+        (void)Bot;
+#endif
+    }
+
+    FString DescribeState(const FString& Query)
+    {
+#if WITH_SERVER_CODE
+        const FConfig& Config = GetConfig();
+        const double NowSeconds = FPlatformTime::Seconds();
+        FMatchSummary Live = GRuntime.Summary;
+        if (GRuntime.bMatchActive)
+        {
+            Live.DurationSeconds = static_cast<float>(FMath::Max(NowSeconds - GRuntime.MatchStartRealSeconds, 0.0));
+        }
+        int32_t Tracked = 0;
+        for (const FBotRuntime& Runtime : GRuntime.Bots)
+        {
+            if (Runtime.bActive && Runtime.Bot)
+            {
+                ++Tracked;
+            }
+        }
+        const FString Wanted = Query.TrimStartAndEnd();
+        if (Wanted.IsEmpty())
+        {
+            return CustomBots::FormatMatchStatusLine(Live, GRuntime.bMatchActive, Config.bEnabled, Tracked);
+        }
+        bool bNumeric = true;
+        int32_t WantedIndex = 0;
+        for (int32_t Position = 0; Position < Wanted.Len(); ++Position)
+        {
+            const wchar_t Char = (*Wanted)[Position];
+            if (Char < L'0' || Char > L'9')
+            {
+                bNumeric = false;
+                break;
+            }
+            WantedIndex = WantedIndex * 10 + static_cast<int32_t>(Char - L'0');
+        }
+        if (!GRuntime.bMatchActive)
+        {
+            return FString(L"CustomBots v") + CustomBots::VersionName() + L": no active match";
+        }
+        for (const FBotRuntime& Runtime : GRuntime.Bots)
+        {
+            FCoreAthenaBotController* const Bot = Runtime.bActive ? Runtime.Bot : nullptr;
+            if (!Bot)
+            {
+                continue;
+            }
+            const bool bMatch = bNumeric ? Bot->GetBotIndex() == WantedIndex : Bot->GetBotName().Equals(Wanted, ESearchCase::IgnoreCase);
+            if (!bMatch)
+            {
+                continue;
+            }
+            const AFortPlayerPawnAthena* Pawn = Bot->GetPawn();
+            const bool bPawnValid = Pawn && !Pawn->IsPendingKill() && !Pawn->bIsDying && !Pawn->IsDead();
+            CustomBots::FBotStatus Status;
+            Status.bFound = true;
+            Status.Name = Bot->GetBotName();
+            Status.BotIndex = Bot->GetBotIndex();
+            Status.Team = Bot->GetTeam();
+            Status.State = Runtime.Brain.State;
+            Status.bAlive = Bot->IsAlive() && bPawnValid;
+            Status.Health = bPawnValid ? Pawn->GetHealth() : 0.0f;
+            Status.Shield = bPawnValid ? Pawn->GetShield() : 0.0f;
+            Status.Materials = Bot->GetMaterialCount();
+            Status.Kills = Bot->GetKills();
+            Status.Builds = Bot->GetPiecesBuilt();
+            Status.Pickups = Bot->GetPickedUpItems();
+            Status.Containers = Bot->GetContainersSearched();
+            Status.Objective = Runtime.Objective.Objective;
+            Status.ObjectiveProgress = Runtime.Objective.Progress;
+            Status.ObjectiveTarget = Runtime.Objective.Target;
+            Status.bObjectiveComplete = CustomBots::IsSeasonObjectiveComplete(Runtime.Objective);
+            return CustomBots::FormatBotStatusLine(Status);
+        }
+        return FString::Printf(L"CustomBots v%s: no bot matches '%s' (created %d, tracked %d)", CustomBots::VersionName(), *Wanted, Live.BotsCreated, Tracked);
+#else
+        (void)Query;
+        return FString(L"CustomBots: server code only");
 #endif
     }
 

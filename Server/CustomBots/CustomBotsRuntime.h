@@ -6,6 +6,7 @@
 class AFortGameModeAthena;
 class AFortPawn;
 class AFortWeapon;
+class FCoreAthenaBotController;
 
 // The four anchors of CoreV2 the CustomBots layer plugs into
 // (docs/custom-bots/01_BRAIN_AND_STATES.md, "Anchors"):
@@ -28,6 +29,10 @@ namespace CustomBots
     // Noise from an existing trigger (player building or repair): heard by the enemy bots inside NoiseRadius.
     void OnNoise(const AFortPawn* Source, const FVector& NoiseLocation, float NoiseRadius);
     void OnMatchEnded();
+    // A bot wrapper is about to be freed by the manager: its runtime entry drops its raw pointer before use.
+    void OnBotRemoved(const FCoreAthenaBotController* Bot);
+    // One-line state for the "cheat botsstatus [index | name]" diagnostic: the match when Query is empty, else one bot.
+    FString DescribeState(const FString& Query);
 
     // Counters of the capped bridge events, folded into the end-of-match summary (no per-event log line in a match).
     void NoteMissingAccessor(bool bWarning);

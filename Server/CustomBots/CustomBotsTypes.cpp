@@ -3,10 +3,54 @@
 #include "CustomBots/CustomBotsTypes.h"
 
 #include <cmath>
+#include <cwchar>
 #include <string>
 
 namespace CustomBots
 {
+    namespace
+    {
+        void AppendInt(FString& Out, int32_t Value)
+        {
+            Out += std::to_wstring(Value).c_str();
+        }
+
+        void AppendUInt(FString& Out, uint32_t Value)
+        {
+            Out += std::to_wstring(Value).c_str();
+        }
+
+        void AppendFixed(FString& Out, double Value, int32_t Decimals)
+        {
+            wchar_t Buffer[64];
+            if (std::swprintf(Buffer, 64, L"%.*f", static_cast<int>(Decimals), Value) > 0)
+            {
+                Out += Buffer;
+            }
+            else
+            {
+                Out += L"0";
+            }
+        }
+
+        void AppendHex(FString& Out, uint32_t Value)
+        {
+            wchar_t Buffer[16];
+            if (std::swprintf(Buffer, 16, L"0x%08X", Value) > 0)
+            {
+                Out += Buffer;
+            }
+            else
+            {
+                Out += L"0x0";
+            }
+        }
+    }
+
+    const wchar_t* VersionName()
+    {
+        return L"2.5.0";
+    }
     const wchar_t* StateName(EBrainState State)
     {
         switch (State)
@@ -140,6 +184,138 @@ namespace CustomBots
             Text += std::to_wstring(Count).c_str();
         }
         return Text.IsEmpty() ? FString(L"none") : Text;
+    }
+
+    FString FormatMatchSummaryLine(const FMatchSummary& Summary)
+    {
+        FString Text(L"v");
+        Text += VersionName();
+        Text += L", seed ";
+        AppendHex(Text, Summary.MatchSeed);
+        Text += L", duration ";
+        AppendInt(Text, static_cast<int32_t>(Summary.DurationSeconds >= 0.0f ? Summary.DurationSeconds : 0.0f));
+        Text += L"s, ";
+        AppendInt(Text, Summary.BotsCreated);
+        Text += L" bots, objectives ";
+        AppendInt(Text, Summary.ObjectivesCompleted);
+        Text += L"/";
+        AppendInt(Text, Summary.ObjectivesChosen);
+        Text += L" [";
+        Text += FormatMatchObjectives(Summary);
+        Text += L"], kills ";
+        AppendInt(Text, Summary.Kills);
+        Text += L", builds ";
+        AppendInt(Text, Summary.Builds);
+        Text += L", storm deaths ";
+        AppendInt(Text, Summary.StormDeaths);
+        Text += L", winner ";
+        Text += Summary.WinnerName.IsEmpty() ? FString(L"none") : Summary.WinnerName;
+        Text += L", states [";
+        Text += FormatMatchStates(Summary);
+        Text += L"], ";
+        AppendInt(Text, Summary.BrainUpdates);
+        Text += L" brain updates, avg ";
+        AppendFixed(Text, MatchSummaryAverageMs(Summary), 3);
+        Text += L" ms, max ";
+        AppendFixed(Text, Summary.MaxMs, 3);
+        Text += L" ms, ";
+        AppendInt(Text, Summary.Deferred);
+        Text += L" deferred reports, ";
+        AppendInt(Text, Summary.BudgetOverruns);
+        Text += L" overruns; counters: ";
+        Text += FormatMatchCounters(Summary);
+        return Text;
+    }
+
+    FString FormatMatchStatusLine(const FMatchSummary& Summary, bool bMatchActive, bool bConfigEnabled, int32_t TrackedBots)
+    {
+        FString Text(L"CustomBots v");
+        Text += VersionName();
+        if (!bMatchActive)
+        {
+            Text += L": no active match";
+            return Text;
+        }
+        Text += L": active, enabled ";
+        Text += bConfigEnabled ? L"yes" : L"no";
+        Text += L", seed ";
+        AppendHex(Text, Summary.MatchSeed);
+        Text += L", duration ";
+        AppendInt(Text, static_cast<int32_t>(Summary.DurationSeconds >= 0.0f ? Summary.DurationSeconds : 0.0f));
+        Text += L"s, created ";
+        AppendInt(Text, Summary.BotsCreated);
+        Text += L", tracked ";
+        AppendInt(Text, TrackedBots);
+        Text += L", alive ";
+        AppendInt(Text, Summary.AliveBots);
+        Text += L", objectives ";
+        AppendInt(Text, Summary.ObjectivesCompleted);
+        Text += L"/";
+        AppendInt(Text, Summary.ObjectivesChosen);
+        Text += L" [";
+        Text += FormatMatchObjectives(Summary);
+        Text += L"], kills ";
+        AppendInt(Text, Summary.Kills);
+        Text += L", builds ";
+        AppendInt(Text, Summary.Builds);
+        Text += L", storm deaths ";
+        AppendInt(Text, Summary.StormDeaths);
+        Text += L", winner ";
+        Text += Summary.WinnerName.IsEmpty() ? FString(L"none") : Summary.WinnerName;
+        Text += L", brain avg ";
+        AppendFixed(Text, MatchSummaryAverageMs(Summary), 3);
+        Text += L" ms, max ";
+        AppendFixed(Text, Summary.MaxMs, 3);
+        Text += L" ms, ";
+        AppendInt(Text, Summary.Deferred);
+        Text += L" deferred, ";
+        AppendInt(Text, Summary.BudgetOverruns);
+        Text += L" overruns";
+        return Text;
+    }
+
+    FString FormatBotStatusLine(const FBotStatus& Status)
+    {
+        if (!Status.bFound)
+        {
+            FString Text(L"CustomBots v");
+            Text += VersionName();
+            Text += L": no matching bot";
+            return Text;
+        }
+        FString Text(L"bot ");
+        Text += Status.Name;
+        Text += L" #";
+        AppendInt(Text, Status.BotIndex);
+        Text += L" team ";
+        AppendUInt(Text, Status.Team);
+        Text += L" state ";
+        Text += StateName(Status.State);
+        Text += L" alive ";
+        Text += Status.bAlive ? L"yes" : L"no";
+        Text += L" health ";
+        AppendInt(Text, static_cast<int32_t>(Status.Health));
+        Text += L" shield ";
+        AppendInt(Text, static_cast<int32_t>(Status.Shield));
+        Text += L" materials ";
+        AppendInt(Text, Status.Materials);
+        Text += L" kills ";
+        AppendInt(Text, Status.Kills);
+        Text += L" builds ";
+        AppendInt(Text, Status.Builds);
+        Text += L" pickups ";
+        AppendInt(Text, Status.Pickups);
+        Text += L" chests ";
+        AppendInt(Text, Status.Containers);
+        Text += L" objective ";
+        Text += SeasonObjectiveName(Status.Objective);
+        Text += L" ";
+        AppendInt(Text, Status.ObjectiveProgress);
+        Text += L"/";
+        AppendInt(Text, Status.ObjectiveTarget);
+        Text += L" ";
+        Text += Status.bObjectiveComplete ? L"done" : L"in progress";
+        return Text;
     }
 
     FVector StormMoveTarget(const FVector& Location, const FVector& CurrentCenter, float CurrentRadius,

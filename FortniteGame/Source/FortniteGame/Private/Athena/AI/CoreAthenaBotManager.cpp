@@ -3086,6 +3086,9 @@ void FCoreAthenaBotManager::RemoveSurplusBots(int32_t Wanted, const TMap<uint16_
         UE_LOG(LogAthenaBots, Log, TEXT("Battle Royale bots: %s leaves to make room (%s)"), *Bot->GetBotName(), Bot->IsOnPlayersTeam()
             ? *FString::Printf(L"%s has %d empty places for bots", *EFortTeam{ Bot->GetTeam() }.ToString(), Room)
             : *FString::Printf(L"the match wants %d bots on teams of their own", Wanted));
+#if WITH_SERVER_CODE
+        CustomBots::OnBotRemoved(Bot);
+#endif
         Bot->Destroy();
         PlayerBots.RemoveAt(Index);
     }
@@ -4774,7 +4777,7 @@ bool FCoreAthenaBotManager::GetSquadMapMarker(const FCoreAthenaBotController* Bo
 
 AFortPlayerStateAthena* FCoreAthenaBotManager::FindPlayerToSpectate(const FCoreAthenaBotController* Bot, AFortPlayerStateAthena* KillerState) const
 {
-    // Pass 4 spectator order (ChooseSpectateTarget): the killer while alive, else an alive teammate (same squad in a
+    // Spectator order (ChooseSpectateTarget): the killer while alive, else an alive teammate (same squad in a
     // large team game), else the last player or bot alive, until the match ends. Players come from the game mode's
     // AlivePlayers, bots from PlayerBots and the native wrappers. KillerState is only compared, never read (a player
     // who left leaves it stale).
@@ -4811,8 +4814,12 @@ AFortPlayerStateAthena* FCoreAthenaBotManager::FindPlayerToSpectate(const FCoreA
             for (int32_t Index = 0; Index < Alive.Num(); ++Index)
             {
                 AFortPlayerControllerAthena* Player = Alive[Index];
-                AFortPlayerStateAthena* State = Player ? AthenaStateOf(reinterpret_cast<AController*>(Player)) : nullptr;
-                if (State && Matches(State) && IsAlivePawn(Cast<AFortPawn>(reinterpret_cast<UObject*>(Player->GetPawn()))))
+                if (!Player || Player->IsPendingKill())
+                {
+                    continue;
+                }
+                AFortPlayerStateAthena* State = AthenaStateOf(reinterpret_cast<AController*>(Player));
+                if (State && !State->IsPendingKill() && Matches(State) && IsAlivePawn(Cast<AFortPawn>(reinterpret_cast<UObject*>(Player->GetPawn()))))
                 {
                     return State;
                 }
@@ -4826,7 +4833,7 @@ AFortPlayerStateAthena* FCoreAthenaBotManager::FindPlayerToSpectate(const FCoreA
                 continue;
             }
             AFortPlayerStateAthena* State = OtherBot->GetPlayerState();
-            if (State && Matches(State) && IsAlivePawn(reinterpret_cast<AFortPawn*>(OtherBot->GetPawn())))
+            if (State && !State->IsPendingKill() && Matches(State) && IsAlivePawn(reinterpret_cast<AFortPawn*>(OtherBot->GetPawn())))
             {
                 return State;
             }
@@ -4839,7 +4846,7 @@ AFortPlayerStateAthena* FCoreAthenaBotManager::FindPlayerToSpectate(const FCoreA
                 continue;
             }
             AFortPlayerStateAthena* State = OtherBot->GetPlayerState();
-            if (State && Matches(State) && IsAlivePawn(reinterpret_cast<AFortPawn*>(OtherBot->GetPawn())))
+            if (State && !State->IsPendingKill() && Matches(State) && IsAlivePawn(reinterpret_cast<AFortPawn*>(OtherBot->GetPawn())))
             {
                 return State;
             }

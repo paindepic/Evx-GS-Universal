@@ -28,7 +28,10 @@ namespace CustomBots
 
     const wchar_t* StateName(EBrainState State);
 
-    // Season objective a bot picks for the match (pass 4): one goal per bot, followed by the brain and marked done in
+    // Release version shown in the match init/summary logs and in the botsstatus diagnostic command.
+    const wchar_t* VersionName();
+
+    // Season objective a bot picks for the match: one goal per bot, followed by the brain and marked done in
     // the match summary. Elimination, damage, pickup, chest, storm-survived and named-POI goals exist on every build;
     // the season only weights which goals bots prefer.
     enum class ESeasonObjective : uint8_t
@@ -86,10 +89,13 @@ namespace CustomBots
         int32_t StormDeaths = 0;
         // Winner of the match when a bot or a player's team with bots wins (first winning name, for the summary).
         FString WinnerName;
-        // Pass 4: season objectives chosen by the bots and completed ones, with one counter per objective kind.
+        // Season objectives chosen by the bots and completed ones, with one counter per objective kind.
         int32_t ObjectivesChosen = 0;
         int32_t ObjectivesCompleted = 0;
         int32_t ObjectiveCompletions[static_cast<int32_t>(ESeasonObjective::Count)] = {};
+        // Match seed and wall-clock duration, filled at match init/end for the readable summary and status.
+        uint32_t MatchSeed = 0;
+        float DurationSeconds = 0.0f;
     };
 
     // Counts one entry into State (None and out-of-range states are ignored).
@@ -108,6 +114,36 @@ namespace CustomBots
 
     // "eliminations 2, chest 1": the completed objective kinds, or "none".
     FString FormatMatchObjectives(const FMatchSummary& Summary);
+
+    // One readable end-of-match line: version, seed, duration, bots, objectives, kills, builds, storm deaths, winner,
+    // states, brain timing and counters. Used by the match summary log and by the botsstatus command.
+    FString FormatMatchSummaryLine(const FMatchSummary& Summary);
+
+    // Live match state for "cheat botsstatus" (no argument): active or not, config switch, tracked bots and counters.
+    FString FormatMatchStatusLine(const FMatchSummary& Summary, bool bMatchActive, bool bConfigEnabled, int32_t TrackedBots);
+
+    // One bot's diagnostic state for "cheat botsstatus <index | name>".
+    struct FBotStatus
+    {
+        bool bFound = false;
+        FString Name;
+        int32_t BotIndex = 0;
+        uint8_t Team = 0;
+        EBrainState State = EBrainState::None;
+        bool bAlive = false;
+        float Health = 0.0f;
+        float Shield = 0.0f;
+        int32_t Materials = 0;
+        int32_t Kills = 0;
+        int32_t Builds = 0;
+        int32_t Pickups = 0;
+        int32_t Containers = 0;
+        ESeasonObjective Objective = ESeasonObjective::None;
+        int32_t ObjectiveProgress = 0;
+        int32_t ObjectiveTarget = 0;
+        bool bObjectiveComplete = false;
+    };
+    FString FormatBotStatusLine(const FBotStatus& Status);
 
     // Moving-circle aware storm target: recomputed on every tick from the live zone and the bot's position, so a bot
     // follows a moving/shrinking circle instead of running to a cached point. Outside the current circle it heads
@@ -154,7 +190,7 @@ namespace CustomBots
         bool bHasPOI = false;
         FVector POILocation;
 
-        // Pass 4: the bot's season objective is a goal of its own, placed after Storm/Regroup/Hunt and before
+        // The bot's season objective is a goal of its own, placed after Storm/Regroup/Hunt and before
         // Search/Loot when it can be pursued now (a named POI to travel to, a nearby chest or pickup, etc.).
         bool bPursueObjective = false;
         EBrainState ObjectiveState = EBrainState::None;

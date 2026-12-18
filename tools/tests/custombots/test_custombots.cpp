@@ -1,5 +1,6 @@
 #include "pch.h"
 
+#include <algorithm>
 #include <chrono>
 #include <cmath>
 #include <cstdio>
@@ -927,10 +928,10 @@ namespace
         Check(AggressiveClose.bEngage && CautiousClose.bEngage && AggressiveClose.PatternCooldown < CautiousClose.PatternCooldown, "aggression shortens cooldown", __LINE__);
     }
 
-    void TestLoad99Bots()
+    void TestLoad100Bots()
     {
         using namespace CustomBots;
-        constexpr int32_t Bots = 99;
+        constexpr int32_t Bots = 100;
         constexpr int32_t Ticks = 1800;
         constexpr double BudgetMs = 15.0;
         struct FBotLoad
@@ -941,6 +942,7 @@ namespace
             FBotSnapshot Snapshot;
         };
         FBotLoad Load[Bots];
+        double TickTimes[Ticks] = {};
         for (int32_t Bot = 0; Bot < Bots; ++Bot)
         {
             Load[Bot].Seed = BuildSeedForBot(Bot, 0x5EED0000u);
@@ -948,6 +950,7 @@ namespace
             Load[Bot].Snapshot.bHasPOI = true;
         }
         double TotalBrainMs = 0.0;
+        double TotalTickMs = 0.0;
         double MaxTickMs = 0.0;
         int32_t Reports = 0;
         int32_t BrainUpdates = 0;
@@ -965,7 +968,7 @@ namespace
                 State.Snapshot.bNeedsHeal = State.Snapshot.Health < 35.0f;
                 State.Snapshot.bInStorm = (Bot % 17 == 0) && (Tick % 120 < 10);
                 State.Memory.State = ChooseState(State.Snapshot, State.Memory);
-                const EBuildPhase Phase = BuildPhaseForAlive(99 - (Tick / 36), 50, 20);
+                const EBuildPhase Phase = BuildPhaseForAlive(Bots - (Tick / 36), 50, 20);
                 FBuildFightSituation Situation;
                 Situation.Health = State.Snapshot.Health;
                 Situation.EnemyDistance = EnemyDistance;
@@ -989,6 +992,8 @@ namespace
             }
             const auto TickEnd = std::chrono::steady_clock::now();
             const double TickMs = std::chrono::duration<double, std::milli>(TickEnd - TickStart).count();
+            TickTimes[Tick] = TickMs;
+            TotalTickMs += TickMs;
             if (TickMs > MaxTickMs)
             {
                 MaxTickMs = TickMs;
@@ -998,12 +1003,16 @@ namespace
                 ++Reports;
             }
         }
+        std::sort(TickTimes, TickTimes + Ticks);
+        const double P99TickMs = TickTimes[static_cast<int32_t>((Ticks - 1) * 99 / 100)];
         const double AvgBrainMs = TotalBrainMs / static_cast<double>(BrainUpdates);
-        const double AvgTickMs = TotalBrainMs / static_cast<double>(Ticks);
-        std::printf("Load 99 bots: %d ticks, %d brain updates, avg brain %.4f ms/bot, avg tick %.4f ms, max tick %.4f ms, budget %.1f ms, reports %d\n",
-            Ticks, BrainUpdates, AvgBrainMs, AvgTickMs, MaxTickMs, BudgetMs, Reports);
+        const double AvgTickMs = TotalTickMs / static_cast<double>(Ticks);
+        std::printf("Load 100 bots: %d ticks, %d brain updates, avg brain %.4f ms/bot, avg tick %.4f ms, p99 tick %.4f ms, max tick %.4f ms, budget %.1f ms, reports %d\n",
+            Ticks, BrainUpdates, AvgBrainMs, AvgTickMs, P99TickMs, MaxTickMs, BudgetMs, Reports);
         Check(AvgBrainMs < 1.0, "load avg brain under 1 ms", __LINE__);
         Check(AvgTickMs < BudgetMs, "load avg tick under budget", __LINE__);
+        Check(P99TickMs < BudgetMs, "load p99 tick under budget", __LINE__);
+        Check(MaxTickMs < BudgetMs, "load max tick under budget", __LINE__);
         Check(Reports == 0, "load no budget reports", __LINE__);
     }
 
@@ -1700,6 +1709,66 @@ void TestPass4SeasonGameplay()
     Check(FormatMatchObjectives(FMatchSummary()).ToStdString() == std::wstring(L"none"), "summary objective none", __LINE__);
 }
 
+    void TestPass5StabilityAndDiagnostics()
+    {
+        using namespace CustomBots;
+        Check(std::wstring(VersionName()) == L"2.5.0", "version 2.5.0", __LINE__);
+        FMatchSummary Summary;
+        Summary.MatchSeed = 0x5EED0000u;
+        Summary.DurationSeconds = 612.0f;
+        Summary.BotsCreated = 100;
+        Summary.BrainUpdates = 5000;
+        Summary.TotalMs = 25.0;
+        Summary.MaxMs = 0.4;
+        Summary.Deferred = 2;
+        Summary.BudgetOverruns = 0;
+        Summary.Kills = 7;
+        Summary.Builds = 42;
+        Summary.StormDeaths = 3;
+        Summary.WinnerName = L"Orlan_01";
+        Summary.ObjectivesChosen = 100;
+        Summary.ObjectivesCompleted = 3;
+        Summary.ObjectiveCompletions[static_cast<int32_t>(ESeasonObjective::Eliminations)] = 2;
+        Summary.ObjectiveCompletions[static_cast<int32_t>(ESeasonObjective::Chest)] = 1;
+        const std::wstring SummaryLine = FormatMatchSummaryLine(Summary).ToStdString();
+        Check(SummaryLine.find(L"v2.5.0") != std::wstring::npos, "summary line has version", __LINE__);
+        Check(SummaryLine.find(L"seed 0x5EED0000") != std::wstring::npos, "summary line has seed", __LINE__);
+        Check(SummaryLine.find(L"duration 612s") != std::wstring::npos, "summary line has duration", __LINE__);
+        Check(SummaryLine.find(L"100 bots") != std::wstring::npos, "summary line has bots", __LINE__);
+        Check(SummaryLine.find(L"objectives 3/100 [eliminations 2, chest 1]") != std::wstring::npos, "summary line has objectives", __LINE__);
+        Check(SummaryLine.find(L"kills 7, builds 42, storm deaths 3, winner Orlan_01") != std::wstring::npos, "summary line has outcome", __LINE__);
+        Check(SummaryLine.find(L"avg 0.005 ms, max 0.400 ms") != std::wstring::npos, "summary line has brain timing", __LINE__);
+        const std::wstring IdleLine = FormatMatchStatusLine(Summary, false, true, 0).ToStdString();
+        Check(IdleLine.find(L"no active match") != std::wstring::npos, "status inactive", __LINE__);
+        const std::wstring MatchLine = FormatMatchStatusLine(Summary, true, true, 97).ToStdString();
+        Check(MatchLine.find(L"tracked 97") != std::wstring::npos && MatchLine.find(L"seed 0x5EED0000") != std::wstring::npos, "status active", __LINE__);
+        FBotStatus Bot;
+        Bot.bFound = true;
+        Bot.Name = L"Orlan_01";
+        Bot.BotIndex = 5;
+        Bot.Team = 12;
+        Bot.State = EBrainState::Hunt;
+        Bot.bAlive = true;
+        Bot.Health = 74.9f;
+        Bot.Shield = 25.2f;
+        Bot.Materials = 150;
+        Bot.Kills = 2;
+        Bot.Builds = 8;
+        Bot.Pickups = 6;
+        Bot.Containers = 1;
+        Bot.Objective = ESeasonObjective::Chest;
+        Bot.ObjectiveProgress = 1;
+        Bot.ObjectiveTarget = 2;
+        const std::wstring BotLine = FormatBotStatusLine(Bot).ToStdString();
+        Check(BotLine.find(L"bot Orlan_01 #5 team 12 state HUNT alive yes") != std::wstring::npos, "bot status identity", __LINE__);
+        Check(BotLine.find(L"health 74 shield 25 materials 150 kills 2 builds 8 pickups 6 chests 1") != std::wstring::npos, "bot status counters", __LINE__);
+        Check(BotLine.find(L"objective chest 1/2 in progress") != std::wstring::npos, "bot status objective", __LINE__);
+        Bot.bObjectiveComplete = true;
+        Bot.ObjectiveProgress = 2;
+        Check(FormatBotStatusLine(Bot).ToStdString().find(L"objective chest 2/2 done") != std::wstring::npos, "bot status objective done", __LINE__);
+        Check(FormatBotStatusLine(FBotStatus()).ToStdString().find(L"no matching bot") != std::wstring::npos, "bot status not found", __LINE__);
+    }
+
 int main()
 {
     TestTypesAndBrain();
@@ -1710,7 +1779,7 @@ int main()
     TestTeam();
     TestWeaponClassesAndSpread();
     TestBuildFight();
-    TestLoad99Bots();
+    TestLoad100Bots();
     TestMissingActorsAndInvalidInputs();
     TestReactionsAndSummary();
     TestCompatRules();
@@ -1718,6 +1787,7 @@ int main()
     TestPass2ResourcesLootSquad();
     TestPass3EndgameVehicles();
     TestPass4SeasonGameplay();
+    TestPass5StabilityAndDiagnostics();
     if (Failures == 0)
     {
         std::printf("CustomBots tests OK\n");

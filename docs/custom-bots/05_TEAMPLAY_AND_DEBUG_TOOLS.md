@@ -450,3 +450,22 @@ comportement en jeu non vérifié ici.
   frontal, objectifs de map 12.x (capture, coffres à temps, zones mutantes),
   pêche, drones et pouvoirs Marvel ne sont pas simulés ; la chasse aux boss
   MANG existante reste active quand `combat.bossHuntingEnabled` est vrai.
+
+## 1.7 Diagnostic et bilan lisible (v2.5.0)
+
+- **Commande unique** : `cheat botsstatus` affiche en une ligne l'état de la
+  manche (version, `enabled`, graine, durée, bots créés/suivis/vivants,
+  objectifs `X/Y [détail]`, kills, constructions, morts tempête, gagnant,
+  temps cerveau moyen/max, reports et overruns). `cheat botsstatus <index>`
+  ou `cheat botsstatus <nom>` affiche un bot (nom, index, équipe, état,
+  vivant, santé/bouclier, matériaux, kills, constructions, ramassages,
+  coffres, objectif et progression). Elle est déclarée dans `corecheats`
+  (`World`) et routée par `CoreCommands` ; aucune ligne périodique n'est
+  ajoutée et `debug` reste désactivé par défaut.
+- **Bilan de manche** : `OnMatchEnded` écrit une seule ligne
+  `CustomBots: match summary: v2.5.0, seed 0x..., duration ...s, N bots,
+  objectives X/Y [...], kills ..., builds ..., storm deaths ..., winner ...,
+  states [...], ... brain updates, avg ... ms, max ... ms, ... overruns;
+  counters: ...`.
+- **Garde libération** : `OnBotRemoved` est appelé avant `Bot->Destroy()`
+  dans `RemoveSurplusBots` pour retirer le pointeur brut du runtime.
