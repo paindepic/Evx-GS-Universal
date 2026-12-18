@@ -1259,6 +1259,12 @@ private:
     bool bCustomBuildFightQueue = false;
     bool bCustomBuildFightHoldFire = false;
     bool bCustomBuildFightContactConePlaced = false;
+    bool bCustomBuildFightOverheadConePlaced = false;
+    bool bCustomBuildFightConeBuilding = false;
+    bool bCustomBuildFightBoxClosed = false;
+    float CustomBuildFightOverheadConeAt = -100.0f;
+    float CustomBuildFightRecentDamage = 0.0f;
+    float CustomBuildFightRecentDamageAt = -100.0f;
     bool bCustomBuildFightShotSinceEdit = false;
     // Hardening (v2.8.0): next style pattern after a blocked cell, queue progress timeout, immediate restore, action gap.
     int32_t CustomBuildFightForcedSlot = -1;

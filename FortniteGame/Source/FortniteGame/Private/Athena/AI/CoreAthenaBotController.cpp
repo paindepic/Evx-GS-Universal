@@ -5225,6 +5225,8 @@ void FCoreAthenaBotController::Tick(float Now, float DeltaSeconds)
         if (LastHealthShield >= 0.0f && HealthShield < LastHealthShield - 0.5f && !bOutside)
         {
             LastHurtTime = Now;
+            CustomBuildFightRecentDamage = LastHealthShield - HealthShield;
+            CustomBuildFightRecentDamageAt = Now;
         }
         if (LastHealthShield >= 0.0f && HealthShield < LastHealthShield - 0.5f)
         {
@@ -13624,7 +13626,11 @@ void FCoreAthenaBotController::CustomBotsResetBuildFight()
     NextCustomBuildFightActionAt = 0.0f;
     CustomBuildFightMode = 0;
     CustomBuildFightHeightLevel = 0;
-    bCustomBuildFightContactConePlaced = false;
+    b    bCustomBuildFightContactConePlaced = false;
+    bCustomBuildFightOverheadConePlaced = false;
+    bCustomBuildFightConeBuilding = false;
+    bCustomBuildFightBoxClosed = false;
+    CustomBuildFightOverheadConeAt = -100.0f;
     bCustomBuildFightShotSinceEdit = false;
     bCustomBuildFightHoldFire = false;
     CustomBuildFightConeAt = -100.0f;
@@ -13691,6 +13697,19 @@ void FCoreAthenaBotController::CustomBotsFillBuildFightSituation(const FVector& 
     Situation.Slope = FMath::Abs(TargetLocation.Z - Location.Z) / FMath::Max(Situation.EnemyDistance, 1.0f);
     Situation.bEnemyVisible = bHasVisualLineOfSightOnTarget;
     Situation.bBeingShot = LastTickTime - LastHurtTime <= 2.0f;
+    Situation.bReloading = ReloadIndex >= 0 && LastTickTime < ReloadUntil;
+    Situation.RecentDamage = LastTickTime - CustomBuildFightRecentDamageAt <= 1.0f ? CustomBuildFightRecentDamage : 0.0f;
+    Situation.bFireFromAbove = Situation.bBeingShot && Situation.bEnemyAbove;
+    if (!Situation.bFireFromAbove && LastAttacker.Get() && LastTickTime - LastAttackerTime <= 2.0f)
+    {
+        if (AFortPlayerStateAthena* AttackerState = LastAttacker.Get())
+        {
+            if (APawn* AttackerPawn = AttackerState->GetCurrentPawn())
+            {
+                Situation.bFireFromAbove = LocationOf(AttackerPawn).Z > Location.Z + 150.0f;
+            }
+        }
+    }
     Situation.bHasWeapon = HasUsableWeapon();
     Situation.bHasSniper = HasSniperWeapon();
     Situation.bEnemyAbove = Situation.HeightDelta > 150.0f;
@@ -13787,6 +13806,7 @@ void FCoreAthenaBotController::CustomBotsFillBuildFightSituation(const FVector& 
                 if (!bEnemyPiece && Blocking->GetHealth() > 0.0f && Blocking->GetHealth() < 120.0f)
                 {
                     Situation.bDamagedPieceNearby = true;
+                    Situation.bPieceHeavyDamage = Blocking->GetHealth() <= 60.0f;
                 }
             }
         }
@@ -13879,6 +13899,10 @@ bool FCoreAthenaBotController::CustomBotsBuildFightTick(float Now, bool bHeading
         CustomBuildFightBaseZ = LocationOf(Pawn).Z;
         CustomBuildFightStrafeSign = (CustomBotsSeed & 1u) ? 1.0f : -1.0f;
     }
+    if (!bCustomBuildFightQueue)
+    {
+        bCustomBuildFightConeBuilding = false;
+    }
     // Per-tick buildfight loop: pure mode decision, strafing, jumping, editing, restoring and repairing. It runs while
     // a fight queue is going up so the bot is never still and never holds its fire.
     const FVector LoopLocation = LocationOf(Pawn);
@@ -13890,6 +13914,11 @@ bool FCoreAthenaBotController::CustomBotsBuildFightTick(float Now, bool bHeading
     if (LoopSituation.EnemyDistance > 420.0f || (bCustomBuildFightContactConePlaced && Now - CustomBuildFightConeAt > 2.0f))
     {
         bCustomBuildFightContactConePlaced = false;
+    }
+    if ((!LoopSituation.bEnemyAbove && !LoopSituation.bFireFromAbove)
+        || (bCustomBuildFightOverheadConePlaced && Now - CustomBuildFightOverheadConeAt > 2.0f))
+    {
+        bCustomBuildFightOverheadConePlaced = false;
     }
     CustomBots::FBuildFightCombatState Combat;
     Combat.TimeSinceLastShot = Now - LastCustomShotTime;
@@ -13906,6 +13935,8 @@ bool FCoreAthenaBotController::CustomBotsBuildFightTick(float Now, bool bHeading
     Combat.bShotSinceEdit = bCustomBuildFightShotSinceEdit;
     Combat.bDamagedPieceNearby = LoopSituation.bDamagedPieceNearby;
     Combat.bContactConePlaced = bCustomBuildFightContactConePlaced;
+    Combat.bOverheadConePlaced = bCustomBuildFightOverheadConePlaced;
+    Combat.bBoxClosed = bCustomBuildFightBoxClosed;
     {
         const FVector AllyEye(LoopLocation.X, LoopLocation.Y, LoopLocation.Z + 60.0f);
         const FVector AllyAim(LoopTargetLocation.X, LoopTargetLocation.Y, LoopTargetLocation.Z + 40.0f);
@@ -13916,9 +13947,19 @@ bool FCoreAthenaBotController::CustomBotsBuildFightTick(float Now, bool bHeading
     const CustomBots::FBuildStyle LoopStyle = CustomBots::BuildStyleForBot(CustomBotsSeed);
     const CustomBots::FBuildFightLoopDecision Loop = CustomBots::ChooseBuildFightLoop(LoopSituation, Combat, LoopStyle, Config.BuildFightTurtleHealth, Config.BuildFightTriggerDistance);
     CustomBuildFightMode = static_cast<uint8_t>(Loop.Mode);
-    // Contact cone and edited window: the trigger stays released until the cone is up or the window is restored. Shot
-    // spacing is guarded here too; RangeAttack keeps its own weapon cadence. Construction never waits for that spacing.
-    bCustomBuildFightHoldFire = Loop.bConeRequired || !Loop.bShoot;
+    if (Loop.bOverheadCone)
+    {
+        bCustomBuildFightOverheadConePlaced = true;
+        CustomBuildFightOverheadConeAt = Now;
+    }
+    if (Loop.bBoxExit)
+    {
+        bCustomBuildFightBoxClosed = false;
+    }
+    // Contact cone, overhead cone and edited window: the trigger stays released until the cone is up or the window is
+    // restored. Shot spacing is guarded here too; RangeAttack keeps its own weapon cadence. Construction never waits
+    // for that spacing.
+    bCustomBuildFightHoldFire = Loop.bConeRequired || !Loop.bShoot || bCustomBuildFightConeBuilding;
     if (Loop.Mode == CustomBots::EBuildFightMode::None)
     {
         // Enemy dead, fled or out of reach: no piece stays queued and every buildfight action stops at once.
@@ -14069,11 +14110,17 @@ bool FCoreAthenaBotController::CustomBotsBuildFightTick(float Now, bool bHeading
             NextCustomBuildFightDecisionAt = Now + FMath::Clamp(CustomBuildFightPatternCooldown, 0.10f, 0.28f);
             return false;
         }
+        const bool bFinishedBox = CustomBuildFightPatternId >= 0
+            && CustomBots::BuildPatternForSeed(CustomBuildFightSeed, CustomBuildFightPatternId).Kind == CustomBots::EBuildPatternKind::RetreatBox;
         ++CustomBuildFightStepIndex;
         bCustomBuildFightStepQueued = false;
         bCustomBuildFightMoveStarted = false;
         if (CustomBuildFightStepIndex >= CustomBuildFightNumSteps)
         {
+            if (bFinishedBox)
+            {
+                bCustomBuildFightBoxClosed = true;
+            }
             CustomBuildFightPatternId = -1;
             CustomBuildFightStepIndex = 0;
             CustomBuildFightNumSteps = 0;
@@ -14121,9 +14168,7 @@ bool FCoreAthenaBotController::CustomBotsBuildFightTick(float Now, bool bHeading
                 LoopSlot = Forced;
             }
         }
-        const int32_t LoopMaterial = CustomBots::ChooseBuildMaterial(Situation.Wood, Situation.Stone, Situation.Metal, CustomBots::BuildPieceCost,
-            Situation.EnemyDistance >= 1500.0f, Situation.bEnemyHeavyArmed);
-        if (LoopSlot >= 0 && LoopMaterial >= 0)
+        if (LoopSlot >= 0 && Loop.MaterialKind >= 0)
         {
             if (Style.Order[LoopSlot] == CustomBots::EBuildPatternKind::RetreatBox && Now < NextCustomBuildFightBoxAt)
             {
@@ -14141,7 +14186,7 @@ bool FCoreAthenaBotController::CustomBotsBuildFightTick(float Now, bool bHeading
             Decision.Kind = Style.Order[LoopSlot];
             Decision.Rarity = Style.Rarities[LoopSlot];
             Decision.Action = CustomBots::EBuildAction::None;
-            Decision.MaterialKind = LoopMaterial;
+            Decision.MaterialKind = Loop.MaterialKind;
             Decision.PatternCooldown = 0.20f;
             Decision.NextDecisionDelay = 0.08f;
         }
@@ -14153,6 +14198,7 @@ bool FCoreAthenaBotController::CustomBotsBuildFightTick(float Now, bool bHeading
         if (Decision.Kind == CustomBots::EBuildPatternKind::RetreatBox)
         {
             NextCustomBuildFightBoxAt = Now + 15.0f;
+            bCustomBuildFightBoxClosed = false;
         }
         ++CustomBuildFightPatternCounter;
         CustomBuildFightPatternId = Decision.PatternIndex;
@@ -14183,10 +14229,37 @@ bool FCoreAthenaBotController::CustomBotsBuildFightTick(float Now, bool bHeading
         return false;
     }
     const int32_t StepIndex = FMath::Clamp(static_cast<int32_t>(CustomBuildFightStepIndex), 0, FMath::Max(Pattern.NumSteps - 1, 0));
-    const CustomBots::FBuildStep& Step = Pattern.Steps[StepIndex];
+    const int32_t RushMaxLevel = CustomBots::MaxRushRampLevelsForBuild(Config.MaxRampFloors);
+    const CustomBots::FBuildStep& BaseStep = Pattern.Steps[StepIndex];
+    CustomBots::FBuildStep AdvancedStep;
+    const CustomBots::FBuildStep* SelectedStep = &BaseStep;
+    if (Loop.bTunnel)
+    {
+        AdvancedStep = CustomBots::BuildTunnelCoverStep(CustomBuildFightSeed);
+        SelectedStep = &AdvancedStep;
+    }
+    else if (Loop.bRetakeHeight)
+    {
+        AdvancedStep = CustomBots::BuildRetakeHeightStep(static_cast<int32_t>(CustomBuildFightHeightLevel), RushMaxLevel, CustomBuildFightSeed);
+        if (AdvancedStep.NumPieces > 0)
+        {
+            AdvancedStep.PieceDelay = FMath::Clamp(Loop.ClimbDelay, 0.06f, 0.24f);
+            SelectedStep = &AdvancedStep;
+        }
+    }
+    const CustomBots::FBuildStep& Step = *SelectedStep;
     const bool bEditWalls = Config.bBoxEditEnabled && CustomWallEditAvailable(Manager);
     TArray<FCoreAthenaBotBuildDescriptor> Descriptors;
-    const int32_t RushMaxLevel = CustomBots::MaxRushRampLevelsForBuild(Config.MaxRampFloors);
+    if (Loop.bSideWall && !Loop.bTunnel && !Loop.bRetakeHeight)
+    {
+        FCoreAthenaBotBuildDescriptor Side;
+        Side.Location[0] = 0;
+        Side.Location[1] = 0;
+        Side.Location[2] = 0;
+        Side.BuildingType = Loop.SideWallOrientation == 1 ? ECoreOrientedConstructionBuildingType::WallRight
+            : ECoreOrientedConstructionBuildingType::WallLeft;
+        Descriptors.Add(Side);
+    }
     const int32_t RushMaterialKind = static_cast<int32_t>(Algo::MaxElement(Materials) - Materials);
     const bool bRushNoMaterials = bRushShotgun
         && CustomBots::ShouldFallBackToGroundFight(Materials[0], Materials[1], Materials[2], BuildingPieceCostOf(RushMaterialKind), true);
@@ -14271,8 +14344,12 @@ bool FCoreAthenaBotController::CustomBotsBuildFightTick(float Now, bool bHeading
         bCustomBuildFightQueue = true;
         if (Pattern.Kind == CustomBots::EBuildPatternKind::ConeOnEnemy || Pattern.Kind == CustomBots::EBuildPatternKind::ConeOnSelf)
         {
-            bCustomBuildFightContactConePlaced = true;
-            CustomBuildFightConeAt = Now;
+            bCustomBuildFightConeBuilding = true;
+            if (!Loop.bOverheadCone)
+            {
+                bCustomBuildFightContactConePlaced = true;
+                CustomBuildFightConeAt = Now;
+            }
         }
         bCustomBuildFightStepQueued = true;
         bCustomBuildFightMoveStarted = false;
@@ -14397,7 +14474,8 @@ bool FCoreAthenaBotController::CustomBotsBuildFightAction(float Now, AFortPawn* 
         int32_t MaterialKind = DamagedName.Contains(L"PBWA_W") ? 0 : DamagedName.Contains(L"PBWA_S") ? 1 : DamagedName.Contains(L"PBWA_M") ? 2 : -1;
         if (MaterialKind < 0)
         {
-            MaterialKind = CustomBots::ChooseBuildMaterial(Materials[0], Materials[1], Materials[2], BuildingPieceCostOf(0), false, false);
+            MaterialKind = CustomBots::ChooseBuildMaterial(Materials[0], Materials[1], Materials[2], BuildingPieceCostOf(0),
+                CustomBots::EBuildMaterialPressure::Sustained, false, false);
         }
         if (MaterialKind < 0)
         {
@@ -14406,7 +14484,8 @@ bool FCoreAthenaBotController::CustomBotsBuildFightAction(float Now, AFortPawn* 
         const int32_t Cost = BuildingPieceCostOf(MaterialKind);
         if (Materials[MaterialKind] < Cost)
         {
-            MaterialKind = CustomBots::ChooseBuildMaterial(Materials[0], Materials[1], Materials[2], Cost, false, false);
+            MaterialKind = CustomBots::ChooseBuildMaterial(Materials[0], Materials[1], Materials[2], Cost,
+                CustomBots::EBuildMaterialPressure::Sustained, false, false);
             if (MaterialKind < 0 || Materials[MaterialKind] < Cost)
             {
                 return false;

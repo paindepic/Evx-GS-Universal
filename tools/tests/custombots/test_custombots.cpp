@@ -755,10 +755,11 @@ namespace
             {
                 const FBuildPieceSpec& Piece = Box.Steps[StepIndex].Pieces[Index];
                 BoxWalls += Piece.Kind == EBuildPieceKind::Wall ? 1 : 0;
-                bBoxTop = bBoxTop || Piece.Kind == EBuildPieceKind::Cone || Piece.Kind == EBuildPieceKind::Ramp;
+                bBoxTop = bBoxTop || ((Piece.Kind == EBuildPieceKind::Cone || Piece.Kind == EBuildPieceKind::Roof) && Piece.Level == 1);
+                Check(Piece.Kind != EBuildPieceKind::Ramp && Piece.Kind != EBuildPieceKind::Floor, "complete box roof replaces ramp and floor", __LINE__);
             }
         }
-        Check(BoxWalls == 4 && bBoxTop, "retreat box four walls and a ramp or cone", __LINE__);
+        Check(BoxWalls == 4 && bBoxTop, "retreat box four walls and a roof", __LINE__);
         const FBuildPattern Tower = BuildDefensiveTowerPattern(SeedA, 2);
         Check(Tower.NumSteps == 2 && Tower.Steps[0].NumPieces == 2 && ContainsPieceKind(Tower.Steps[0], EBuildPieceKind::Wall)
             && ContainsPieceKind(Tower.Steps[0], EBuildPieceKind::Ramp) && ContainsPieceKind(Tower.Steps[1], EBuildPieceKind::Floor)
@@ -790,14 +791,18 @@ namespace
         const FBuildPattern Repair = BuildRepairDamagedPattern(SeedA, 2);
         Check(Repair.Action == EBuildAction::RepairDamaged && Repair.NumSteps == 0, "repair damaged piece action", __LINE__);
 
-        // Materials: wood first, stone or metal when wood is short or the enemy is far/heavy, change below 30.
-        Check(ChooseBuildMaterial(100, 100, 100, 10, false, false) == 0, "wood first", __LINE__);
-        Check(ChooseBuildMaterial(100, 100, 100, 10, false, true) == 0, "wood kept when plentiful against a heavy enemy", __LINE__);
-        Check(ChooseBuildMaterial(40, 100, 100, 10, false, true) == 1, "stone replaces short wood against a heavy enemy", __LINE__);
-        Check(ChooseBuildMaterial(20, 80, 80, 10, false, false) == 1, "stone replaces wood under 30", __LINE__);
-        Check(ChooseBuildMaterial(20, 20, 80, 10, false, false) == 2, "metal replaces wood and stone under 30", __LINE__);
-        Check(ChooseBuildMaterial(20, 20, 20, 10, false, false) == 0, "builds with under 30 when payable", __LINE__);
-        Check(ChooseBuildMaterial(5, 5, 5, 10, false, false) == -1, "no material when nothing can pay", __LINE__);
+        // Materials: wood first in fast exchanges, stone or metal under sustained or heavy pressure, within the stocks.
+        Check(ChooseBuildMaterial(100, 100, 100, 10, EBuildMaterialPressure::FastExchange, false, false) == 0, "wood first", __LINE__);
+        Check(ChooseBuildMaterial(100, 100, 100, 10, EBuildMaterialPressure::Sustained, false, true) == 0, "wood kept when plentiful against a heavy enemy", __LINE__);
+        Check(ChooseBuildMaterial(40, 100, 100, 10, EBuildMaterialPressure::Sustained, false, true) == 1, "stone replaces short wood against a heavy enemy", __LINE__);
+        Check(ChooseBuildMaterial(20, 80, 80, 10, EBuildMaterialPressure::FastExchange, false, false) == 1, "stone replaces wood under 30", __LINE__);
+        Check(ChooseBuildMaterial(20, 20, 80, 10, EBuildMaterialPressure::FastExchange, false, false) == 2, "metal replaces wood and stone under 30", __LINE__);
+        Check(ChooseBuildMaterial(20, 20, 20, 10, EBuildMaterialPressure::FastExchange, false, false) == 0, "builds with under 30 when payable", __LINE__);
+        Check(ChooseBuildMaterial(5, 5, 5, 10, EBuildMaterialPressure::FastExchange, false, false) == -1, "no material when nothing can pay", __LINE__);
+        Check(ChooseBuildMaterial(100, 100, 100, 10, EBuildMaterialPressure::Heavy, false, false) == 2, "heavy damage takes metal", __LINE__);
+        Check(ChooseBuildMaterial(100, 100, 0, 10, EBuildMaterialPressure::Heavy, false, false) == 1, "heavy damage without metal takes stone", __LINE__);
+        Check(ChooseBuildMaterial(100, 0, 0, 10, EBuildMaterialPressure::Heavy, false, false) == 0, "heavy damage still builds with the only payable wood", __LINE__);
+        Check(ChooseBuildMaterial(5, 5, 5, 10, EBuildMaterialPressure::Heavy, false, false) == -1, "heavy damage never spends a missing stock", __LINE__);
 
         // Rush height helpers stay capped.
         Check(MaxRushRampLevelsForBuild(0) == 1 && MaxRushRampLevelsForBuild(3) == 3 && MaxRushRampLevelsForBuild(10) == 3, "rush ramp levels capped by build height", __LINE__);
@@ -1537,6 +1542,287 @@ namespace
                 "buildfight delays stay under 0.4 s", __LINE__);
             Check(TimingLoop.ShotSpacing > 0.0f && TimingLoop.ShotSpacing <= 0.30f, "shot spacing is bounded", __LINE__);
         }
+    }
+
+    void TestBuildFightAdvanced()
+    {
+        using namespace CustomBots;
+        Check(static_cast<int32_t>(EBuildMaterialPressure::Count) == 3, "material pressure count", __LINE__);
+        Check(std::wstring(BuildMaterialPressureName(EBuildMaterialPressure::FastExchange)) == L"fast"
+            && std::wstring(BuildMaterialPressureName(EBuildMaterialPressure::Sustained)) == L"sustained"
+            && std::wstring(BuildMaterialPressureName(EBuildMaterialPressure::Heavy)) == L"heavy", "material pressure names", __LINE__);
+
+        FBuildStyle BoxStyle;
+        FBuildStyle RushStyle;
+        FBuildStyle ConeStyle;
+        bool bHaveBox = false;
+        bool bHaveRush = false;
+        bool bHaveCone = false;
+        for (int32_t Lane = 0; Lane < 64; ++Lane)
+        {
+            const FBuildStyle Candidate = BuildStyleForBot(BuildSeedForBot(Lane, 0x2EA0000u));
+            const EBuildStyleRole Role = BuildStyleRole(Candidate);
+            if (Role == EBuildStyleRole::Box && !bHaveBox)
+            {
+                BoxStyle = Candidate;
+                bHaveBox = true;
+            }
+            else if (Role == EBuildStyleRole::Rush && !bHaveRush)
+            {
+                RushStyle = Candidate;
+                bHaveRush = true;
+            }
+            else if (Role == EBuildStyleRole::ConeEdit && !bHaveCone)
+            {
+                ConeStyle = Candidate;
+                bHaveCone = true;
+            }
+            if (bHaveBox && bHaveRush && bHaveCone)
+            {
+                break;
+            }
+        }
+        Check(bHaveBox && bHaveRush && bHaveCone, "advanced test styles cover the three roles", __LINE__);
+
+        // Complete box: four walls plus a cone or flat roof at level 1, never a ramp or a floor piece.
+        const uint32_t Seed = BuildSeedForBot(11, 0x2EB0000u);
+        for (int32_t Variant = 0; Variant < 2; ++Variant)
+        {
+            const FBuildPattern Box = BuildRetreatBoxPattern(Seed, Variant);
+            Check(Box.NumSteps == 2 && Box.Steps[0].NumPieces == 4 && Box.Steps[1].NumPieces == 1, "complete box two steps", __LINE__);
+            const FBuildPieceSpec& Top = Box.Steps[1].Pieces[0];
+            Check((Top.Kind == EBuildPieceKind::Cone || Top.Kind == EBuildPieceKind::Roof) && Top.Level == 1, "complete box roof on top", __LINE__);
+            bool bFourWalls = true;
+            bool bSides = false;
+            for (int32_t Index = 0; Index < Box.Steps[0].NumPieces; ++Index)
+            {
+                const FBuildPieceSpec& Wall = Box.Steps[0].Pieces[Index];
+                bFourWalls = bFourWalls && Wall.Kind == EBuildPieceKind::Wall && Wall.Level == 0;
+                bSides = bSides || Wall.Orientation == 1 || Wall.Orientation == 3;
+            }
+            Check(bFourWalls && bSides, "complete box four walls with sides", __LINE__);
+        }
+
+        // Tunnel under fire: the rush style covers both sides, the top and the front, other styles keep their pattern.
+        FBuildFightSituation Tunnel;
+        Tunnel.EnemyDistance = 900.0f;
+        Tunnel.bEnemyVisible = true;
+        Tunnel.bHasWeapon = true;
+        Tunnel.Health = 80.0f;
+        Tunnel.Shield = 50.0f;
+        Tunnel.Wood = 200;
+        Tunnel.Materials = 200;
+        Tunnel.HeldWeapon = EHeldWeapon::Rifle;
+        Tunnel.bBeingShot = true;
+        FBuildFightCombatState Combat;
+        Combat.TimeSinceLastShot = 1.0f;
+        Combat.bSameAttacker = true;
+        Combat.TimeSinceDamage = 0.1f;
+        const FBuildFightLoopDecision TunnelLoop = ChooseBuildFightLoop(Tunnel, Combat, RushStyle, 25.0f, 4500.0f);
+        Check(TunnelLoop.Mode == EBuildFightMode::Defense && TunnelLoop.bTunnel && TunnelLoop.bBuildPiece && TunnelLoop.bShoot
+            && TunnelLoop.Pattern == EBuildPatternKind::RushRampWallRamp, "rush style advances under a tunnel", __LINE__);
+        Check(TunnelLoop.MaterialKind == 0, "fast exchange keeps wood in the tunnel", __LINE__);
+        const FBuildFightLoopDecision BoxCoverLoop = ChooseBuildFightLoop(Tunnel, Combat, BoxStyle, 25.0f, 4500.0f);
+        Check(BoxCoverLoop.Mode == EBuildFightMode::Defense && !BoxCoverLoop.bTunnel && BoxCoverLoop.Pattern == EBuildPatternKind::RetreatBox,
+            "box style defends in its box instead of a tunnel", __LINE__);
+        const FBuildStep TunnelStep = BuildTunnelCoverStep(Seed);
+        Check(TunnelStep.NumPieces == 5 && TunnelStep.Move == EBuildMove::PushJump && TunnelStep.PieceDelay <= 0.14f, "tunnel step pieces and move", __LINE__);
+        bool bTunnelRamp = false;
+        bool bTunnelRoof = false;
+        bool bTunnelFrontWall = false;
+        bool bTunnelRight = false;
+        bool bTunnelLeft = false;
+        bool bTunnelHeightOk = true;
+        for (int32_t Index = 0; Index < TunnelStep.NumPieces; ++Index)
+        {
+            const FBuildPieceSpec& Piece = TunnelStep.Pieces[Index];
+            bTunnelHeightOk = bTunnelHeightOk && Piece.Level >= 0 && Piece.Level < MaxBuildHeightLevels;
+            if (Piece.Kind == EBuildPieceKind::Ramp && Piece.Orientation == 0 && Piece.Forward == 0 && Piece.Level == 0)
+            {
+                bTunnelRamp = true;
+            }
+            if (Piece.Kind == EBuildPieceKind::Wall && Piece.Orientation == 0 && Piece.Forward == 0 && Piece.Level == 0)
+            {
+                bTunnelFrontWall = true;
+            }
+            if (Piece.Kind == EBuildPieceKind::Wall && Piece.Orientation == 1 && Piece.Level == 0)
+            {
+                bTunnelRight = true;
+            }
+            if (Piece.Kind == EBuildPieceKind::Wall && Piece.Orientation == 3 && Piece.Level == 0)
+            {
+                bTunnelLeft = true;
+            }
+            if ((Piece.Kind == EBuildPieceKind::Cone || Piece.Kind == EBuildPieceKind::Roof) && Piece.Level == 1)
+            {
+                bTunnelRoof = true;
+            }
+        }
+        Check(bTunnelRamp && bTunnelFrontWall && bTunnelRight && bTunnelLeft && bTunnelRoof && bTunnelHeightOk,
+            "tunnel has both side walls, roof, front wall and ramp under the cap", __LINE__);
+        Check(TunnelStep.Pieces[TunnelStep.NumPieces - 1].Kind == EBuildPieceKind::Cone, "tunnel cone stays last", __LINE__);
+
+        // Box fight exit: once the box is closed and health is back, the bot opens the front wall and pushes out.
+        FBuildFightSituation BoxExit;
+        BoxExit.EnemyDistance = 900.0f;
+        BoxExit.bEnemyVisible = true;
+        BoxExit.bHasWeapon = true;
+        BoxExit.Health = 100.0f;
+        BoxExit.Shield = 50.0f;
+        BoxExit.Wood = 200;
+        BoxExit.Materials = 200;
+        BoxExit.HeldWeapon = EHeldWeapon::Rifle;
+        FBuildFightCombatState BoxMemory;
+        BoxMemory.TimeSinceLastShot = 1.0f;
+        BoxMemory.bBoxClosed = true;
+        const FBuildFightLoopDecision ExitLoop = ChooseBuildFightLoop(BoxExit, BoxMemory, BoxStyle, 25.0f, 4500.0f);
+        Check(ExitLoop.bBoxExit && ExitLoop.bEdit && ExitLoop.bDescend && !ExitLoop.bBuildPiece && !ExitLoop.bTakeHeight
+            && ExitLoop.Pattern == EBuildPatternKind::WallWindowEdit && ExitLoop.bShoot, "box exit opens the wall and pushes out", __LINE__);
+        BoxMemory.bBoxClosed = false;
+        const FBuildFightLoopDecision InsideLoop = ChooseBuildFightLoop(BoxExit, BoxMemory, BoxStyle, 25.0f, 4500.0f);
+        Check(!InsideLoop.bBoxExit, "no box exit without a closed box", __LINE__);
+
+        // Retake height: overhead cone first, then ramp, wall, cone under the feet and overhead cone under the cap.
+        FBuildFightSituation Above;
+        Above.EnemyDistance = 800.0f;
+        Above.bEnemyVisible = true;
+        Above.bHasWeapon = true;
+        Above.Health = 100.0f;
+        Above.Shield = 50.0f;
+        Above.Wood = 200;
+        Above.Materials = 200;
+        Above.HeldWeapon = EHeldWeapon::Rifle;
+        Above.bEnemyAbove = true;
+        Above.HeightDelta = 420.0f;
+        FBuildFightCombatState AboveMemory;
+        AboveMemory.TimeSinceLastShot = 1.0f;
+        const FBuildFightLoopDecision OverheadLoop = ChooseBuildFightLoop(Above, AboveMemory, RushStyle, 25.0f, 4500.0f);
+        Check(OverheadLoop.Mode == EBuildFightMode::Height && OverheadLoop.bOverheadCone && OverheadLoop.bConeRequired && !OverheadLoop.bShoot
+            && OverheadLoop.bBuildPiece && OverheadLoop.Pattern == EBuildPatternKind::ConeOnSelf, "enemy above raises the overhead cone before firing", __LINE__);
+        AboveMemory.bOverheadConePlaced = true;
+        const FBuildFightLoopDecision RetakeLoop = ChooseBuildFightLoop(Above, AboveMemory, RushStyle, 25.0f, 4500.0f);
+        Check(RetakeLoop.Mode == EBuildFightMode::Height && RetakeLoop.bRetakeHeight && RetakeLoop.bTakeHeight && RetakeLoop.bBuildPiece
+            && RetakeLoop.bShoot && !RetakeLoop.bOverheadCone && !RetakeLoop.bConeRequired && RetakeLoop.ClimbDelay >= 0.08f && RetakeLoop.ClimbDelay <= 0.40f,
+            "retake height climbs and fires after the overhead cone", __LINE__);
+        FBuildFightSituation FromAbove = Tunnel;
+        FromAbove.bBeingShot = true;
+        FromAbove.bEnemyAbove = false;
+        FromAbove.bFireFromAbove = true;
+        FBuildFightCombatState FromAboveMemory;
+        FromAboveMemory.TimeSinceLastShot = 1.0f;
+        const FBuildFightLoopDecision FireAboveLoop = ChooseBuildFightLoop(FromAbove, FromAboveMemory, ConeStyle, 25.0f, 4500.0f);
+        Check(FireAboveLoop.Mode == EBuildFightMode::Defense && FireAboveLoop.bOverheadCone && FireAboveLoop.Pattern == EBuildPatternKind::ConeOnSelf
+            && !FireAboveLoop.bShoot, "fire from above raises the overhead cone before firing", __LINE__);
+        const FBuildStep RetakeStep = BuildRetakeHeightStep(0, 3, Seed);
+        Check(RetakeStep.NumPieces == 4 && RetakeStep.Move == EBuildMove::PushJump && RetakeStep.PieceDelay >= 0.08f && RetakeStep.PieceDelay <= 0.20f,
+            "retake step ramp wall and two cones with climb timing", __LINE__);
+        Check(ContainsPieceKind(RetakeStep, EBuildPieceKind::Ramp) && ContainsPieceKind(RetakeStep, EBuildPieceKind::Wall), "retake has ramp and wall", __LINE__);
+        int32_t RetakeConesUnder = 0;
+        int32_t RetakeConesOver = 0;
+        for (int32_t Index = 0; Index < RetakeStep.NumPieces; ++Index)
+        {
+            const FBuildPieceSpec& Piece = RetakeStep.Pieces[Index];
+            if (Piece.Kind == EBuildPieceKind::Cone && Piece.Level == 0) RetakeConesUnder += 1;
+            if (Piece.Kind == EBuildPieceKind::Cone && Piece.Level == 1) RetakeConesOver += 1;
+            Check(Piece.Level >= 0 && Piece.Level < MaxBuildHeightLevels, "retake step stays under the height cap", __LINE__);
+        }
+        Check(RetakeConesUnder == 1 && RetakeConesOver == 1 && RetakeStep.Pieces[RetakeStep.NumPieces - 1].Kind == EBuildPieceKind::Cone,
+            "retake cone under the feet and overhead cone last", __LINE__);
+        const FBuildStep RetakeTop = BuildRetakeHeightStep(2, 3, Seed);
+        bool bRetakeTopCap = RetakeTop.NumPieces == 3;
+        for (int32_t Index = 0; Index < RetakeTop.NumPieces; ++Index)
+        {
+            bRetakeTopCap = bRetakeTopCap && RetakeTop.Pieces[Index].Level <= 2;
+        }
+        Check(bRetakeTopCap, "retake at level 2 never places a level 3 piece", __LINE__);
+        Check(BuildRetakeHeightStep(3, 3, Seed).NumPieces == 0 && BuildRetakeHeightStep(-1, 3, Seed).NumPieces == 0,
+            "retake refuses levels outside the build cap", __LINE__);
+
+        // Lateral walls: exposed side covered while reloading and under heal; orientation follows the style seed.
+        FBuildFightSituation Reload;
+        Reload.EnemyDistance = 1000.0f;
+        Reload.bEnemyVisible = true;
+        Reload.bHasWeapon = true;
+        Reload.Health = 100.0f;
+        Reload.Shield = 50.0f;
+        Reload.Wood = 200;
+        Reload.Materials = 200;
+        Reload.HeldWeapon = EHeldWeapon::Rifle;
+        Reload.bReloading = true;
+        FBuildFightCombatState ReloadMemory;
+        ReloadMemory.TimeSinceLastShot = 1.0f;
+        const FBuildFightLoopDecision ReloadLoop = ChooseBuildFightLoop(Reload, ReloadMemory, ConeStyle, 25.0f, 4500.0f);
+        Check(ReloadLoop.bSideWall && ReloadLoop.bBuildPiece && (ReloadLoop.SideWallOrientation == 1 || ReloadLoop.SideWallOrientation == 3),
+            "reload covers the exposed side with a lateral wall", __LINE__);
+        FBuildFightSituation HealSide = Reload;
+        HealSide.bReloading = false;
+        HealSide.Health = 40.0f;
+        HealSide.Shield = 0.0f;
+        HealSide.bBeingShot = true;
+        HealSide.bHasHealItem = true;
+        FBuildFightCombatState HealSideMemory;
+        HealSideMemory.TimeSinceLastShot = 1.0f;
+        HealSideMemory.bSameAttacker = true;
+        HealSideMemory.TimeSinceDamage = 0.1f;
+        const FBuildFightLoopDecision HealSideLoop = ChooseBuildFightLoop(HealSide, HealSideMemory, ConeStyle, 25.0f, 4500.0f);
+        Check(HealSideLoop.bHeal && HealSideLoop.Pattern == EBuildPatternKind::RetreatBox && HealSideLoop.bSideWall,
+            "heal in the box keeps the exposed side covered", __LINE__);
+        const FBuildStep SideRight = BuildSideWallStep(1);
+        const FBuildStep SideLeft = BuildSideWallStep(3);
+        const FBuildStep SideDefault = BuildSideWallStep(0);
+        Check(SideRight.NumPieces == 1 && SideRight.Pieces[0].Kind == EBuildPieceKind::Wall && SideRight.Pieces[0].Orientation == 1
+            && SideRight.Pieces[0].Forward == 0 && SideRight.Pieces[0].Right == 0 && SideRight.Pieces[0].Level == 0,
+            "right lateral wall on the current cell", __LINE__);
+        Check(SideLeft.NumPieces == 1 && SideLeft.Pieces[0].Kind == EBuildPieceKind::Wall && SideLeft.Pieces[0].Orientation == 3
+            && SideDefault.NumPieces == 1 && SideDefault.Pieces[0].Orientation == 1, "left lateral wall and default side", __LINE__);
+        Check(SideRight.Move == EBuildMove::Hold && SideRight.PieceDelay <= 0.10f, "lateral wall quick hold beat", __LINE__);
+
+        // Tactical material through the loop: heavy recent damage uses metal, fast shotgun exchange uses wood, stocks bound it.
+        FBuildFightSituation Hit;
+        Hit.EnemyDistance = 800.0f;
+        Hit.bEnemyVisible = true;
+        Hit.bHasWeapon = true;
+        Hit.Health = 80.0f;
+        Hit.Shield = 50.0f;
+        Hit.Wood = 100;
+        Hit.Stone = 100;
+        Hit.Metal = 100;
+        Hit.Materials = 300;
+        Hit.HeldWeapon = EHeldWeapon::Rifle;
+        Hit.bBeingShot = true;
+        Hit.RecentDamage = 60.0f;
+        FBuildFightCombatState HitMemory;
+        HitMemory.TimeSinceLastShot = 1.0f;
+        HitMemory.bSameAttacker = true;
+        HitMemory.TimeSinceDamage = 0.1f;
+        const FBuildFightLoopDecision HeavyLoop = ChooseBuildFightLoop(Hit, HitMemory, ConeStyle, 25.0f, 4500.0f);
+        Check(HeavyLoop.Mode == EBuildFightMode::Defense && HeavyLoop.MaterialKind == 2, "heavy recent damage uses metal", __LINE__);
+        Hit.Metal = 0;
+        Hit.Stone = 0;
+        Hit.Wood = 100;
+        Hit.Materials = 100;
+        const FBuildFightLoopDecision FallbackMaterialLoop = ChooseBuildFightLoop(Hit, HitMemory, ConeStyle, 25.0f, 4500.0f);
+        Check(FallbackMaterialLoop.MaterialKind == 0, "heavy damage falls back to the only payable wood", __LINE__);
+        Hit.Wood = 5;
+        Hit.Materials = 5;
+        const FBuildFightLoopDecision NoMaterialLoop = ChooseBuildFightLoop(Hit, HitMemory, ConeStyle, 25.0f, 4500.0f);
+        Check(NoMaterialLoop.MaterialKind == -1 && !NoMaterialLoop.bBuildPiece && !NoMaterialLoop.bTakeHeight, "unpayable stock disables building", __LINE__);
+        FBuildFightSituation Fast;
+        Fast.EnemyDistance = 200.0f;
+        Fast.bEnemyVisible = true;
+        Fast.bHasWeapon = true;
+        Fast.Health = 100.0f;
+        Fast.Shield = 50.0f;
+        Fast.Wood = 100;
+        Fast.Stone = 100;
+        Fast.Metal = 100;
+        Fast.Materials = 300;
+        Fast.HeldWeapon = EHeldWeapon::Shotgun;
+        Fast.bShotgunRush = true;
+        FBuildFightCombatState FastMemory;
+        FastMemory.TimeSinceLastShot = 1.0f;
+        const FBuildFightLoopDecision FastLoop = ChooseBuildFightLoop(Fast, FastMemory, ConeStyle, 25.0f, 4500.0f);
+        Check(FastLoop.MaterialKind == 0 && FastLoop.bConeRequired, "fast exchange keeps wood and raises the contact cone first", __LINE__);
     }
 
     void TestLoad100Bots()
@@ -2355,7 +2641,7 @@ void TestPass4SeasonGameplay()
     void TestPass5StabilityAndDiagnostics()
     {
         using namespace CustomBots;
-        Check(std::wstring(VersionName()) == L"2.8.0", "version 2.8.0", __LINE__);
+        Check(std::wstring(VersionName()) == L"2.9.0", "version 2.9.0", __LINE__);
         FMatchSummary Summary;
         Summary.MatchSeed = 0x5EED0000u;
         Summary.DurationSeconds = 612.0f;
@@ -2374,7 +2660,7 @@ void TestPass4SeasonGameplay()
         Summary.ObjectiveCompletions[static_cast<int32_t>(ESeasonObjective::Eliminations)] = 2;
         Summary.ObjectiveCompletions[static_cast<int32_t>(ESeasonObjective::Chest)] = 1;
         const std::wstring SummaryLine = FormatMatchSummaryLine(Summary).ToStdString();
-        Check(SummaryLine.find(L"v2.8.0") != std::wstring::npos, "summary line has version", __LINE__);
+        Check(SummaryLine.find(L"v2.9.0") != std::wstring::npos, "summary line has version", __LINE__);
         Check(SummaryLine.find(L"seed 0x5EED0000") != std::wstring::npos, "summary line has seed", __LINE__);
         Check(SummaryLine.find(L"duration 612s") != std::wstring::npos, "summary line has duration", __LINE__);
         Check(SummaryLine.find(L"100 bots") != std::wstring::npos, "summary line has bots", __LINE__);
@@ -2425,6 +2711,7 @@ int main()
     TestBuildPatternLibrary();
     TestBuildFightCombat();
     TestBuildFightHardening();
+    TestBuildFightAdvanced();
     TestLoad100Bots();
     TestMissingActorsAndInvalidInputs();
     TestReactionsAndSummary();

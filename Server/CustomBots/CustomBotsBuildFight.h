@@ -237,6 +237,12 @@ namespace CustomBots
         bool bOwnConeBlocks = false;
         bool bEnemyConeBlocks = false;
         bool bEnemyRampBlocks = false;
+        // Advanced buildfight inputs (v2.9.0): incoming fire from above, reload, recent damage taken and a heavily
+        // damaged own piece nearby (see docs/custom-bots/06_BUILD_FIGHT.md).
+        bool bFireFromAbove = false;
+        bool bReloading = false;
+        float RecentDamage = 0.0f;
+        bool bPieceHeavyDamage = false;
         EHeldWeapon HeldWeapon = EHeldWeapon::None;
         int32_t Materials = 0;
         int32_t Wood = 0;
@@ -258,9 +264,18 @@ namespace CustomBots
         float PatternCooldown = 0.25f;
     };
 
-    // Wood first; stone or metal when wood is short or the enemy is far/heavy. Below 30 pieces of a material the bot
-    // changes material, and returns -1 when no material can pay the cost (it builds without).
-    int32_t ChooseBuildMaterial(int32_t Wood, int32_t Stone, int32_t Metal, int32_t Cost, bool bEnemyFar, bool bEnemyHeavyArmed);
+    // Tactical material (v2.9.0): fast exchanges use wood, sustained pressure keeps stone/brick or metal for heavy
+    // damage and a damaged piece; the choice always stays inside the counts that can pay the cost.
+    enum class EBuildMaterialPressure : uint8_t
+    {
+        FastExchange = 0,
+        Sustained,
+        Heavy,
+        Count
+    };
+    const wchar_t* BuildMaterialPressureName(EBuildMaterialPressure Pressure);
+    int32_t ChooseBuildMaterial(int32_t Wood, int32_t Stone, int32_t Metal, int32_t Cost, EBuildMaterialPressure Pressure,
+        bool bEnemyFar, bool bEnemyHeavyArmed);
 
     // Picks a style pattern from the situation: distance, height, terrain, health/shield, held weapon, materials and
     // the match seed. Roll is in [0, 1) and only breaks ties for variety. No engine call.
@@ -301,6 +316,8 @@ namespace CustomBots
         bool bShotSinceEdit = false;
         bool bDamagedPieceNearby = false;
         bool bContactConePlaced = false;
+        bool bOverheadConePlaced = false;
+        bool bBoxClosed = false;
         bool bAllyInLine = false;
         int32_t RushLevel = 0;
         int32_t MaxRushLevels = MaxBuildHeightLevels;
@@ -323,6 +340,15 @@ namespace CustomBots
         bool bBreakEnemyPiece = false;
         bool bHeal = false;
         bool bConeRequired = false;
+        // Advanced techniques (v2.9.0), composed from the existing pieces patterns and the same build queue.
+        bool bTunnel = false;
+        bool bRetakeHeight = false;
+        bool bOverheadCone = false;
+        bool bSideWall = false;
+        bool bBoxExit = false;
+        uint8_t SideWallOrientation = 1;
+        float ClimbDelay = 0.10f;
+        int32_t MaterialKind = -1;
         float StrafeInterval = 0.32f;
         float ShotSpacing = 0.16f;
         float ThinkDelay = 0.10f;
@@ -341,4 +367,11 @@ namespace CustomBots
     // descends at contact. Style role changes the pattern chosen in the same situation; every delay stays under 0.4 s.
     FBuildFightLoopDecision ChooseBuildFightLoop(const FBuildFightSituation& Situation, const FBuildFightCombatState& State, const FBuildStyle& Style,
         float BoxHealth, float TriggerDistance);
+
+    // Advanced buildfight steps (v2.9.0). Each composes the existing piece kinds for the buildfight queue: tunnel
+    // (two side walls, roof, front wall and ramp), retake height (ramp, wall, cone under the feet and overhead cone
+    // under the height cap), and one lateral wall on the exposed side (orientation 1 right or 3 left).
+    FBuildStep BuildTunnelCoverStep(uint32_t Seed);
+    FBuildStep BuildRetakeHeightStep(int32_t Level, int32_t MaxLevel, uint32_t Seed);
+    FBuildStep BuildSideWallStep(uint8_t Orientation);
 }

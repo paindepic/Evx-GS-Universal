@@ -1,4 +1,4 @@
-# 06 — Build fight : bibliothèque de patterns et boucle de combat (v2.8.0)
+# 06 — Build fight : bibliothèque de patterns et boucle de combat (v2.9.0)
 
 > [!WARNING]
 > **Projet en bêta — en construction et en test. Rien n'est garanti.** Les fonctionnalités décrites ici peuvent être incomplètes ou changer ; le comportement en jeu n'est pas garanti.
@@ -43,7 +43,7 @@ même enchaînement pour que la grille structurelle le soutienne.
 | 6 | `floor_under` | Plancher sous soi. |
 | 7 | `cone_on_self` | Cône 1×1 sur soi, placé après les murs. |
 | 8 | `cone_on_enemy` | Cône sur la case de l'ennemi au contact. |
-| 9 | `retreat_box` | Boîte de retraite : 4 murs + rampe ou cône au sommet. |
+| 9 | `retreat_box` | Boîte complète : 4 murs + toit (cône ou toit plat) au niveau 1, sol existant, ni rampe ni plancher. |
 | 10 | `defensive_tower` | Tour défensive : mur, rampe, plancher, mur. |
 | 11 | `rush_ramp_wall_ramp` | Rush continu rampe-mur-rampe, 2 à 3 niveaux, plafond respecté. |
 | 12 | `wall_window_edit` | Édition d'un mur pour ouvrir une fenêtre de tir. |
@@ -90,41 +90,50 @@ candidats du style quand la situation n'impose pas une priorité stricte. La
 graine fixe le style et les combinaisons, donc deux bots ne construisent pas
 pareil dans la même situation.
 
-## 4. Matériaux
+## 4. Matériaux tactiques
 
-`ChooseBuildMaterial(Bois, Pierre, Métal, Coût, EnnemiLoin, EnnemiLourdementArmé)` :
+`ChooseBuildMaterial(Bois, Brique, Métal, Coût, Pression, EnnemiLoin,
+EnnemiLourdementArmé)` lit la pression `EBuildMaterialPressure` :
 
-- le **bois** est prioritaire dès qu'il atteint le seuil de 30 pièces et le
-  coût d'une pièce ;
-- **pierre** puis **métal** prennent le relais quand le bois manque, ou quand
-  l'ennemi est loin (≥ 1 500 uu) ou lourdement armé et que le bois est sous
-  60 pièces ;
-- sous **30 pièces** d'un matériau, le bot change de matériau ; s'il reste de
-  quoi payer une pièce avec un autre matériau sous 30, il construit avec ;
-- sans matériau payable (`-1`), il ne lance pas le pattern et garde le combat
-  au sol.
+- **`FastExchange`** (pompe au contact, distance ≤ 450 uu, rechargement) :
+  le **bois** reste prioritaire dès 30 pièces ; sous 30, la **brique**
+  (pierre) puis le **métal** prennent le relais si leur stock atteint 30 ;
+  sinon le premier matériau qui paie le coût suffit ;
+- **`Sustained`** (pression normale) : le bois reste prioritaire ; contre un
+  ennemi loin (≥ 1 500 uu) ou lourdement armé, le bois sous 60 pièces cède la
+  place à la brique puis au métal ;
+- **`Heavy`** (gros dégâts récents ≥ 35, pièce proche à 60 PV ou moins, ou
+  tir subi à 60 PV ou moins, depuis le haut ou sous un ennemi au-dessus) : le
+  **métal** (matériau solide) passe devant, puis la **brique**, puis le bois ;
+- dans tous les cas, le choix reste dans les quantités réellement
+  disponibles : un matériau sous le coût d'une pièce n'est jamais choisi ;
+- sans matériau payable (`-1`), le bot ne lance pas le pattern et garde le
+  combat au sol.
 
 Les seuils de récolte existants (`MaterialHarvestTarget`, seuil de 30 par
 type, `NeedsMaterials`, `MostNeededMaterial`) sont conservés. Le matériau
 choisi est passé à `StartBuildingQueue` (`PreferredMaterial`) et déduit par
 `BuildPiece` comme pour les autres pièces.
 
-## 5. Boucle de combat en construction (v2.8.0)
+## 5. Boucle de combat en construction (v2.9.0)
 
 La décision pure `ChooseBuildFightMode(Situation, Combat, Style,
 BoxHealth, TriggerDistance)` rend un mode à chaque tick : `None`, `Rush`,
 `Defense`, `Height`, `Edit`, `Repair` ou `Fallback` (repli). Elle lit la
 distance, les PV, le bouclier, les matériaux payables, l'arme tenue, le temps
 depuis le dernier tir, le temps depuis le dernier dégât, l'auteur du dégât, la
-pièce bloquante, le niveau de hauteur atteint, le toit ou l'intérieur et le
-style du bot. `ChooseBuildFightLoop` en sort la décision de tick : tir
-(`bShoot`), pièce (`bBuildPiece`, `Pattern`), saut (`bJump`), strafe
-(`bStrafe`, `StrafeInterval`), prise de hauteur (`bTakeHeight`), descente
-(`bDescend`), édition (`bEdit`, `bEditOwnCone`), repose (`bRestore`),
-réparation (`bRepair`), casse de pièce adverse (`bBreakEnemyPiece`), soin
-(`bHeal`), cône de contact (`bConeRequired`), espacement des tirs
-(`ShotSpacing`), délai de réflexion (`ThinkDelay`) et écart maximal entre
-actions (`MaxActionGap`, 0,35 s).
+pièce bloquante, le niveau de hauteur atteint, le toit ou l'intérieur, les
+dégâts récents, le rechargement, les tirs venant du haut et le style du bot.
+`ChooseBuildFightLoop` en sort la décision de tick : tir (`bShoot`), pièce
+(`bBuildPiece`, `Pattern`), saut (`bJump`), strafe (`bStrafe`,
+`StrafeInterval`), prise de hauteur (`bTakeHeight`), descente (`bDescend`),
+édition (`bEdit`, `bEditOwnCone`), repose (`bRestore`), réparation
+(`bRepair`), casse de pièce adverse (`bBreakEnemyPiece`), soin (`bHeal`),
+cône de contact (`bConeRequired`), matériau tactique (`MaterialKind`),
+espacement des tirs (`ShotSpacing`), délai de réflexion (`ThinkDelay`) et
+écart maximal entre actions (`MaxActionGap`, 0,35 s). Les six techniques
+avancées de la v2.9.0 utilisent les mêmes 7 modes, les mêmes 18 patterns et
+la même file de poses :
 
 Ordre de priorité des modes :
 
@@ -135,14 +144,16 @@ Ordre de priorité des modes :
    `RepairDamaged` et qu'un matériau peut payer une pièce.
 4. `Edit` pour ouvrir une fenêtre dans son propre mur ou son propre cône, ou
    pour casser un mur, une rampe ou un cône adverse qui bloque ou qui rush.
-5. `Defense` à 40 PV ou moins, sans bouclier (même à 100 PV), ou dès que le
+5. `Height` de retake sur un ennemi au-dessus, hors intérieur, hors
+   critique, avec du matériau payable et sous le plafond de 3 niveaux.
+6. `Defense` à 40 PV ou moins, sans bouclier (même à 100 PV), ou dès que le
    bot est touché (dégâts du même ennemi depuis moins de 2 s).
-6. `Rush` du style cône et édition au contact (700 uu ou moins).
-7. `Height` au fusil ou au sniper, pour le style rush même à la pompe,
+7. `Rush` du style cône et édition au contact (700 uu ou moins).
+8. `Height` au fusil ou au sniper, pour le style rush même à la pompe,
    ennemi au-dessus ou distance suffisante (450 uu), hors intérieur et hors
    toit, sous le plafond de 3 niveaux.
-8. `Rush` à la pompe, au contact, ou contre un ennemi qui rush.
-9. `Fallback` sans matériau payable ou hors des cas précédents.
+9. `Rush` à la pompe, au contact, ou contre un ennemi qui rush.
+10. `Fallback` sans matériau payable ou hors des cas précédents.
 
 Rôles de style (`BuildStyleRole`, dérivé de la graine) :
 
@@ -155,6 +166,41 @@ Rôles de style (`BuildStyleRole`, dérivé de la graine) :
 - **`ConeEdit`** : joue le contact (mode `Rush` à 700 uu ou moins), pose
   `ConeOnSelf` sous le feu et, au contact, finit avec le cône et l'arme sans
   nouvelle rampe.
+
+Techniques avancées (v2.9.0, décidées par les rôles et modes existants) :
+
+- **Tunnel** (`bTunnel`) : le style `Rush` en mode `Defense` sous le feu, non
+  critique, hors intérieur, pose un pas de tunnel (`BuildTunnelCoverStep`) :
+  murs latéraux droit et gauche, toit (cône) au niveau 1, mur avant et rampe
+  avant, puis pousse et saute. La file de poses reste la même et le plafond
+  de hauteur s'applique.
+- **Box fight** (`RetreatBox`, `bBoxExit`) : la boîte est complète (4 murs +
+  toit cône ou toit plat au niveau 1, sol existant, sans rampe ni plancher).
+  Sous le feu, la fenêtre d'édition du mur avant s'ouvre pour tirer puis la
+  pièce est reposée. Boîte fermée, santé revenue et mode hors `Defense` :
+  `bBoxExit` ouvre le mur avant (`WallWindowEdit`) et pousse vers la sortie
+  (`bDescend`) pour ressortir proprement.
+- **Retake hauteur** (`bRetakeHeight`, `ClimbDelay`) : sur un ennemi au-dessus
+  ou des tirs venant du haut, le mode `Height` pose un pas de retake
+  (`BuildRetakeHeightStep`) : rampe et mur au niveau courant, cône sous les
+  pieds au même niveau, cône de protection au-dessus de la tête au niveau
+  suivant si le plafond de 3 niveaux le permet. Le délai d'escalade est de
+  0,10 s au fusil et 0,14 s à la pompe, toujours sous 0,4 s.
+- **Cônes de protection** (`bOverheadCone`) : quand l'ennemi est plus haut ou
+  que les tirs viennent du haut, un cône sur soi (`ConeOnSelf`) part avant le
+  tir ; la gâchette reste retenue tant que le cône monte, puis le tir repart
+  dès que la ligne est libre (ou après l'édition du cône propre).
+- **Murs latéraux** (`bSideWall`, `SideWallOrientation`) : un mur latéral sur
+  le côté exposé (`BuildSideWallStep`, orientation 1 à droite ou 3 à gauche,
+  selon la graine du style) est ajouté à la file pendant un rechargement,
+  pendant le soin en boîte et lors d'un déplacement à découvert en `Rush` ou
+  `Height`. Le tunnel et le retake ont déjà leurs protections et ne doublent
+  pas le mur latéral.
+- **Matériau tactique** (`MaterialKind`) : `ChooseBuildMaterial` lit la
+  pression (`FastExchange`, `Sustained`, `Heavy`) et les stocks réels. Un
+  échange rapide garde le bois, de gros dégâts prennent le métal puis la
+  brique puis le seul bois payable, et un stock sous le coût d'une pièce ne
+  est jamais choisi.
 
 Règles de la boucle :
 
@@ -200,9 +246,10 @@ Règles de la boucle :
   reculer.
 - **Cône et anti-rush** : au contact (≤ 300 uu), un cône sur l'ennemi ou sur
   soi part avant le premier tir (`ConeOnEnemy` prioritaire si le style l'a) ;
-  il est retenté après 2 s ou si l'ennemi s'éloigne à plus de 420 uu. Une
-  rampe, un cône ou un mur adverse qui rush est édité ou cassé au lieu de
-  reculer.
+  il est retenté après 2 s ou si l'ennemi s'éloigne à plus de 420 uu. En
+  hauteur, le cône au-dessus de la tête est reposé après 2 s de menace ou
+  quand la menace disparaît. Une rampe, un cône ou un mur adverse qui rush
+  est édité ou cassé au lieu de reculer.
 - **Fin d'échange** : ennemi mort, fui ou hors de portée, ou mode `None` :
   `CustomBotsResetBuildFight` vide la file, relâche la gâchette et arrête
   toutes les actions de build fight ; le bot reprend le butin, la rotation ou
@@ -227,10 +274,10 @@ Règles de la boucle :
   bloquant d'origine.
 - Chaque beat convertit ses pièces en `FCoreAthenaBotBuildDescriptor` :
   murs et rampes avec les quatre orientations (`RampForward`, `RampRight`,
-  `RampBack`, `RampLeft`), plancher, toit plat et cône. La grille vérifie la
+  `RampBack`, `RampLeft`), plancher, toit plat et cône. La   grille vérifie la
   case, le support et le coût avant chaque pose ; une pièce occupée, sans
   support ou dans un allié n'est pas posée. Le matériau préféré vient de
-  `ChooseBuildMaterial`.
+  `Loop.MaterialKind` (`ChooseBuildMaterial`).
 - **Hauteur** : chaque pièce passe par `CanPlaceAtBuildLevel(niveau,
   maxRampFloors)` (niveaux 0 à 2, 384 uu par niveau, 1 152 uu au maximum) et
   `BuildPiece` refuse tout niveau hors limites ; le plafond est aussi borné
@@ -242,6 +289,20 @@ Règles de la boucle :
   grille n'est pas disponible), puis `BuildPiece` revérifie le niveau, la
   grille et les accesseurs natifs. Une pièce occupée, refusée ou une case
   indisponible vide la file et passe au pattern suivant du style.
+- **Techniques avancées** : `bTunnel` remplace le pas du pattern par
+  `BuildTunnelCoverStep`, `bRetakeHeight` par `BuildRetakeHeightStep` au
+  niveau courant (`CustomBuildFightHeightLevel`) avec `Loop.ClimbDelay`, et
+  `bSideWall` ajoute en tête de file un descripteur `WallRight` ou `WallLeft`
+  (`BuildSideWallStep`). Un cône de contact ou de protection met
+  `bCustomBuildFightConeBuilding` et retient la gâchette tant que sa file
+  n'est pas finie ; `bCustomBuildFightOverheadConePlaced` est retenu 2 s
+  sous la menace. La fin du pas `RetreatBox` note
+  `bCustomBuildFightBoxClosed` ; `bBoxExit` ouvre le mur avant par
+  `EditWallWindow` et pousse pour sortir. Les dégâts récents
+  (`CustomBuildFightRecentDamage`) et une pièce propre à 60 PV ou moins
+  donnent la pression `Heavy` ; le rechargement (`ReloadIndex`,
+  `ReloadUntil`) et les tirs de l'attaquant au-dessus donnent
+  `FastExchange` ou `bFireFromAbove`.
 - **File** : `CustomBotsBuildFightNextPattern` note le prochain pattern du
   style (`NextBuildStyleSlot`), vide la file et refixe la décision à 0,04 s ;
   une file sans progrès depuis plus de 0,3 s est abandonnée de la même façon,
@@ -279,8 +340,8 @@ Règles de la boucle :
 Le test portable unique (`tools/tests/custombots/run_tests.sh`) couvre :
 
 - `TestBuildFight` : chaque builder pur (pièces, faces, niveaux, actions),
-  matériaux (bois prioritaire, relais pierre/métal, changement sous 30),
-  plafonds de hauteur et helpers de rush ;
+  matériaux tactiques (bois en échange rapide, brique ou métal sous pression,
+  stocks réellement payables), plafonds de hauteur et helpers de rush ;
 - `TestBuildPatternLibrary` : les 10 000 combinaisons (validité, unicité,
   répartition commune/rare/épique, présence des 18 types), les styles de
   24 bots (boîte, rush, cône, actions, ordre et combinaisons distincts),
@@ -302,16 +363,28 @@ Le test portable unique (`tools/tests/custombots/run_tests.sh`) couvre :
   du style cône et édition, boîte et soin à 40 PV ou sans bouclier puis
   retour au combat, arrêt complet en fin d'échange, espacement des tirs sans
   retard de construction et plafond de 0,4 s pour tous les délais ;
+- `TestBuildFightAdvanced` : boîte complète (4 murs + toit cône ou toit plat
+  au niveau 1, sans rampe ni plancher), sortie de boîte par édition du mur
+  avant et poussée, tunnel du style rush (murs latéraux, toit, mur et rampe
+  avant, plafond respecté), cône de protection avant tir quand l'ennemi est
+  au-dessus ou que les tirs viennent du haut puis tir dès la ligne libre,
+  retake hauteur (rampe, mur, cône sous les pieds, cône au-dessus selon le
+  plafond, refus des niveaux hors limite, délai d'escalade borné), murs
+  latéraux au rechargement et au soin en boîte, matériau tactique (bois en
+  échange rapide, métal puis brique puis bois payable en gros dégâts, refus
+  des stocks sous le coût) ;
 - `TestLoad100Bots` : 100 bots sur 1 800 ticks avec le cerveau, le choix de
   pattern et la boucle de buildfight à chaque tick, les trois rôles de style,
   moyenne sous 0,05 ms par tick, p99 et max sous le budget de 15 ms. Run
-  final : 180 000 mises à jour cerveau, tick moyen 0,0077 ms, p99 0,0124 ms,
-  max 0,0438 ms, budget 15 ms, 0 report.
+  final : 180 000 mises à jour cerveau, tick moyen 0,0081 ms, p99 0,0114 ms,
+  max 0,0320 ms, budget 15 ms, 0 report. Le résultat final est reporté au
+  CHANGELOG.
 
 Non vérifié en jeu : la pose réelle des quatre orientations de rampe, la
-boîte avec rampe ou cône, la tour, le plafond, le cône sur l'ennemi, les
-éditions de mur, de cône propre et de cône/rampe adverses, la réparation sous
-tir, la repose immédiate après tir, la descente de rampe au contact, la
-sortie de boîte et le retour au combat après soin, la reprise de tir après
-masquage par sa propre pièce et le ressenti du build fight demandent un boot
-Windows/Fortnite.
+boîte complète avec toit cône ou toit plat, la tour, le plafond, le cône sur
+l'ennemi, les éditions de mur, de cône propre et de cône/rampe adverses, la
+réparation sous tir, la repose immédiate après tir, la descente de rampe au
+contact, la sortie de boîte, le tunnel, le retake hauteur, les cônes de
+protection, les murs latéraux, le matériau tactique, le retour au combat
+après soin, la reprise de tir après masquage par sa propre pièce et le
+ressenti du build fight demandent un boot Windows/Fortnite.

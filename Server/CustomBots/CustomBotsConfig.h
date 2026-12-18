@@ -88,7 +88,9 @@ namespace CustomBots
         // combat loop picks the mode (rush, defense, height, edit, repair, fallback) and keeps the bot firing and moving
         // while a non-blocking fight queue places its pieces. Since v2.8.0 the loop keeps all delays under 0.4 s, drops a
         // blocked piece to the next style pattern, picks patterns by style role (box, rush, cone/edit), boxes and heals
-        // at 40 health or without shield, and clears every fight action when the exchange ends.
+        // at 40 health or without shield, and clears every fight action when the exchange ends. Since v2.9.0 the loop
+        // also drives the tunnel, the complete box with clean exit, height retake, overhead and lateral cover, and the
+        // tactical material chosen from the pressure and the real stocks.
         bool bBuildFightEnabled = true;
         // 1 to 10: reach and determination (higher widens the engage distance and shortens the pause between patterns).
         int32_t BuildFightAggression = 8;

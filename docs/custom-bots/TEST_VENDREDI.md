@@ -309,6 +309,47 @@ visible, ce qui était attendu et la ligne de journal correspondante.
 
 ---
 
+## Bêta v2.9.0 — protocole de test en jeu d'Orlan (dans l'ordre, court)
+
+Builds exacts : **10.40**, **12.41**, **13.40**, **14.60**, puis **14.30**
+s'il est disponible. `bots_config.json` par défaut (`debug: false`), journal
+serveur ouvert. Objectif : les **techniques avancées de build** (mêmes 7 modes,
+18 patterns et 10 000 combinaisons, même file de poses).
+
+1. **Tunnel** — le style rush, sous le feu et hors intérieur, avance avec les
+   deux murs latéraux, le toit, le mur et la rampe avant, sans pièce dans le
+   vide, dans un allié ou au-delà de 3 niveaux. À noter : flanc exposé, pièce
+   manquante, tunnel en intérieur.
+2. **Box fight** — la boîte se ferme avec 4 murs et un toit (cône ou toit
+   plat, sol existant, ni rampe ni plancher), la fenêtre s'ouvre pour tirer
+   puis se repose, et le bot sort par le mur avant en poussant quand la santé
+   revient. À noter : boîte sans toit, bot enfermé, sortie sans édition.
+3. **Retake hauteur** — sur un ennemi au-dessus, le bot pose rampe, mur,
+   cône sous les pieds et cône au-dessus de la tête sous le plafond, monte au
+   rythme prévu (0,10 s au fusil, 0,14 s à la pompe) puis reprend le tir.
+   À noter : rampe au-delà du plafond, cône manquant, bot figé en hauteur.
+4. **Cônes de protection** — quand l'ennemi est plus haut ou que les tirs
+   viennent du haut, le cône au-dessus de la tête part avant le tir, la
+   gâchette reste retenue pendant la pose, puis le tir repart dès que la ligne
+   est libre. À noter : tir avant le cône, cône sans effet, bot qui ne tire
+   plus.
+5. **Murs latéraux** — le côté exposé est couvert par un mur latéral pendant
+   un rechargement, pendant le soin en boîte et lors d'un déplacement à
+   découvert. À noter : mur du mauvais côté, mur pendant le tunnel ou le
+   retake, côté exposé nu.
+6. **Matériau tactique** — en échange rapide le bot garde le bois ; sur gros
+   dégâts ou pièce à 60 PV ou moins il prend le métal, sinon la brique,
+   sinon le seul bois payable, sans jamais choisir un stock sous le coût.
+   À noter : matériau absent choisi, bois rare non remplacé, mauvaise pièce
+   après un gros coup.
+7. **Vérification statique et reliquats** — 10.40, 12.41, 13.40, 14.60
+   (proxy 14.30) : nouveaux chemins sous `WITH_SERVER_CODE`, aucune nouvelle
+   API versionnée ; refaire aussi les points des bêtas v2.8.0 à v2.6.0
+   (rampes orientées, mur et cône, édition et repose, réparation, fin
+   d'échange, boucle, butin, POI, Phoebe, bilan).
+
+---
+
 ## Bêta v2.8.0 — protocole de test en jeu d'Orlan (dans l'ordre, court)
 
 Builds exacts : **10.40**, **12.41**, **13.40**, **14.60**, puis **14.30**

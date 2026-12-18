@@ -780,7 +780,7 @@ mettre `boxEditEnabled: false` pour la désactiver. `BoxEditPoint` reste le
 helper de point de visée de la prise de boîte. La compilation et les tests
 portables sont faits par la CI ; aucun boot en match n'a été réalisé ici.
 
-## 6. Build fight (bibliothèque de patterns et boucle de combat, v2.8.0)
+## 6. Build fight (bibliothèque de patterns et boucle de combat, v2.9.0)
 
 Module `CustomBotsBuildFight.h/.cpp` et exécuteur `CustomBotsBuildFightTick`
 dans le contrôleur de base, détaillés dans
@@ -796,7 +796,7 @@ Le bois reste prioritaire ; pierre et métal prennent le relais quand le bois
 manque ou que l'ennemi est loin ou lourdement armé, avec changement de
 matériau sous 30 pièces.
 
-**Boucle de combat (v2.8.0)** : `ChooseBuildFightMode` et
+**Boucle de combat (v2.9.0)** : `ChooseBuildFightMode` et
 `ChooseBuildFightLoop` décident à chaque tick des **7 modes** (`None`,
 `Rush`, `Defense`, `Height`, `Edit`, `Repair`, `Fallback`) selon la distance,
 les PV (40 PV ou moins), le bouclier (sans bouclier, même à 100 PV), les
@@ -840,6 +840,27 @@ la repose immédiate, l'édition d'un cône ou d'une rampe adverse et la
 réparation d'une pièce endommagée passent par les accesseurs natifs
 existants, sous `WITH_SERVER_CODE`, sans nouvelle API versionnée. Les logs
 de debug par pattern restent absents.
+
+**Techniques avancées (v2.9.0)** : les mêmes 7 modes, 18 patterns et
+10 000 combinaisons, avec la même file de poses, portent six techniques :
+**tunnel** du style rush en défense sous le feu (murs latéraux droit et
+gauche, toit, mur et rampe avant, puis poussée et saut) ; **box fight**
+avec boîte complète (4 murs + toit cône ou toit plat, sol existant, ni rampe
+ni plancher), fenêtre éditée puis reposée pour tirer et sortie propre par
+édition du mur avant et poussée ; **retake hauteur** sur un ennemi au-dessus
+(mode `Height`, rampe et mur, cône sous les pieds, cône de protection
+audessus de la tête si le plafond de 3 niveaux le permet, escalade à 0,10 s
+au fusil et 0,14 s à la pompe) ; **cônes de protection** au-dessus de la tête
+quand l'ennemi est plus haut ou que les tirs viennent du haut, gâchette
+retenue jusqu'à la pose puis tir dès que la ligne est libre ; **murs
+latéraux** sur le côté exposé au rechargement, au soin en boîte et lors
+d'un déplacement à découvert ; **matériau tactique** selon la pression
+(`FastExchange` : bois prioritaire ; `Sustained` : bois puis brique ou métal
+selon la distance et l'arme ennemie ; `Heavy` : gros dégâts ou pièce à
+60 PV ou moins → métal puis brique puis seul bois payable), toujours dans les
+quantités réellement disponibles. Les nouveaux champs de décision
+(`bTunnel`, `bRetakeHeight`, `bOverheadCone`, `bSideWall`, `bBoxExit`,
+`MaterialKind`) restent purs et testés par le test portable unique.
 
 ## 12. Chasse aux boss et sbires MANG (v1.4.0)
 

@@ -873,7 +873,7 @@ Intégration des exécuteurs (mise à jour) :
   Tremplin, Grappin, **Bulle protectrice** via l'`AbilitySet` du gadget) et
   `CustomBotsTrapTick` pose les pièges au sol, sur un mur entre le bot et
   l'ennemi ou sous un plafond (`TrapKindOf`, doc 04) ;
-- **construction par bot (v2.6.0, boucle de combat v2.8.0)** : bibliothèque de
+- **construction par bot (v2.6.0, boucle de combat v2.9.0)** : bibliothèque de
   18 patterns et 10 000 combinaisons communes/rares/épiques
   (`BuildPatternForCombo`, `ChooseBuildPattern`), style ordonné de 14 à 16
   patterns tiré par bot (toujours une boîte, un rush, un cône et les actions
@@ -887,7 +887,10 @@ Intégration des exécuteurs (mise à jour) :
   occupée ou une file bloquée plus de 0,3 s passe au pattern suivant, la
   hauteur et les alliés sont contrôlés avant chaque pose, le bot se met en
   boîte et se soigne à 40 PV ou sans bouclier, et la fin d'échange vide la
-  file et rend la main au butin, à la rotation ou à l'objectif (doc 06) ; les
+  file et rend la main au butin, à la rotation ou à l'objectif (doc 06) ;
+  en v2.9.0, les mêmes modes et patterns pilotent le tunnel, la boîte
+  complète et sa sortie, le retake hauteur, les cônes de protection, les murs
+  latéraux et le matériau tactique selon la pression et les stocks ; les
   logs de debug par pattern restent retirés ;
 - **réaction aux joueurs, tirs et bruit (v1.8.0)** : tirs captés par les
   délégués natifs `OnWeaponEquippedDelegate` / `OnLocalAmmoChanged` et par le

@@ -2,6 +2,20 @@
 
 > **Projet en bêta — en construction et en test. Rien n'est garanti.**
 
+## [v2.9.0] — 18 décembre 2026 — techniques avancées de buildfight
+
+### Tunnel, boîte, retake, cônes, murs latéraux et matériau tactique (v2.9.0)
+
+- **Tunnel** : le style `Rush` en mode `Defense` sous le feu, non critique et hors intérieur, pose un pas de tunnel (`BuildTunnelCoverStep`) — murs latéraux droit et gauche, toit (cône) au niveau 1, mur et rampe avant — puis pousse et saute, dans la même file de poses et sous le plafond de hauteur.
+- **Box fight** : la boîte de retraite devient complète (4 murs + toit cône ou toit plat au niveau 1, sol existant, ni rampe ni plancher) ; la fenêtre du mur avant s'ouvre pour tirer puis se repose ; boîte fermée, santé revenue et hors `Defense`, `bBoxExit` ouvre le mur avant (`EditWallWindow`) et pousse vers la sortie (`bDescend`).
+- **Retake hauteur** : sur un ennemi au-dessus, hors intérieur, hors critique et sous le plafond de 3 niveaux, le mode `Height` passe avant `Defense` et pose un pas de retake (`BuildRetakeHeightStep`) — rampe et mur au niveau courant, cône sous les pieds, cône de protection au-dessus de la tête au niveau suivant si le plafond le permet — avec un délai d'escalade de 0,10 s au fusil et 0,14 s à la pompe ; les niveaux hors limite sont refusés.
+- **Cônes de protection** : quand l'ennemi est plus haut ou que les tirs viennent du haut (`bFireFromAbove`), un cône sur soi (`bOverheadCone`) part avant le tir ; la gâchette reste retenue tant que le cône monte (`bCustomBuildFightConeBuilding`), puis le tir repart dès que la ligne est libre ou après l'édition du cône propre ; le cône est retenté après 2 s de menace ou quand elle disparaît.
+- **Murs latéraux** : un mur sur le côté exposé (`bSideWall`, `BuildSideWallStep`, orientation 1 ou 3 selon la graine du style) est ajouté en tête de file pendant un rechargement (`ReloadIndex`/`ReloadUntil`), pendant le soin en boîte et lors d'un déplacement à découvert en `Rush` ou `Height` ; le tunnel et le retake, déjà protégés, ne le doublent pas.
+- **Matériau tactique** : `ChooseBuildMaterial` prend une pression `EBuildMaterialPressure` (`FastExchange`, `Sustained`, `Heavy`) et les stocks réels — bois en échange rapide, brique ou métal quand le bois est court ou l'ennemi loin ou lourdement armé, métal puis brique puis seul bois payable sur gros dégâts (≥ 35 dégâts récents, pièce propre à 60 PV ou moins, ou tir subi à 60 PV ou moins, depuis le haut ou sous un ennemi au-dessus) ; un stock sous le coût d'une pièce n'est jamais choisi. Le contrôleur utilise directement `Loop.MaterialKind` pour le build fight et la réparation.
+- **Compteurs inchangés** : 18 patterns, 10 000 combinaisons, 3 rôles de style et 7 modes ; les six techniques réutilisent les modes, les patterns et la file de poses existants, avec des décisions pures (`bTunnel`, `bRetakeHeight`, `bOverheadCone`, `bSideWall`, `bBoxExit`, `MaterialKind`).
+- **Vérification** : `TestBuildFightAdvanced` couvre les six techniques, la boîte complète, la sortie, le plafond de hauteur, les délais et les stocks ; le test portable unique reste vert avec 100 bots, 1 800 ticks, 180 000 mises à jour cerveau, tick moyen 0,0081 ms (seuil 0,05 ms), p99 0,0114 ms, max 0,0320 ms, budget 15 ms, 0 report. Vérification statique 10.40, 12.41, 13.40 et 14.60 sous `WITH_SERVER_CODE`, sans nouvelle API versionnée.
+- **Documentation** : `06_BUILD_FIGHT.md`, `03_COMBAT_AND_TURBO_BUILDING.md`, `01_BRAIN_AND_STATES.md`, `TEST_VENDREDI.md` (bêta v2.9.0), README et CHANGELOG à jour.
+
 ## [v2.8.0] — 18 décembre 2026 — durcissement du buildfight, timings et validation
 
 ### Fiabilité, timings et styles en combat (v2.8.0)

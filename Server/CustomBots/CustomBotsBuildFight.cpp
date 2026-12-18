@@ -6,6 +6,21 @@ namespace
 {
     using namespace CustomBots;
 
+    EBuildMaterialPressure MaterialPressureOf(const FBuildFightSituation& Situation)
+    {
+        const bool bHeavyHit = Situation.RecentDamage >= 35.0f || Situation.bPieceHeavyDamage
+            || (Situation.bBeingShot && (Situation.Health <= 60.0f || Situation.bEnemyAbove || Situation.bFireFromAbove));
+        if (bHeavyHit)
+        {
+            return EBuildMaterialPressure::Heavy;
+        }
+        if (Situation.bShotgunRush || Situation.EnemyDistance <= 450.0f || Situation.bReloading)
+        {
+            return EBuildMaterialPressure::FastExchange;
+        }
+        return EBuildMaterialPressure::Sustained;
+    }
+
     int32_t ClampInt(int32_t Value, int32_t Min, int32_t Max)
     {
         return Value < Min ? Min : Value > Max ? Max : Value;
@@ -172,6 +187,7 @@ namespace
             AddPiece(Shell, EBuildPieceKind::Wall, 0, 0, 0, static_cast<uint8_t>((StartOrientation + Index) % 4));
         }
         SetMove(Shell, EBuildMove::Hold, 0.12f);
+        // Complete box: four walls and a roof (cone or flat roof) above the head; the floor is the existing ground.
         FBuildStep& Top = Pattern.Steps[1];
         if (ModPositive(Variant + static_cast<int32_t>(Seed & 0xFFu), 2) == 0)
         {
@@ -179,7 +195,7 @@ namespace
         }
         else
         {
-            AddPiece(Top, EBuildPieceKind::Ramp, 0, 0, 0, 0);
+            AddPiece(Top, EBuildPieceKind::Roof, 0, 0, 1, 0);
         }
         SetMove(Top, EBuildMove::Hold, 0.12f);
         Pattern.NumSteps = 2;
@@ -624,6 +640,49 @@ namespace CustomBots
         return Step;
     }
 
+    FBuildStep BuildTunnelCoverStep(uint32_t Seed)
+    {
+        FBuildStep Step;
+        AddPiece(Step, EBuildPieceKind::Wall, 0, 0, 0, 1);
+        AddPiece(Step, EBuildPieceKind::Wall, 0, 0, 0, 3);
+        AddPiece(Step, EBuildPieceKind::Cone, 0, 0, 1, 0);
+        AddPiece(Step, EBuildPieceKind::Wall, 0, 0, 0, 0);
+        AddPiece(Step, EBuildPieceKind::Ramp, 0, 0, 0, 0);
+        MoveConesLast(Step);
+        SetMove(Step, EBuildMove::PushJump, 0.26f);
+        Step.PieceDelay = 0.06f + 0.01f * static_cast<float>(Seed & 3u);
+        return Step;
+    }
+
+    FBuildStep BuildRetakeHeightStep(int32_t Level, int32_t MaxLevel, uint32_t Seed)
+    {
+        FBuildStep Step;
+        if (!CanPlaceAtBuildLevel(Level, MaxLevel))
+        {
+            return Step;
+        }
+        AddPiece(Step, EBuildPieceKind::Ramp, 0, 0, Level, 0);
+        AddPiece(Step, EBuildPieceKind::Wall, 0, 0, Level, 0);
+        AddPiece(Step, EBuildPieceKind::Cone, 0, 0, Level, 0);
+        if (CanPlaceAtBuildLevel(Level + 1, MaxLevel))
+        {
+            AddPiece(Step, EBuildPieceKind::Cone, 0, 0, Level + 1, 0);
+        }
+        MoveConesLast(Step);
+        SetMove(Step, EBuildMove::PushJump, 0.24f);
+        Step.PieceDelay = 0.10f + 0.01f * static_cast<float>(Seed & 1u);
+        return Step;
+    }
+
+    FBuildStep BuildSideWallStep(uint8_t Orientation)
+    {
+        FBuildStep Step;
+        AddPiece(Step, EBuildPieceKind::Wall, 0, 0, 0, Orientation == 3 ? 3 : 1);
+        SetMove(Step, EBuildMove::Hold, 0.08f);
+        Step.PieceDelay = 0.06f;
+        return Step;
+    }
+
     EPatternRarity PatternRarityOfCombo(int32_t ComboIndex)
     {
         const int32_t Safe = ModPositive(ComboIndex, BuildPatternComboCount);
@@ -822,56 +881,55 @@ namespace CustomBots
         return BuildPatternForCombo(Seed, Style.Combos[Index]);
     }
 
-    int32_t ChooseBuildMaterial(int32_t Wood, int32_t Stone, int32_t Metal, int32_t Cost, bool bEnemyFar, bool bEnemyHeavyArmed)
+    const wchar_t* BuildMaterialPressureName(EBuildMaterialPressure Pressure)
+    {
+        switch (Pressure)
+        {
+        case EBuildMaterialPressure::FastExchange: return L"fast";
+        case EBuildMaterialPressure::Sustained: return L"sustained";
+        case EBuildMaterialPressure::Heavy: return L"heavy";
+        default: return L"sustained";
+        }
+    }
+
+    int32_t ChooseBuildMaterial(int32_t Wood, int32_t Stone, int32_t Metal, int32_t Cost, EBuildMaterialPressure Pressure,
+        bool bEnemyFar, bool bEnemyHeavyArmed)
     {
         const int32_t PieceCost = Cost > 0 ? Cost : BuildPieceCost;
         const int32_t Min = BuildMaterialMinPieces > PieceCost ? BuildMaterialMinPieces : PieceCost;
-        const bool bStrong = bEnemyFar || bEnemyHeavyArmed;
-        if (Wood >= Min && !bStrong)
+        const int32_t W = Wood > 0 ? Wood : 0;
+        const int32_t S = Stone > 0 ? Stone : 0;
+        const int32_t M = Metal > 0 ? Metal : 0;
+        if (Pressure == EBuildMaterialPressure::Heavy)
         {
-            return 0;
+            // Big damage or a heavily damaged piece: the strongest material the bot can really pay for.
+            if (M >= Min) return 2;
+            if (S >= Min) return 1;
+            if (M >= PieceCost) return 2;
+            if (S >= PieceCost) return 1;
+            return W >= PieceCost ? 0 : -1;
         }
-        if (bStrong && Wood >= Min && Wood >= 60)
+        if (Pressure == EBuildMaterialPressure::Sustained)
         {
-            return 0;
+            const bool bStrong = bEnemyFar || bEnemyHeavyArmed;
+            if (bStrong && W >= 60) return 0;
+            if (bStrong && S >= Min) return 1;
+            if (bStrong && M >= Min) return 2;
+            if (W >= Min) return 0;
+            if (S >= Min) return 1;
+            if (M >= Min) return 2;
         }
-        if (bStrong)
+        else
         {
-            if (Stone >= Min)
-            {
-                return 1;
-            }
-            if (Metal >= Min)
-            {
-                return 2;
-            }
+            // Fast exchange: wood first, then the first solid stock at the 30-piece threshold.
+            if (W >= Min) return 0;
+            if (S >= Min) return 1;
+            if (M >= Min) return 2;
         }
-        if (Wood < Min)
-        {
-            if (Stone >= Min)
-            {
-                return 1;
-            }
-            if (Metal >= Min)
-            {
-                return 2;
-            }
-        }
-        if (Wood >= PieceCost)
-        {
-            return 0;
-        }
-        if (Stone >= Min)
-        {
-            return 1;
-        }
-        if (Metal >= Min)
-        {
-            return 2;
-        }
-        const int32_t Best = Wood >= Stone ? (Wood >= Metal ? 0 : 2) : (Stone >= Metal ? 1 : 2);
-        const int32_t BestCount = Best == 0 ? Wood : Best == 1 ? Stone : Metal;
-        return BestCount >= PieceCost ? Best : -1;
+        if (W >= PieceCost) return 0;
+        if (S >= PieceCost) return 1;
+        if (M >= PieceCost) return 2;
+        return -1;
     }
 
     FBuildFightDecision ChooseBuildPattern(const FBuildFightSituation& Situation, const FBuildStyle& Style, int32_t PatternCounter,
@@ -1075,7 +1133,8 @@ namespace CustomBots
         {
             const int32_t Wood = Sum > 0 ? Situation.Wood : (Situation.Materials > 0 ? Situation.Materials : 0);
             const bool bFar = Situation.EnemyDistance >= 1500.0f;
-            MaterialKind = ChooseBuildMaterial(Wood, Situation.Stone, Situation.Metal, BuildPieceCost, bFar, Situation.bEnemyHeavyArmed);
+            MaterialKind = ChooseBuildMaterial(Wood, Situation.Stone, Situation.Metal, BuildPieceCost, MaterialPressureOf(Situation),
+                bFar, Situation.bEnemyHeavyArmed);
             if (bNeedsPieces && MaterialKind < 0)
             {
                 Decision.NextDecisionDelay = 0.25f;
@@ -1178,6 +1237,12 @@ namespace CustomBots
         {
             return EBuildFightMode::Edit;
         }
+        // Retake height on an enemy above: climb before taking cover, unless the bot is critical or already at the cap.
+        if (Situation.bEnemyAbove && !bIndoor && !bCritical && bCanPay && MaxRush > 0 && State.RushLevel < MaxRush
+            && HasStylePattern(Style, EBuildPatternKind::RampUp, EBuildPatternKind::DefensiveTower, EBuildPatternKind::RushRampWallRamp))
+        {
+            return EBuildFightMode::Height;
+        }
         if (bCritical || bUnderFire)
         {
             return EBuildFightMode::Defense;
@@ -1219,9 +1284,10 @@ namespace CustomBots
         {
             return Loop;
         }
-        const int32_t MaterialSum = TotalMaterials(Situation.Wood, Situation.Stone, Situation.Metal);
-        const int32_t Available = MaterialSum > 0 ? MaterialSum : Situation.Materials;
-        const bool bCanPay = Available >= BuildPieceCost;
+        const EBuildMaterialPressure Pressure = MaterialPressureOf(Situation);
+        Loop.MaterialKind = ChooseBuildMaterial(Situation.Wood, Situation.Stone, Situation.Metal, BuildPieceCost, Pressure,
+            Situation.EnemyDistance >= 1500.0f, Situation.bEnemyHeavyArmed);
+        const bool bCanPay = Loop.MaterialKind >= 0;
         const float SafeBoxHealth = ClampFloat(BoxHealth > 40.0f ? BoxHealth : 40.0f, 1.0f, 100.0f);
         const bool bCritical = Situation.Health <= SafeBoxHealth || Situation.Shield <= 0.0f;
         const bool bIndoor = Situation.bIndoors || State.bIndoors || State.bUnderRoof;
@@ -1229,9 +1295,11 @@ namespace CustomBots
         const EBuildStyleRole Role = BuildStyleRole(Style);
         bool bNoBuildThisTick = false;
 
-        // Guard the trigger: a cone on the enemy or on self goes up before the shot at contact.
+        // Guard the trigger: a cone on the enemy or on self goes up before the shot at contact, and a cone overhead
+        // goes up first when the enemy is above or the fire comes from above.
         const bool bContact = Situation.EnemyDistance <= 300.0f;
         const bool bHasCone = HasStylePattern(Style, EBuildPatternKind::ConeOnEnemy, EBuildPatternKind::ConeOnSelf);
+        const bool bOverheadThreat = !bIndoor && (Situation.bEnemyAbove || Situation.bFireFromAbove);
         const bool bConeNeeded = (Loop.Mode == EBuildFightMode::Rush || Loop.Mode == EBuildFightMode::Defense) && bContact && bHasCone
             && !State.bContactConePlaced;
 
@@ -1340,6 +1408,15 @@ namespace CustomBots
             break;
         }
 
+        if (bOverheadThreat && !State.bOverheadConePlaced && bCanPay && !Loop.bHeal && StyleHasPattern(Style, EBuildPatternKind::ConeOnSelf))
+        {
+            Loop.Pattern = EBuildPatternKind::ConeOnSelf;
+            Loop.bOverheadCone = true;
+            Loop.bConeRequired = true;
+            Loop.bBuildPiece = true;
+            Loop.bShoot = false;
+            return Loop;
+        }
         if (bConeNeeded && bCanPay)
         {
             Loop.Pattern = StyleHasPattern(Style, EBuildPatternKind::ConeOnEnemy) ? EBuildPatternKind::ConeOnEnemy : EBuildPatternKind::ConeOnSelf;
@@ -1367,8 +1444,9 @@ namespace CustomBots
             }
             else if (Role == EBuildStyleRole::Rush && StyleHasPattern(Style, EBuildPatternKind::RushRampWallRamp))
             {
-                // Rush style: answers fire by pushing a new ramp-wall-ramp.
+                // Rush style under fire: advances under a tunnel (side walls, roof, front wall and ramp).
                 Loop.Pattern = EBuildPatternKind::RushRampWallRamp;
+                Loop.bTunnel = !bCritical && bCanPay;
             }
             else if (Role == EBuildStyleRole::ConeEdit && StyleHasPattern(Style, EBuildPatternKind::ConeOnSelf))
             {
@@ -1406,6 +1484,12 @@ namespace CustomBots
             else
             {
                 Loop.Pattern = FirstStylePattern(Style, EBuildPatternKind::RampUp, EBuildPatternKind::DefensiveTower, EBuildPatternKind::RampToEnemy, EBuildPatternKind::SimpleWall);
+            }
+            if (!bIndoor && State.RushLevel < MaxRush && (Situation.bEnemyAbove || Situation.bFireFromAbove))
+            {
+                // Retake height: climb with ramp and wall, cone under the feet and overhead protection.
+                Loop.bRetakeHeight = true;
+                Loop.ClimbDelay = Situation.HeldWeapon == EHeldWeapon::Shotgun ? 0.14f : 0.10f;
             }
         }
         else if (Loop.Mode == EBuildFightMode::Rush)
@@ -1463,6 +1547,21 @@ namespace CustomBots
             }
         }
 
+        if (State.bBoxClosed && !bCritical && Loop.Mode != EBuildFightMode::Defense && Loop.Mode != EBuildFightMode::Edit
+            && Loop.Mode != EBuildFightMode::Repair)
+        {
+            // Leave the box cleanly: open the front wall and push out of the cell instead of staying trapped.
+            Loop.bBoxExit = true;
+            Loop.bDescend = true;
+            Loop.bEdit = true;
+            Loop.bBreakEnemyPiece = false;
+            Loop.bEditOwnCone = false;
+            Loop.bTakeHeight = false;
+            Loop.Pattern = EBuildPatternKind::WallWindowEdit;
+            Loop.bBuildPiece = false;
+            Loop.bShoot = bShootNow;
+            return Loop;
+        }
         const bool bPiecePattern = !Loop.bEdit && Loop.Pattern != EBuildPatternKind::WallWindowEdit && Loop.Pattern != EBuildPatternKind::EnemyConeEdit
             && Loop.Pattern != EBuildPatternKind::EnemyRampEdit && Loop.Pattern != EBuildPatternKind::RestoreEditedWall && Loop.Pattern != EBuildPatternKind::RepairDamaged;
         Loop.bBuildPiece = bPiecePattern && !bNoBuildThisTick;
@@ -1471,6 +1570,11 @@ namespace CustomBots
             Loop.bBuildPiece = false;
             Loop.bTakeHeight = false;
         }
+        Loop.bSideWall = Loop.bBuildPiece && bCanPay && !Loop.bOverheadCone && !Loop.bTunnel && !Loop.bRetakeHeight
+            && (Loop.Pattern != EBuildPatternKind::RetreatBox || Loop.bHeal)
+            && (Situation.bReloading || (Loop.bHeal && Loop.Pattern == EBuildPatternKind::RetreatBox)
+                || ((Loop.Mode == EBuildFightMode::Rush || Loop.Mode == EBuildFightMode::Height) && Situation.bEnemyVisible && !bIndoor));
+        Loop.SideWallOrientation = (Style.Seed & 1u) ? 1 : 3;
         return Loop;
     }
 }
