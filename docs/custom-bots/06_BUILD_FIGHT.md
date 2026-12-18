@@ -1,4 +1,4 @@
-# 06 — Build fight : bibliothèque de patterns et boucle de combat (v2.10.0)
+# 06 — Build fight : bibliothèque de patterns et boucle de combat (v2.11.0)
 
 > [!WARNING]
 > **Projet en bêta — en construction et en test. Rien n'est garanti.** Les fonctionnalités décrites ici peuvent être incomplètes ou changer ; le comportement en jeu n'est pas garanti.
@@ -134,15 +134,18 @@ espacement des tirs (`ShotSpacing`), délai de réflexion (`ThinkDelay`) et
 écart maximal entre actions (`MaxActionGap`, 0,35 s). Les six techniques
 avancées de la v2.9.0 utilisent les mêmes 7 modes, les mêmes 18 patterns et
 la même file de poses. La v2.10.0 ajoute le profil de combat par rôle
-(`FBuildStyleCombatProfile`, `BuildStyleCombatProfile`) et les décisions
-pures de combat en construction (fenêtre d'attaque, recherche d'angle,
-poursuite, défense de hauteur, sortie propre), sans nouveau style, sans
-nouveau pattern et sans nouvelle file :
+(`FBuildStyleCombatProfile`, `BuildStyleCombatProfile(Role, Seed)`) et les
+décisions pures de combat en construction (fenêtre d'attaque, recherche
+d'angle, poursuite, défense de hauteur, sortie propre), sans nouveau style,
+sans nouveau pattern et sans nouvelle file ; la v2.11.0 rend ce profil
+variable par bot dans les bornes du rôle et ajoute les décisions pures
+d'équipe (`ChooseTeamBuildSupport`, `ETeamBuildSupport`, `FTeamBuildDecision`) :
 
 Ordre de priorité des modes :
 
 1. `None` hors de la portée `buildFightTriggerDistance` (mise à l'échelle par
-   le rôle : 0,85 boîte, 1,00 cône/édition, 1,15 rush) ou sans ennemi connu
+   le rôle et la graine du bot : 0,82–0,88 boîte, 0,97–1,03 cône/édition,
+   1,12–1,18 rush) ou sans ennemi connu
    (y compris une pièce ennemie bloquante) ; aussi sortie propre
    (`bDisengage`, `ExitReason`) quand un tiers est à 12 m ou moins, quand la
    vie est basse (40 PV ou moins) sans soin, ou quand l'ennemi est hors de
@@ -275,6 +278,55 @@ Décisions de combat en construction (v2.10.0, pures et testées) :
   `BuildPatternMaxPieces` (8 descripteurs) ; la fenêtre d'édition se referme
   en 0,45 s au plus et le garde-fou de file reste à 0,30 s (écart d'action
   0,35 s).
+
+## 6. Équipe, duo et identité de style par bot (v2.11.0)
+
+- **Profil stable par bot** : `BuildStyleCombatProfile(EBuildStyleRole Role,
+  uint32_t Seed)` remplace l'ancien profil fixe par rôle ; le hash de
+  `Style.Seed` (identité déjà tirée de la graine de manche et de l'index du
+  bot) fait varier portée, pièces avant le premier tir, part de défense et
+  part de soin dans les bornes du rôle, sans donnée en double ni config par
+  bot. Bornes : `Box` 0,82–0,88 / 3–4 / 0,66–0,74 / 0,56–0,64 ; `ConeEdit`
+  0,97–1,03 / 2–3 / 0,46–0,54 / 0,36–0,44 ; `Rush` 1,12–1,18 / 1–2 /
+  0,26–0,34 / 0,21–0,29. Seuil de soin précoce dérivé :
+  49,3–50,7 PV (boîte), 46,0–47,3 PV (cône/édition), 43,5–44,8 PV (rush) ;
+  40 PV ou sans bouclier restent le socle commun.
+- **Priorité d'équipe pure** : `ChooseTeamBuildSupport` traite dans l'ordre
+  `CoverDowned` → `CoverHealing` → `BreakEnemyPiece` → `HighGroundSpread`
+  (deux hauts dans la même cellule ou à 320 uu ou moins : côté opposé à
+  l'équipier, mur de bord si matériaux, cône seulement si la graine du bot
+  l'attribue) → `ProtectMate` (équipier en combat de construction à portée :
+  mur côté menace, ou cône si la menace est inconnue ou si le mur couperait
+  la ligne de tir de l'équipier ou du bot). Pour un équipier à terre ou qui
+  se soigne : boîte `RetreatBox` sous menace proche, mur côté menace si la
+  ligne est libre, sinon cône sans bloquer la ligne ; aucun geste sans
+  matériau ou si l'équipier a déjà une couverture. Une pièce ennemie bloque
+  la ligne de l'équipier ou du bot : `BreakEnemyPiece` désigne la pièce
+  (équipier prioritaire, cône/rampe/mur éditable selon sa classe) sans
+  nouvelle arme.
+- **Exécution contrôleur** : `CustomBotsTeamBuildTick` (avant la boucle de
+  combat, même file de poses `StartBuildingQueue` que les patterns, donc
+  murs/cônes/boîte centrés sur la cellule de l'équipier par décalage de
+  grille) ; pour un équipier à terre ou en soin, la file et la boucle de
+  combat en cours sont vidées pour poser la protection avant la réanimation
+  ou le soin. `CustomBotsTeamBreakTick` réutilise la boucle de pioche
+  existante (`Harvest`/`SwingAtBuilding`) sur la pièce bloquante sans
+  nouvelle arme ni nouvelle API ; la casse reste prioritaire sur le tir et
+  ignore le garde de combat le temps du barrage. En hauteur, le mur latéral
+  existant du mode `Height` prend le côté libre attribué par la graine de
+  l'équipe. Compteur `CustomTeamProtections` incrémenté à chaque protection
+  d'équipier acceptée.
+- **Lisibilité** : mêmes canaux (`LogAthenaBots`, uniquement sous
+  `debugLog` déjà en place pour la ligne périodique toutes les 20 s) et mêmes
+  commandes ; la phrase de build existante est étendue (`buildstyle <rôle>
+  engage <échelle> pieces <n> heal <seuil> buildfight <mode> team <support>
+  protections <n>`), et `cheat botsstatus <index|nom>` ajoute les mêmes
+  champs après l'objectif, sans nouveau flag ni spam.
+- **Preuves portables** : profils distincts 24/24 boîte, 39/39 cône-édition,
+  37/37 rush dans le test 100 bots ; 120 000 protections d'équipier (30 000
+  par support protect-mate, cover-downed, cover-healing, high-ground-spread)
+  et 60 000 casses de pièce ennemie ; test portable final vert : tick moyen
+  0,0129 ms, p99 0,0180 ms, max 0,0651 ms, 0 report.
 
 Réglages remplacés par la v2.10.0 (supprimés, pas empilés) : la défense
 uniforme « critique ou sous le feu » devient seuils de rôle et sortie vie

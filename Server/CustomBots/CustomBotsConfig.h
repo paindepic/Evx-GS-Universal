@@ -93,6 +93,9 @@ namespace CustomBots
         // tactical material chosen from the pressure and the real stocks. Since v2.10.0 the style role also drives the
         // engagement distance, pieces before the first shot, defense and heal shares, and the combat decisions seek an
         // angle, fire in the short edited window, pursue, hold high ground and exit cleanly when the exchange ends.
+        // Since v2.11.0 the role profile varies per bot from the existing style seed inside role bounds, team support
+        // covers a downed, healing or building teammate and breaks the blocking enemy piece, and two high-ground
+        // teammates spread across opposite edges; debug logs and botsstatus show the style, profile and support.
         bool bBuildFightEnabled = true;
         // 1 to 10: reach and determination (higher widens the engage distance and shortens the pause between patterns).
         int32_t BuildFightAggression = 8;

@@ -210,7 +210,67 @@ namespace CustomBots
         float DefenseShare = 0.50f;
         float HealShare = 0.40f;
     };
-    FBuildStyleCombatProfile BuildStyleCombatProfile(EBuildStyleRole Role);
+    // The style seed (already derived from the match seed and the bot index) gives each bot a stable, bounded variation
+    // around its role: two bots of the same role differ in engagement reach, pieces before the first shot and heal share,
+    // while staying inside their role's bounds. No per-bot config and no duplicated style data.
+    FBuildStyleCombatProfile BuildStyleCombatProfile(EBuildStyleRole Role, uint32_t Seed);
+
+    // Team build support (v2.11.0): duo coordination and downed/healing cover use the same pieces and queue.
+    enum class ETeamBuildSupport : uint8_t
+    {
+        None = 0,
+        CoverDowned,
+        CoverHealing,
+        ProtectMate,
+        BreakEnemyPiece,
+        HighGroundSpread,
+        Count
+    };
+    const wchar_t* TeamBuildSupportName(ETeamBuildSupport Support);
+
+    struct FTeamBuildSituation
+    {
+        bool bTeammateNearby = false;
+        float TeammateDistance = 0.0f;
+        bool bTeammateBuilding = false;
+        bool bTeammateDown = false;
+        bool bTeammateHealing = false;
+        bool bTeammateHighGround = false;
+        bool bSelfHighGround = false;
+        bool bSameHighGroundCell = false;
+        bool bMateHasCover = false;
+        bool bThreatKnown = false;
+        bool bThreatNearby = false;
+        bool bMateWallWouldBlockLine = false;
+        bool bOwnWallWouldBlockLine = false;
+        bool bEnemyPieceBlocksMate = false;
+        bool bEnemyPieceBlocksSelf = false;
+        bool bBlockingPieceIsCone = false;
+        bool bBlockingPieceIsRamp = false;
+        bool bCanPay = false;
+        uint8_t MateEdgeSide = 1;
+    };
+
+    struct FTeamBuildDecision
+    {
+        ETeamBuildSupport Support = ETeamBuildSupport::None;
+        EBuildPatternKind Pattern = EBuildPatternKind::SimpleWall;
+        bool bBuildPiece = false;
+        bool bUseBox = false;
+        bool bUseCone = false;
+        bool bUseEdgeWall = false;
+        bool bProtectThreatSide = false;
+        bool bAvoidMateLine = false;
+        bool bBreakEnemyPiece = false;
+        bool bMatePieceFirst = false;
+        bool bSpreadEdge = false;
+        bool bMoveToEdge = false;
+        uint8_t EdgeSide = 1;
+    };
+    // Pure team decision: cover a downed or healing teammate first, break an enemy piece that blocks the mate or the
+    // bot's fire, split two teammates on high ground across different edges, then protect a building teammate on the
+    // threat side without crossing the mate's firing line or movement.
+    FTeamBuildDecision ChooseTeamBuildSupport(const FTeamBuildSituation& Situation, uint32_t Seed);
     // Next piece pattern of the style after CurrentSlot (wraps once); skips action patterns, and the box when asked.
     int32_t NextBuildStyleSlot(const FBuildStyle& Style, int32_t CurrentSlot, bool bSkipBox);
 

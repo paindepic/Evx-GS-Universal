@@ -1455,6 +1455,16 @@ namespace CustomBots
             Status.ObjectiveProgress = Runtime.Objective.Progress;
             Status.ObjectiveTarget = Runtime.Objective.Target;
             Status.bObjectiveComplete = CustomBots::IsSeasonObjectiveComplete(Runtime.Objective);
+            const CustomBots::FBuildStyle Style = CustomBots::BuildStyleForBot(Bot->GetCustomBotsSeed());
+            const CustomBots::EBuildStyleRole Role = CustomBots::BuildStyleRole(Style);
+            const CustomBots::FBuildStyleCombatProfile Profile = CustomBots::BuildStyleCombatProfile(Role, Style.Seed);
+            Status.BuildStyleRole = static_cast<uint8_t>(Role);
+            Status.EngageDistanceScale = Profile.EngageDistanceScale;
+            Status.PiecesBeforeShot = Profile.PiecesBeforeShot;
+            Status.HealThreshold = FMath::Clamp(40.0f + 10.0f * (Profile.HealShare / 0.60f), 1.0f, 100.0f);
+            Status.BuildFightMode = Bot->GetCustomBuildFightMode();
+            Status.TeamSupport = Bot->GetCustomTeamSupport();
+            Status.TeamProtections = Bot->GetCustomTeamProtections();
             return CustomBots::FormatBotStatusLine(Status);
         }
         return FString::Printf(L"CustomBots v%s: no bot matches '%s' (created %d, tracked %d)", CustomBots::VersionName(), *Wanted, Live.BotsCreated, Tracked);

@@ -469,3 +469,44 @@ comportement en jeu non vérifié ici.
   counters: ...`.
 - **Garde libération** : `OnBotRemoved` est appelé avant `Bot->Destroy()`
   dans `RemoveSurplusBots` pour retirer le pointeur brut du runtime.
+
+## 1.8 Construction coordonnée, duo et style par bot (v2.11.0)
+
+- **Duo couvert** : `CustomBotsTeamBuildTick` choisit le coéquipier le plus
+  proche (bot ou joueur de la même équipe, à 1 400 uu au plus), lit sa
+  situation (à terre, en soin, en combat de construction, hauteur, menace et
+  pièce ennemie bloquante par tracé de ligne) et appelle la décision pure
+  `ChooseTeamBuildSupport(Situation, Style.Seed)`.
+- **Priorité** : équipier à terre → `CoverDowned` ; équipier qui se soigne →
+  `CoverHealing` ; pièce ennemie qui bloque sa ligne ou celle du bot →
+  `BreakEnemyPiece` ; deux bots de même équipe en hauteur (même cellule 512
+  ou 320 uu ou moins) → `HighGroundSpread` (bords opposés, mur de bord et cône
+  répartis par graine, poussée latérale sans se marcher dessus) ; équipier en
+  combat de construction à portée → `ProtectMate`. Pour les protections,
+  boîte `RetreatBox` si menace proche, mur côté menace si la ligne reste
+  libre, sinon cône ; aucun geste sans matériau ou si l'équipier est déjà
+  couvert.
+- **Réutilisation** : la file de poses existante (`StartBuildingQueue`)
+  place murs, cône ou boîte au décalage de grille de la cellule de l'équipier
+  (les protections à terre ou en soin vident d'abord une file ou une boucle de
+  combat en cours pour que la couverture précède la réanimation ou le soin,
+  avec les gestes existants). La casse de pièce (`CustomBotsTeamBreakTick`)
+  réutilise la boucle de pioche `Harvest`/`SwingAtBuilding` sur la pièce
+  bloquante (équipier prioritaire), sans nouvelle arme ni nouvelle API, avec
+  le garde de combat levé le temps du barrage.
+- **Identité par bot** : `BuildStyleCombatProfile(Role, Style.Seed)` varie
+  portée, pièces avant tir, défense et soin dans les bornes du rôle à partir
+  de la graine existante du bot ; aucun champ en double, aucune config par
+  bot, aucun nouveau rôle.
+- **Lisibilité** : la ligne périodique existante (`LogAthenaBots`, sous
+  `debugLog` seulement, toutes les 20 s) garde sa phrase et ajoute
+  `buildstyle`, `engage`, `pieces`, `heal`, `buildfight`, `team` et
+  `protections` ; `cheat botsstatus <index|nom>` ajoute les mêmes champs
+  après l'objectif ; compteur `CustomTeamProtections` visible dans les deux.
+  Aucun nouveau flag, aucun canal supplémentaire, aucun spam.
+- **Preuves portables** : 120 000 protections d'équipier dans le test 100
+  bots (30 000 `protect-mate`, 30 000 `cover-downed`, 30 000
+  `cover-healing`, 30 000 `high-ground-spread`) et 60 000 casses de pièce
+  ennemie ; profils distincts : boîte 24/24, cône-édition 39/39, rush 37/37 ;
+  test portable final vert, tick moyen 0,0129 ms, p99 0,0180 ms, max 0,0651
+  ms, 0 report. Comportement en jeu non vérifié ici (aucun boot headless).

@@ -5364,7 +5364,7 @@ void FCoreAthenaBotController::Tick(float Now, float DeltaSeconds)
         }
     }
     StopEmote();
-    if (HarvestTarget.Get() && IsInCombat(Now))
+    if (HarvestTarget.Get() && IsInCombat(Now) && !bCustomTeamBreaking)
     {
         StopHarvesting();
     }
@@ -5447,6 +5447,7 @@ void FCoreAthenaBotController::Tick(float Now, float DeltaSeconds)
     if (CustomBots::IsEnabled())
     {
         CustomBotsShareTick(Now);
+        CustomBotsTeamBuildTick(Now, bHeadingForSafeZone);
     }
     // Never chase a focus or a last seen target that lies inside the storm while the bot is safe in the current circle.
     bool bCustomFocusInStorm = false;
@@ -5508,6 +5509,14 @@ void FCoreAthenaBotController::Tick(float Now, float DeltaSeconds)
         StopFiring();
         SetTargeting(false);
         Intent = L"build";
+    }
+    // CustomBots team break (v2.11.0): an enemy piece blocking a teammate or the bot's fire is broken with the existing
+    // pickaxe swing loop.
+    else if (CustomBots::IsEnabled() && CustomBotsTeamBreakTick(Now))
+    {
+        StopFiring();
+        SetTargeting(false);
+        Intent = L"team break";
     }
     // CustomBots utilities (survival.utilitiesEnabled): Rift-To-Go, Shield Bubble, Boogie Bomb, Grappler or Launch Pad
     // by situation.
@@ -5729,11 +5738,16 @@ void FCoreAthenaBotController::Tick(float Now, float DeltaSeconds)
             AFortPawn* Target = CurrentTarget.Get();
             UCharacterMovementComponent* Movement = MovementOf(Pawn, true);
             const FVector Velocity = Movement ? static_cast<FVector>(Movement->Velocity) : FVector();
-            UE_LOG(LogAthenaBots, Log, TEXT("Battle Royale bots: %s at (%.0f, %.0f, %.0f) %ss, speed %.0f (max %.0f), mode %d, style %d, %s: %.0f health, %.0f shield, %d weapons, holding %s (%d loaded), target %s%s, %d shots (%d the game's), %d searched, %d jumps, %d doors, %d reloads, %d weapon changes, %d heals (%d healing items), %d swings, %d/%d/%d materials, %d shots stopped by walls, %d goal changes, %d POIs reached, %d hunts, %d bots let be"), *BotName,
+            const CustomBots::FBuildStyle LogStyle = CustomBots::BuildStyleForBot(CustomBotsSeed);
+            const CustomBots::EBuildStyleRole LogRole = CustomBots::BuildStyleRole(LogStyle);
+            const CustomBots::FBuildStyleCombatProfile LogProfile = CustomBots::BuildStyleCombatProfile(LogRole, LogStyle.Seed);
+            UE_LOG(LogAthenaBots, Log, TEXT("Battle Royale bots: %s at (%.0f, %.0f, %.0f) %ss, speed %.0f (max %.0f), mode %d, style %d, %s: %.0f health, %.0f shield, %d weapons, holding %s (%d loaded), target %s%s, %d shots (%d the game's), %d searched, %d jumps, %d doors, %d reloads, %d weapon changes, %d heals (%d healing items), %d swings, %d/%d/%d materials, %d shots stopped by walls, %d goal changes, %d POIs reached, %d hunts, %d bots let be, buildstyle %s engage %.2f pieces %d heal %.0f buildfight %s team %s protections %d"), *BotName,
                 LastKnownPosition.X, LastKnownPosition.Y, LastKnownPosition.Z, Intent, Velocity.Size(), MaxSpeedOf(Movement), Movement ? static_cast<int32_t>(Movement->MovementMode) : -1, PawnMovementStyleOf(Pawn),
                 *(bPathFollowing ? FString::Printf(L"on a path (%d paths, %d failed)", PathRequests, PathFailures) : FString::Printf(L"steering (%d paths, %d failed, %s)", PathRequests, PathFailures, SteerReason)), Pawn->GetHealth(), Pawn->GetShield(),
                 WeaponList.Num(), EquippedWeapon.Get() ? *NameOf(WeaponDataOf(EquippedWeapon.Get())) : L"nothing",
-                EquippedWeapon.Get() ? WeaponAmmoOf(EquippedWeapon.Get(), 0) : 0, Target ? *NameOf(Target) : L"none", bHasVisualLineOfSightOnTarget ? L" (in sight)" : L"", ShotsFired, NativeShots, ContainersSearched, Jumps, DoorsOpened, Reloads, WeaponSwitches, Heals, Consumables.Num(), Swings, Materials[0], Materials[1], Materials[2], BlockedShots, GoalChanges, POIsVisited, Hunts, BotsIgnored);
+                EquippedWeapon.Get() ? WeaponAmmoOf(EquippedWeapon.Get(), 0) : 0, Target ? *NameOf(Target) : L"none", bHasVisualLineOfSightOnTarget ? L" (in sight)" : L"", ShotsFired, NativeShots, ContainersSearched, Jumps, DoorsOpened, Reloads, WeaponSwitches, Heals, Consumables.Num(), Swings, Materials[0], Materials[1], Materials[2], BlockedShots, GoalChanges, POIsVisited, Hunts, BotsIgnored,
+                CustomBots::BuildStyleRoleName(LogRole), LogProfile.EngageDistanceScale, LogProfile.PiecesBeforeShot, 40.0f + 10.0f * (LogProfile.HealShare / 0.60f),
+                CustomBots::BuildFightModeName(static_cast<CustomBots::EBuildFightMode>(CustomBuildFightMode)), CustomBots::TeamBuildSupportName(static_cast<CustomBots::ETeamBuildSupport>(CustomTeamSupport)), CustomTeamProtections);
         }
     }
 #endif
@@ -12590,6 +12604,7 @@ void FCoreAthenaBotController::StopHarvesting()
 {
     HarvestTarget = nullptr;
     bHarvestToUnstick = false;
+    bCustomTeamBreaking = false;
     if (bPickaxeEquipped && HasUsableWeapon())
     {
         EquipWeapon(BestWeaponIndex());
@@ -13982,7 +13997,14 @@ bool FCoreAthenaBotController::CustomBotsBuildFightTick(float Now, bool bHeading
     Combat.RushLevel = CustomBuildFightHeightLevel;
     Combat.MaxRushLevels = CustomBots::MaxBuildHeightLevels;
     const CustomBots::FBuildStyle LoopStyle = CustomBots::BuildStyleForBot(CustomBotsSeed);
-    const CustomBots::FBuildFightLoopDecision Loop = CustomBots::ChooseBuildFightLoop(LoopSituation, Combat, LoopStyle, Config.BuildFightTurtleHealth, Config.BuildFightTriggerDistance);
+    CustomBots::FBuildFightLoopDecision Loop = CustomBots::ChooseBuildFightLoop(LoopSituation, Combat, LoopStyle, Config.BuildFightTurtleHealth, Config.BuildFightTriggerDistance);
+    if (CustomTeamSupport == static_cast<uint8_t>(CustomBots::ETeamBuildSupport::HighGroundSpread)
+        && Loop.bBuildPiece && Loop.Mode != CustomBots::EBuildFightMode::Edit && Loop.Mode != CustomBots::EBuildFightMode::Repair)
+    {
+        // Two teammates on high ground keep opposite edges: the existing lateral wall takes the free side.
+        Loop.bSideWall = true;
+        Loop.SideWallOrientation = CustomTeamEdgeSide;
+    }
     CustomBuildFightMode = static_cast<uint8_t>(Loop.Mode);
     if (Loop.bOverheadCone)
     {
@@ -14758,6 +14780,350 @@ bool FCoreAthenaBotController::HasUsefulHealingItem() const
     }
     return false;
 #else
+    return false;
+#endif
+}
+
+void FCoreAthenaBotController::CustomBotsTeamBuildTick(float Now, bool bHeadingForSafeZone)
+{
+#if WITH_SERVER_CODE
+    AFortPlayerPawnAthena* Pawn = GetPawn();
+    CustomTeamSupport = static_cast<uint8_t>(CustomBots::ETeamBuildSupport::None);
+    if (!Pawn || !CustomBots::IsEnabled() || !Manager || Manager->GetTeamSize() <= 1 || State != ECoreAthenaBotState::Landed || Pawn->bIsDBNO
+        || Pawn->bIsDying || bCustomDriving || Pawn->bIsSkydiving || Pawn->bIsParachuteOpen || IsDanceStunned() || IsReviving() || bHeadingForSafeZone)
+    {
+        CustomTeamBreakPiece = nullptr;
+        return;
+    }
+    const FVector Location = LocationOf(Pawn);
+    FCoreAthenaBotController* MateBot = nullptr;
+    AFortPlayerPawnAthena* MatePlayer = nullptr;
+    AFortPlayerPawnAthena* MatePawn = nullptr;
+    float BestDistance = 1400.0f;
+    for (FCoreAthenaBotController* Mate : Manager->TeammatesOf(this))
+    {
+        if (!Mate || Mate == this || Mate->IsNativeGone() || !Mate->IsAlive())
+        {
+            continue;
+        }
+        AFortPlayerPawnAthena* const MateBotPawn = Mate->GetPawn();
+        if (!MateBotPawn || MateBotPawn->IsPendingKill() || MateBotPawn->bIsDying || (!Mate->IsDBNO() && MateBotPawn->IsDead()))
+        {
+            continue;
+        }
+        const float Distance = Dist2D(Location, LocationOf(MateBotPawn));
+        if (Distance < BestDistance)
+        {
+            BestDistance = Distance;
+            MateBot = Mate;
+            MatePlayer = nullptr;
+            MatePawn = MateBotPawn;
+        }
+    }
+    for (AFortPlayerPawnAthena* Player : Manager->PlayerTeammatesOf(this))
+    {
+        if (!Player || Player->IsPendingKill() || Player->bIsDying || (!Player->bIsDBNO && Player->IsDead()))
+        {
+            continue;
+        }
+        const float Distance = Dist2D(Location, LocationOf(Player));
+        if (Distance < BestDistance)
+        {
+            BestDistance = Distance;
+            MateBot = nullptr;
+            MatePlayer = Player;
+            MatePawn = Player;
+        }
+    }
+    if (!MatePawn)
+    {
+        CustomTeamBreakPiece = nullptr;
+        return;
+    }
+    const FVector MateLocation = LocationOf(MatePawn);
+    CustomBots::FTeamBuildSituation TeamSituation;
+    TeamSituation.bTeammateNearby = true;
+    TeamSituation.TeammateDistance = BestDistance;
+    TeamSituation.bTeammateDown = MateBot ? MateBot->IsDBNO() : (MatePlayer && MatePlayer->bIsDBNO);
+    TeamSituation.bTeammateHealing = MateBot ? MateBot->IsHealingNow() : false;
+    TeamSituation.bTeammateBuilding = MateBot ? MateBot->IsCustomBuildFightActive() : false;
+    TeamSituation.bSelfHighGround = CustomBuildFightHeightLevel > 0;
+    TeamSituation.bTeammateHighGround = MateBot ? MateBot->GetCustomBuildFightHeightLevel() > 0
+        : (TeamSituation.bSelfHighGround && FMath::Abs(Location.Z - MateLocation.Z) < 220.0f);
+    TeamSituation.bSameHighGroundCell = TeamSituation.bSelfHighGround && TeamSituation.bTeammateHighGround && CustomBots::SharesBuildCell(Location, MateLocation);
+    TeamSituation.bCanPay = GetMaterialCount() >= CustomBots::BuildPieceCost;
+    TeamSituation.MateEdgeSide = (MateBot ? (MateBot->GetCustomBotsSeed() & 1u) : (CustomBotsSeed & 1u)) ? 1 : 3;
+
+    AFortPawn* Threat = CurrentTarget.Get();
+    if (!Threat && MateBot)
+    {
+        Threat = MateBot->GetCurrentTarget();
+    }
+    if (Threat && (Threat->bIsDying || Threat->IsPendingKill() || Manager->TeamOfPawn(Threat) == Team || (bNativeBridge && CustomBots::IsEnabled() && IsKilledTarget(Threat))))
+    {
+        Threat = nullptr;
+    }
+    ABuildingSMActor* PieceMate = nullptr;
+    ABuildingSMActor* PieceSelf = nullptr;
+    if (Threat)
+    {
+        const FVector ThreatLocation = LocationOf(Threat);
+        TeamSituation.bThreatKnown = true;
+        TeamSituation.bThreatNearby = Dist2D(MateLocation, ThreatLocation) <= 1800.0f;
+        const FVector MateEye(MateLocation.X, MateLocation.Y, MateLocation.Z + 60.0f);
+        const FVector ThreatEye(ThreatLocation.X, ThreatLocation.Y, ThreatLocation.Z + 40.0f);
+        const FVector OwnEye(Location.X, Location.Y, Location.Z + 60.0f);
+        FVector Hit;
+        UObject* HitActor = nullptr;
+        UObject* HitComponent = nullptr;
+        bool bMateLineHit = UKismetSystemLibrary::LineTraceSingle(MatePawn, MateEye, ThreatEye, 0, false, true, Hit, HitActor, HitComponent);
+        ABuildingSMActor* const MateBlocker = HitActor ? Cast<ABuildingSMActor>(HitActor) : nullptr;
+        if (MateBlocker && MateBlocker->bPlayerPlaced && !MateBlocker->bDestroyed && !MateBlocker->IsPendingKill() && MateBlocker->GetClass())
+        {
+            const bool bEnemyPiece = static_cast<uint8_t>(MateBlocker->Team) != Team;
+            if (bEnemyPiece)
+            {
+                TeamSituation.bEnemyPieceBlocksMate = true;
+                PieceMate = MateBlocker;
+                const FString PieceClass = MateBlocker->GetClass()->GetName();
+                TeamSituation.bBlockingPieceIsCone = PieceClass.Contains(L"Roof");
+                TeamSituation.bBlockingPieceIsRamp = PieceClass.Contains(L"Stair");
+            }
+            else
+            {
+                TeamSituation.bMateHasCover = true;
+            }
+        }
+        TeamSituation.bMateWallWouldBlockLine = Threat != nullptr && !bMateLineHit;
+        UObject* OwnHitActor = nullptr;
+        bool bOwnLineHit = UKismetSystemLibrary::LineTraceSingle(Pawn, OwnEye, ThreatEye, 0, false, true, Hit, OwnHitActor, HitComponent);
+        ABuildingSMActor* const OwnBlocker = OwnHitActor ? Cast<ABuildingSMActor>(OwnHitActor) : nullptr;
+        if (OwnBlocker && OwnBlocker->bPlayerPlaced && !OwnBlocker->bDestroyed && !OwnBlocker->IsPendingKill() && OwnBlocker->GetClass()
+            && static_cast<uint8_t>(OwnBlocker->Team) != Team)
+        {
+            TeamSituation.bEnemyPieceBlocksSelf = true;
+            if (!PieceMate)
+            {
+                PieceSelf = OwnBlocker;
+                const FString PieceClass = OwnBlocker->GetClass()->GetName();
+                TeamSituation.bBlockingPieceIsCone = PieceClass.Contains(L"Roof");
+                TeamSituation.bBlockingPieceIsRamp = PieceClass.Contains(L"Stair");
+            }
+        }
+        TeamSituation.bOwnWallWouldBlockLine = Threat != nullptr && !bOwnLineHit;
+    }
+    ABuildingSMActor* const BreakingPiece = CustomTeamBreakPiece.Get();
+    if (Threat == nullptr && bCustomTeamBreaking && BreakingPiece && !BreakingPiece->bDestroyed && !BreakingPiece->IsPendingKill() && BreakingPiece->GetHealth() > 0.0f)
+    {
+        // Keep the running break while target memory dips between two fights; cover priorities below still win.
+        TeamSituation.bEnemyPieceBlocksSelf = true;
+        PieceSelf = BreakingPiece;
+        if (BreakingPiece->GetClass())
+        {
+            const FString PieceClass = BreakingPiece->GetClass()->GetName();
+            TeamSituation.bBlockingPieceIsCone = PieceClass.Contains(L"Roof");
+            TeamSituation.bBlockingPieceIsRamp = PieceClass.Contains(L"Stair");
+        }
+    }
+
+    const CustomBots::FBuildStyle Style = CustomBots::BuildStyleForBot(CustomBotsSeed);
+    const CustomBots::FTeamBuildDecision Decision = CustomBots::ChooseTeamBuildSupport(TeamSituation, Style.Seed);
+    CustomTeamSupport = static_cast<uint8_t>(Decision.Support);
+    CustomTeamEdgeSide = Decision.EdgeSide;
+    if (Decision.bBreakEnemyPiece)
+    {
+        ABuildingSMActor* const ChosenPiece = Decision.bMatePieceFirst && PieceMate ? PieceMate : (PieceSelf ? PieceSelf : PieceMate);
+        if (ChosenPiece)
+        {
+            CustomTeamBreakPiece = ChosenPiece;
+        }
+    }
+    else
+    {
+        CustomTeamBreakPiece = nullptr;
+    }
+    if (Decision.Support == CustomBots::ETeamBuildSupport::None)
+    {
+        return;
+    }
+    if (Decision.Support == CustomBots::ETeamBuildSupport::HighGroundSpread && Decision.bMoveToEdge)
+    {
+        const FVector BaseDir = Threat ? Direction2D(Location, LocationOf(Threat)) : RotateYaw(FVector(1.0f, 0.0f, 0.0f), FacingYaw);
+        const float SideSign = Decision.EdgeSide == 1 ? 1.0f : -1.0f;
+        if (BaseDir.SizeSquared() > 0.01f)
+        {
+            Pawn->AddMovementInput(FVector(-BaseDir.Y * SideSign, BaseDir.X * SideSign, 0.0f), 0.75f, false);
+        }
+    }
+    if (!Decision.bBuildPiece)
+    {
+        return;
+    }
+    const bool bCoverMate = Decision.Support == CustomBots::ETeamBuildSupport::CoverDowned || Decision.Support == CustomBots::ETeamBuildSupport::CoverHealing;
+    if (bCoverMate)
+    {
+        if (CustomBuildFightTarget.Get() || bCustomBuildFightQueue)
+        {
+            CustomBotsResetBuildFight();
+        }
+        if (BuildQueue.Descriptors.Num() > 0)
+        {
+            ClearBuildingQueue();
+        }
+    }
+    else if (IsCustomBuildFightActive() || BuildQueue.Descriptors.Num() > 0)
+    {
+        // Own fight or an existing queue keeps priority; the team piece waits for the next free beat.
+        return;
+    }
+    if (Now < NextCustomTeamBuildAt)
+    {
+        return;
+    }
+    const FVector Towards = Threat ? LocationOf(Threat) : MateLocation;
+    const FVector Way = Direction2D(Location, Towards);
+    const int32_t Forward = FMath::Abs(Way.X) >= FMath::Abs(Way.Y) ? (Way.X >= 0.0f ? 0 : 2) : (Way.Y >= 0.0f ? 1 : 3);
+    int32_t ForwardX = 0;
+    int32_t ForwardY = 0;
+    int32_t RightX = 0;
+    int32_t RightY = 0;
+    GridAxis(Forward, ForwardX, ForwardY);
+    GridAxis(Forward + 1, RightX, RightY);
+    const FVector Delta = MateLocation - Location;
+    const int32_t MateForward = FMath::RoundToInt((Delta.X * static_cast<float>(ForwardX) + Delta.Y * static_cast<float>(ForwardY)) / BuildingCellSize);
+    const int32_t MateRight = FMath::RoundToInt((Delta.X * static_cast<float>(RightX) + Delta.Y * static_cast<float>(RightY)) / BuildingCellSize);
+    TArray<FCoreAthenaBotBuildDescriptor> Descriptors;
+    const auto AddPiece = [&Descriptors](int32_t ForwardCells, int32_t RightCells, int32_t Level, ECoreOrientedConstructionBuildingType Type)
+    {
+        FCoreAthenaBotBuildDescriptor Piece;
+        Piece.Location[0] = ForwardCells;
+        Piece.Location[1] = RightCells;
+        Piece.Location[2] = Level;
+        Piece.BuildingType = Type;
+        Descriptors.Add(Piece);
+    };
+    if (Decision.bSpreadEdge)
+    {
+        if (Decision.bUseCone)
+        {
+            AddPiece(0, 0, 1, ECoreOrientedConstructionBuildingType::Roof);
+        }
+        if (Decision.bUseEdgeWall)
+        {
+            AddPiece(0, 0, 0, Decision.EdgeSide == 1 ? ECoreOrientedConstructionBuildingType::WallRight : ECoreOrientedConstructionBuildingType::WallLeft);
+        }
+    }
+    else if (Decision.bUseBox)
+    {
+        AddPiece(MateForward, MateRight, 0, ECoreOrientedConstructionBuildingType::WallForward);
+        AddPiece(MateForward, MateRight, 0, ECoreOrientedConstructionBuildingType::WallRight);
+        AddPiece(MateForward, MateRight, 0, ECoreOrientedConstructionBuildingType::WallBack);
+        AddPiece(MateForward, MateRight, 0, ECoreOrientedConstructionBuildingType::WallLeft);
+        AddPiece(MateForward, MateRight, 1, ECoreOrientedConstructionBuildingType::Roof);
+    }
+    else if (Decision.bUseCone)
+    {
+        AddPiece(MateForward, MateRight, 1, ECoreOrientedConstructionBuildingType::Roof);
+    }
+    else
+    {
+        AddPiece(MateForward, MateRight, 0, ECoreOrientedConstructionBuildingType::WallForward);
+    }
+    if (Descriptors.Num() == 0)
+    {
+        return;
+    }
+    const wchar_t* const Reason = Decision.Support == CustomBots::ETeamBuildSupport::CoverDowned ? L"a downed teammate cover"
+        : Decision.Support == CustomBots::ETeamBuildSupport::CoverHealing ? L"a healing teammate cover"
+        : Decision.Support == CustomBots::ETeamBuildSupport::HighGroundSpread ? L"a shared high-ground edge" : L"a teammate protection";
+    const FCoreAthenaBotBuildingSkills& Skills = AIBotSkills.Building;
+    if (StartBuildingQueue(Now, Towards, Descriptors, FMath::Max(Skills.InitialBuildDelay, 0.05f), FMath::Max(Skills.SamePieceBuildDelay, 0.10f), Skills.SamePieceBuildDelayRandomDeviation,
+            FMath::Max(Skills.DifferentPieceBuildDelay, 0.10f), Skills.DifferentPieceBuildDelayRandomDeviation, Reason, false))
+    {
+        ++CustomTeamProtections;
+        NextCustomTeamBuildAt = Now + 0.8f;
+        static int32_t LoggedTeamBuilds = 0;
+        if (LoggedTeamBuilds++ < 18)
+        {
+            const int32_t Walls = static_cast<int32_t>(Algo::CountIf(BuildQueue.Descriptors, [](const FCoreAthenaBotBuildDescriptor& Descriptor) { return IsWallPiece(Descriptor.BuildingType); }));
+            const bool bCone = Algo::AnyOf(BuildQueue.Descriptors, [](const FCoreAthenaBotBuildDescriptor& Descriptor) { return Descriptor.BuildingType == ECoreOrientedConstructionBuildingType::Roof || Descriptor.BuildingType == ECoreOrientedConstructionBuildingType::FlatRoof; });
+            UE_LOG(LogAthenaBots, Log, TEXT("Battle Royale bots: %s builds %s: %d walls%s"), *BotName, Reason, Walls, bCone ? L", a cone" : L"");
+        }
+    }
+    else
+    {
+        NextCustomTeamBuildAt = Now + 0.25f;
+    }
+#else
+    (void)Now;
+    (void)bHeadingForSafeZone;
+#endif
+}
+
+bool FCoreAthenaBotController::CustomBotsTeamBreakTick(float Now)
+{
+#if WITH_SERVER_CODE
+    AFortPlayerPawnAthena* Pawn = GetPawn();
+    ABuildingSMActor* Piece = CustomTeamBreakPiece.Get();
+    if (!Pawn || !CustomBots::IsEnabled() || State != ECoreAthenaBotState::Landed || Pawn->bIsDBNO || Pawn->bIsDying || Pawn->bIsSkydiving || Pawn->bIsParachuteOpen
+        || IsDanceStunned() || CustomTeamSupport != static_cast<uint8_t>(CustomBots::ETeamBuildSupport::BreakEnemyPiece))
+    {
+        if (bCustomTeamBreaking)
+        {
+            StopHarvesting();
+        }
+        return false;
+    }
+    if (!Piece || Piece->bDestroyed || Piece->IsPendingKill() || Piece->GetHealth() <= 0.0f)
+    {
+        CustomTeamBreakPiece = nullptr;
+        if (bCustomTeamBreaking)
+        {
+            StopHarvesting();
+        }
+        return false;
+    }
+    const FVector Location = LocationOf(Pawn);
+    const FVector PieceLocation = LocationOf(Piece);
+    if (Dist2D(Location, PieceLocation) > 1800.0f || FMath::Abs(Location.Z - PieceLocation.Z) > 500.0f)
+    {
+        if (bCustomTeamBreaking)
+        {
+            StopHarvesting();
+        }
+        return false;
+    }
+    if (!bCustomTeamBreaking || HarvestTarget.Get() != Piece)
+    {
+        FVector Hit;
+        UObject* HitActor = nullptr;
+        UObject* HitComponent = nullptr;
+        const FVector Eye(Location.X, Location.Y, Location.Z + 60.0f);
+        const FVector Aim(PieceLocation.X, PieceLocation.Y, PieceLocation.Z + 40.0f);
+        if (UKismetSystemLibrary::LineTraceSingle(Pawn, Eye, Aim, 0, false, true, Hit, HitActor, HitComponent) && HitActor == reinterpret_cast<UObject*>(Piece))
+        {
+            HarvestPoint = Hit;
+        }
+        else
+        {
+            HarvestPoint = FVector(PieceLocation.X, PieceLocation.Y, FMath::Clamp(Location.Z + 20.0f, PieceLocation.Z - 100.0f, PieceLocation.Z + 100.0f));
+        }
+        HarvestTarget = Piece;
+        HarvestTargetTime = Now;
+        bCustomTeamBreaking = true;
+    }
+    const bool bBreaking = Harvest(Now);
+    if (!bBreaking)
+    {
+        if (bCustomTeamBreaking)
+        {
+            StopHarvesting();
+        }
+        CustomTeamBreakPiece = nullptr;
+    }
+    return bBreaking;
+#else
+    (void)Now;
     return false;
 #endif
 }
@@ -16834,7 +17200,7 @@ bool FCoreAthenaBotController::Harvest(float Now)
     const bool bNeedsHarvest = CustomBots::IsEnabled()
         ? CustomBots::NeedsMaterials(Materials[0], Materials[1], Materials[2], HarvestCap, 30, IsInCombat(Now), bHeadingForSafeZone)
         : !CustomBots::ShouldHarvestInMotion(Total, HarvestCap, IsInCombat(Now), bHeadingForSafeZone);
-    if (IsInCombat(Now) || (!bHarvestToUnstick && !bNeedsHarvest))
+    if ((IsInCombat(Now) && !bCustomTeamBreaking) || (!bHarvestToUnstick && !bCustomTeamBreaking && !bNeedsHarvest))
     {
         if (Target)
         {
@@ -16942,7 +17308,7 @@ bool FCoreAthenaBotController::Harvest(float Now)
         HarvestTarget = Target;
         HarvestTargetTime = Now;
     }
-    if (Now - HarvestTargetTime > (bHarvestToUnstick ? 30.0f : 20.0f))
+    if (Now - HarvestTargetTime > (bCustomTeamBreaking ? 6.0f : bHarvestToUnstick ? 30.0f : 20.0f))
     {
         MarkUnreachable(Target);
         StopHarvesting();

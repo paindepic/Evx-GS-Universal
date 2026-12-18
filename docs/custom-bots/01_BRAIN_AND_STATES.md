@@ -897,7 +897,14 @@ Intégration des exécuteurs (mise à jour) :
   d'angle (`bSeekAngle`), la fenêtre d'attaque (`bAttackWindow`), la poursuite
   (`bPursue`), la défense de hauteur (`bHoldHeight`) et la sortie propre
   (`bDisengage`, `ExitReason`) sans nouveau style ni nouvelle file ; les logs
-  de debug par pattern restent retirés ;
+  de debug par pattern restent retirés ; en v2.11.0, `BuildStyleCombatProfile`
+  varie le profil par la graine existante du bot dans les bornes du rôle,
+  `ChooseTeamBuildSupport` et les pures d'équipe couvrent l'équipier à terre
+  ou en soin, l'équipier en combat de construction, la pièce ennemie bloquante
+  et la hauteur partagée, `CustomBotsTeamBuildTick` réutilise la file de poses
+  et `CustomBotsTeamBreakTick` la boucle de pioche existante, et les logs
+  périodiques comme `cheat botsstatus` affichent style, profil, mode,
+  support d'équipe et nombre de protections (docs 03, 05, 06) ;
 - **réaction aux joueurs, tirs et bruit (v1.8.0)** : tirs captés par les
   délégués natifs `OnWeaponEquippedDelegate` / `OnLocalAmmoChanged` et par le
   balayage `AmmoCount` de secours, bruits de pas lus dans `NoiseEvents`,

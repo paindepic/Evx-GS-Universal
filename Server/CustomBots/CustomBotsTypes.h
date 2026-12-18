@@ -142,6 +142,14 @@ namespace CustomBots
         int32_t ObjectiveProgress = 0;
         int32_t ObjectiveTarget = 0;
         bool bObjectiveComplete = false;
+        // Buildfight style, per-bot profile and team support (v2.11.0).
+        uint8_t BuildStyleRole = 0;
+        float EngageDistanceScale = 1.0f;
+        int32_t PiecesBeforeShot = 0;
+        float HealThreshold = 0.0f;
+        uint8_t BuildFightMode = 0;
+        uint8_t TeamSupport = 0;
+        int32_t TeamProtections = 0;
     };
     FString FormatBotStatusLine(const FBotStatus& Status);
 

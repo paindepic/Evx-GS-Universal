@@ -1843,20 +1843,47 @@ namespace
             && std::wstring(BuildFightExitReasonName(EBuildFightExitReason::OutOfReach)) == L"out-of-reach"
             && std::wstring(BuildFightExitReasonName(EBuildFightExitReason::ThirdParty)) == L"third-party"
             && std::wstring(BuildFightExitReasonName(EBuildFightExitReason::None)) == L"none", "exit reason names", __LINE__);
-        const FBuildStyleCombatProfile BoxProfile = BuildStyleCombatProfile(EBuildStyleRole::Box);
-        const FBuildStyleCombatProfile ConeProfile = BuildStyleCombatProfile(EBuildStyleRole::ConeEdit);
-        const FBuildStyleCombatProfile RushProfile = BuildStyleCombatProfile(EBuildStyleRole::Rush);
+        const FBuildStyleCombatProfile BoxProfile = BuildStyleCombatProfile(EBuildStyleRole::Box, 0x1111u);
+        const FBuildStyleCombatProfile ConeProfile = BuildStyleCombatProfile(EBuildStyleRole::ConeEdit, 0x2222u);
+        const FBuildStyleCombatProfile RushProfile = BuildStyleCombatProfile(EBuildStyleRole::Rush, 0x3333u);
         Check(BoxProfile.Role == EBuildStyleRole::Box && ConeProfile.Role == EBuildStyleRole::ConeEdit && RushProfile.Role == EBuildStyleRole::Rush,
             "profile keeps its style role", __LINE__);
         Check(BoxProfile.EngageDistanceScale < ConeProfile.EngageDistanceScale && ConeProfile.EngageDistanceScale < RushProfile.EngageDistanceScale
-            && Near(BoxProfile.EngageDistanceScale, 0.85f) && Near(ConeProfile.EngageDistanceScale, 1.00f) && Near(RushProfile.EngageDistanceScale, 1.15f),
-            "profile engagement distance grows from prudent to aggressive", __LINE__);
-        Check(BoxProfile.PiecesBeforeShot == 3 && ConeProfile.PiecesBeforeShot == 2 && RushProfile.PiecesBeforeShot == 1,
-            "profile pieces before first shot 3, 2, 1", __LINE__);
-        Check(BoxProfile.DefenseShare > ConeProfile.DefenseShare && ConeProfile.DefenseShare > RushProfile.DefenseShare,
-            "profile defense share is ordered box, cone-edit, rush", __LINE__);
-        Check(BoxProfile.HealShare > ConeProfile.HealShare && ConeProfile.HealShare > RushProfile.HealShare,
-            "profile heal share is ordered box, cone-edit, rush", __LINE__);
+            && BoxProfile.EngageDistanceScale >= 0.82f && BoxProfile.EngageDistanceScale <= 0.88f
+            && ConeProfile.EngageDistanceScale >= 0.97f && ConeProfile.EngageDistanceScale <= 1.03f
+            && RushProfile.EngageDistanceScale >= 1.12f && RushProfile.EngageDistanceScale <= 1.18f,
+            "profile engagement distance grows from prudent to aggressive inside role bounds", __LINE__);
+        Check(BoxProfile.PiecesBeforeShot >= 3 && BoxProfile.PiecesBeforeShot <= 4 && ConeProfile.PiecesBeforeShot >= 2 && ConeProfile.PiecesBeforeShot <= 3
+            && RushProfile.PiecesBeforeShot >= 1 && RushProfile.PiecesBeforeShot <= 2, "profile pieces before first shot stay in role bounds", __LINE__);
+        Check(BoxProfile.DefenseShare > ConeProfile.DefenseShare && ConeProfile.DefenseShare > RushProfile.DefenseShare
+            && BoxProfile.HealShare > ConeProfile.HealShare && ConeProfile.HealShare > RushProfile.HealShare,
+            "profile defense and heal shares stay ordered box, cone-edit, rush", __LINE__);
+        int32_t DistinctBoxProfiles = 0;
+        uint64_t SeenBoxEngage = 0xFFFFFFFFFFFFFFFFull;
+        for (uint32_t Sample = 0; Sample < 64; ++Sample)
+        {
+            const uint32_t Seed = 0xB07u + Sample * 0x9E3779B9u;
+            const FBuildStyleCombatProfile A = BuildStyleCombatProfile(EBuildStyleRole::Box, Seed);
+            const FBuildStyleCombatProfile B = BuildStyleCombatProfile(EBuildStyleRole::Box, Seed);
+            Check(A.EngageDistanceScale == B.EngageDistanceScale && A.PiecesBeforeShot == B.PiecesBeforeShot && A.HealShare == B.HealShare && A.DefenseShare == B.DefenseShare,
+                "bot profile is reproducible from its seed", __LINE__);
+            Check(A.EngageDistanceScale >= 0.82f && A.EngageDistanceScale <= 0.88f && A.PiecesBeforeShot >= 3 && A.PiecesBeforeShot <= 4
+                && A.HealShare >= 0.56f && A.HealShare <= 0.64f && A.DefenseShare >= 0.66f && A.DefenseShare <= 0.74f,
+                "bot profile stays inside its role bounds", __LINE__);
+            const uint64_t Quantized = static_cast<uint64_t>(A.EngageDistanceScale * 1000.0f) * 100000ull + static_cast<uint64_t>(A.PiecesBeforeShot) * 10000ull
+                + static_cast<uint64_t>(A.HealShare * 1000.0f);
+            if (Quantized != SeenBoxEngage)
+            {
+                SeenBoxEngage = Quantized;
+                ++DistinctBoxProfiles;
+            }
+        }
+        Check(DistinctBoxProfiles >= 16, "same role bots get distinct stable profiles", __LINE__);
+        const FBuildStyleCombatProfile LowSeed = BuildStyleCombatProfile(EBuildStyleRole::ConeEdit, 0x00000001u);
+        const FBuildStyleCombatProfile HighSeed = BuildStyleCombatProfile(EBuildStyleRole::ConeEdit, 0xFFFFFFFEu);
+        Check(LowSeed.EngageDistanceScale >= 0.97f && HighSeed.EngageDistanceScale <= 1.03f
+            && (LowSeed.EngageDistanceScale != HighSeed.EngageDistanceScale || LowSeed.PiecesBeforeShot != HighSeed.PiecesBeforeShot || LowSeed.HealShare != HighSeed.HealShare),
+            "cone-edit variation is bounded and distinguishable by seed", __LINE__);
 
         FBuildStyle BoxStyle;
         FBuildStyle RushStyle;
@@ -1962,7 +1989,7 @@ namespace
         Check(WindowLoop.Mode == EBuildFightMode::Edit && WindowLoop.bAttackWindow && !WindowLoop.bShoot && WindowLoop.bBuildPiece
             && WindowLoop.Pattern != EBuildPatternKind::WallWindowEdit,
             "attack window places the missing style pieces before the first shot", __LINE__);
-        WindowMemory.PiecesPlaced = 2;
+        WindowMemory.PiecesPlaced = BuildStyleCombatProfile(EBuildStyleRole::ConeEdit, ConeStyle.Seed).PiecesBeforeShot;
         WindowLoop = ChooseBuildFightLoop(Base, WindowMemory, ConeStyle, 25.0f, 4500.0f);
         Check(WindowLoop.bAttackWindow && WindowLoop.bShoot && !WindowLoop.bBuildPiece,
             "attack window fires as soon as the style pieces are placed", __LINE__);
@@ -2068,7 +2095,7 @@ namespace
         for (const FBuildStyle& Candidate : { BoxStyle, ConeStyle, RushStyle })
         {
             const EBuildStyleRole Role = BuildStyleRole(Candidate);
-            const int32_t Needed = BuildStyleCombatProfile(Role).PiecesBeforeShot;
+            const int32_t Needed = BuildStyleCombatProfile(Role, Candidate.Seed).PiecesBeforeShot;
             FBuildFightSituation First = Base;
             First.EnemyDistance = 1200.0f;
             FBuildFightCombatState FirstMemory;
@@ -2092,7 +2119,7 @@ namespace
             Check(ChooseBuildFightMode(Far, FarMemory, BoxStyle, 25.0f, 4500.0f) == EBuildFightMode::None, "prudent box engages closer than the trigger", __LINE__);
             Check(ChooseBuildFightMode(Far, FarMemory, ConeStyle, 25.0f, 4500.0f) != EBuildFightMode::None, "balanced cone/edit engages at the trigger", __LINE__);
             Check(ChooseBuildFightMode(Far, FarMemory, RushStyle, 25.0f, 4500.0f) != EBuildFightMode::None, "aggressive rush engages farther", __LINE__);
-            Far.EnemyDistance = 5200.0f;
+            Far.EnemyDistance = 5400.0f;
             Check(ChooseBuildFightMode(Far, FarMemory, RushStyle, 25.0f, 4500.0f) == EBuildFightMode::None, "rush reach stays bounded", __LINE__);
             Check(ChooseBuildFightMode(Far, FarMemory, ConeStyle, 25.0f, 4500.0f) == EBuildFightMode::None, "cone/edit reach stays at the trigger", __LINE__);
         }
@@ -2273,6 +2300,122 @@ namespace
             const FBuildFightLoopDecision UnbuiltLoop = ChooseBuildFightLoop(Ally, AllyMemory, RushStyle, 25.0f, 4500.0f);
             Check(!UnbuiltLoop.bShoot && UnbuiltLoop.bBuildPiece, "no first shot before the style pieces without blocking construction", __LINE__);
         }
+
+        // 8. Team support (v2.11.0): duo protection, downed/healing cover, blocking piece break and high-ground spread.
+        Check(static_cast<int32_t>(ETeamBuildSupport::Count) == 6, "team support count", __LINE__);
+        Check(std::wstring(TeamBuildSupportName(ETeamBuildSupport::CoverDowned)) == L"cover-downed"
+            && std::wstring(TeamBuildSupportName(ETeamBuildSupport::CoverHealing)) == L"cover-healing"
+            && std::wstring(TeamBuildSupportName(ETeamBuildSupport::ProtectMate)) == L"protect-mate"
+            && std::wstring(TeamBuildSupportName(ETeamBuildSupport::BreakEnemyPiece)) == L"break-enemy-piece"
+            && std::wstring(TeamBuildSupportName(ETeamBuildSupport::HighGroundSpread)) == L"high-ground-spread"
+            && std::wstring(TeamBuildSupportName(ETeamBuildSupport::None)) == L"none", "team support names", __LINE__);
+        FTeamBuildSituation TeamBase;
+        TeamBase.bTeammateNearby = true;
+        TeamBase.TeammateDistance = 500.0f;
+        TeamBase.bTeammateBuilding = true;
+        TeamBase.bCanPay = true;
+        TeamBase.bThreatKnown = true;
+        TeamBase.bThreatNearby = true;
+        TeamBase.MateEdgeSide = 1;
+        const FTeamBuildDecision ProtectWall = ChooseTeamBuildSupport(TeamBase, 0x55u);
+        Check(ProtectWall.Support == ETeamBuildSupport::ProtectMate && ProtectWall.bBuildPiece && ProtectWall.bProtectThreatSide
+            && ProtectWall.Pattern == EBuildPatternKind::SimpleWall && !ProtectWall.bUseCone && !ProtectWall.bAvoidMateLine,
+            "duo protection: wall on the threat side when the mate line stays open", __LINE__);
+        FTeamBuildSituation TeamBlocked = TeamBase;
+        TeamBlocked.bMateWallWouldBlockLine = true;
+        const FTeamBuildDecision ProtectCone = ChooseTeamBuildSupport(TeamBlocked, 0x55u);
+        Check(ProtectCone.Support == ETeamBuildSupport::ProtectMate && ProtectCone.bBuildPiece && ProtectCone.bUseCone
+            && ProtectCone.Pattern == EBuildPatternKind::ConeOnSelf && ProtectCone.bAvoidMateLine, "duo protection: cone avoids the mate firing line", __LINE__);
+        FTeamBuildSituation TeamOwnLine = TeamBase;
+        TeamOwnLine.bOwnWallWouldBlockLine = true;
+        Check(ChooseTeamBuildSupport(TeamOwnLine, 0x55u).bUseCone, "duo protection: cone also avoids the bot own fire line", __LINE__);
+        FTeamBuildSituation TeamNoThreat = TeamBase;
+        TeamNoThreat.bThreatKnown = false;
+        TeamNoThreat.bThreatNearby = false;
+        const FTeamBuildDecision ProtectConeUnknown = ChooseTeamBuildSupport(TeamNoThreat, 0x55u);
+        Check(ProtectConeUnknown.Support == ETeamBuildSupport::ProtectMate && ProtectConeUnknown.bUseCone && ProtectConeUnknown.bBuildPiece,
+            "duo protection: cone when the threat is unknown", __LINE__);
+        FTeamBuildSituation TeamNoMaterial = TeamBase;
+        TeamNoMaterial.bCanPay = false;
+        const FTeamBuildDecision ProtectBroke = ChooseTeamBuildSupport(TeamNoMaterial, 0x55u);
+        Check(ProtectBroke.Support == ETeamBuildSupport::ProtectMate && !ProtectBroke.bBuildPiece, "duo protection: no piece without material", __LINE__);
+        FTeamBuildSituation TeamCovered = TeamBase;
+        TeamCovered.bMateHasCover = true;
+        Check(!ChooseTeamBuildSupport(TeamCovered, 0x55u).bBuildPiece, "duo protection: no piece when the mate already has cover", __LINE__);
+        FTeamBuildSituation MateDown = TeamBase;
+        MateDown.bTeammateBuilding = false;
+        MateDown.bTeammateDown = true;
+        const FTeamBuildDecision DownBox = ChooseTeamBuildSupport(MateDown, 0x55u);
+        Check(DownBox.Support == ETeamBuildSupport::CoverDowned && DownBox.bBuildPiece && DownBox.bUseBox && DownBox.bProtectThreatSide
+            && DownBox.Pattern == EBuildPatternKind::RetreatBox, "downed mate under threat: box cover first", __LINE__);
+        MateDown.bThreatNearby = false;
+        MateDown.bThreatKnown = false;
+        const FTeamBuildDecision DownCone = ChooseTeamBuildSupport(MateDown, 0x55u);
+        Check(DownCone.Support == ETeamBuildSupport::CoverDowned && DownCone.bBuildPiece && DownCone.bUseCone && DownCone.bAvoidMateLine
+            && DownCone.Pattern == EBuildPatternKind::ConeOnSelf, "downed mate without threat: cone cover", __LINE__);
+        MateDown.bMateHasCover = true;
+        Check(!ChooseTeamBuildSupport(MateDown, 0x55u).bBuildPiece, "downed mate under cover: revive can run", __LINE__);
+        MateDown.bMateHasCover = false;
+        MateDown.bThreatKnown = true;
+        MateDown.bMateWallWouldBlockLine = false;
+        MateDown.bOwnWallWouldBlockLine = false;
+        const FTeamBuildDecision DownWall = ChooseTeamBuildSupport(MateDown, 0x55u);
+        Check(DownWall.Support == ETeamBuildSupport::CoverDowned && DownWall.Pattern == EBuildPatternKind::SimpleWall && !DownWall.bUseCone,
+            "downed mate with known threat and clear line: wall cover", __LINE__);
+        FTeamBuildSituation MateHealing = TeamBase;
+        MateHealing.bTeammateBuilding = false;
+        MateHealing.bTeammateHealing = true;
+        const FTeamBuildDecision HealBox = ChooseTeamBuildSupport(MateHealing, 0x55u);
+        Check(HealBox.Support == ETeamBuildSupport::CoverHealing && HealBox.bBuildPiece && HealBox.bUseBox, "healing mate under threat: box cover first", __LINE__);
+        MateHealing.bThreatNearby = false;
+        MateHealing.bThreatKnown = false;
+        const FTeamBuildDecision HealCone = ChooseTeamBuildSupport(MateHealing, 0x55u);
+        Check(HealCone.Support == ETeamBuildSupport::CoverHealing && HealCone.bUseCone && HealCone.bAvoidMateLine, "healing mate without threat: cone cover", __LINE__);
+        FTeamBuildSituation BreakMate = TeamBase;
+        BreakMate.bEnemyPieceBlocksMate = true;
+        BreakMate.bBlockingPieceIsCone = true;
+        const FTeamBuildDecision BreakCone = ChooseTeamBuildSupport(BreakMate, 0x55u);
+        Check(BreakCone.Support == ETeamBuildSupport::BreakEnemyPiece && BreakCone.bBreakEnemyPiece && BreakCone.bMatePieceFirst
+            && BreakCone.Pattern == EBuildPatternKind::EnemyConeEdit, "enemy cone blocking the mate is broken first", __LINE__);
+        BreakMate.bEnemyPieceBlocksMate = false;
+        BreakMate.bEnemyPieceBlocksSelf = true;
+        BreakMate.bBlockingPieceIsCone = false;
+        BreakMate.bBlockingPieceIsRamp = true;
+        const FTeamBuildDecision BreakRamp = ChooseTeamBuildSupport(BreakMate, 0x55u);
+        Check(BreakRamp.Support == ETeamBuildSupport::BreakEnemyPiece && BreakRamp.bBreakEnemyPiece && !BreakRamp.bMatePieceFirst
+            && BreakRamp.Pattern == EBuildPatternKind::EnemyRampEdit, "enemy ramp blocking the bot fire is broken second", __LINE__);
+        BreakMate.bBlockingPieceIsRamp = false;
+        Check(ChooseTeamBuildSupport(BreakMate, 0x55u).Pattern == EBuildPatternKind::WallWindowEdit, "enemy wall blocking the fire targets a wall window", __LINE__);
+        FTeamBuildSituation HighGroundTeam;
+        HighGroundTeam.bTeammateNearby = true;
+        HighGroundTeam.TeammateDistance = 120.0f;
+        HighGroundTeam.bSelfHighGround = true;
+        HighGroundTeam.bTeammateHighGround = true;
+        HighGroundTeam.bSameHighGroundCell = true;
+        HighGroundTeam.bCanPay = true;
+        HighGroundTeam.MateEdgeSide = 1;
+        const FTeamBuildDecision SpreadEven = ChooseTeamBuildSupport(HighGroundTeam, 0x00u);
+        HighGroundTeam.MateEdgeSide = 3;
+        const FTeamBuildDecision SpreadMate = ChooseTeamBuildSupport(HighGroundTeam, 0x00u);
+        Check(SpreadEven.Support == ETeamBuildSupport::HighGroundSpread && SpreadEven.EdgeSide == 3 && SpreadMate.EdgeSide == 1
+            && SpreadEven.bSpreadEdge && SpreadEven.bMoveToEdge && SpreadEven.bUseEdgeWall && SpreadEven.bUseCone && SpreadEven.bBuildPiece,
+            "two high-ground mates split opposite edges with cone and edge wall", __LINE__);
+        HighGroundTeam.MateEdgeSide = 1;
+        const FTeamBuildDecision SpreadOdd = ChooseTeamBuildSupport(HighGroundTeam, 0x02u);
+        Check(SpreadOdd.Support == ETeamBuildSupport::HighGroundSpread && SpreadOdd.EdgeSide == 3 && !SpreadOdd.bUseCone && SpreadOdd.bUseEdgeWall && SpreadOdd.bBuildPiece,
+            "high-ground cone duty is distributed between the two bots", __LINE__);
+        HighGroundTeam.bCanPay = false;
+        const FTeamBuildDecision SpreadBroke = ChooseTeamBuildSupport(HighGroundTeam, 0x00u);
+        Check(SpreadBroke.Support == ETeamBuildSupport::HighGroundSpread && SpreadBroke.bMoveToEdge && !SpreadBroke.bBuildPiece && !SpreadBroke.bUseCone && !SpreadBroke.bUseEdgeWall,
+            "high-ground spread moves to the free edge without material", __LINE__);
+        HighGroundTeam.bCanPay = true;
+        HighGroundTeam.bSameHighGroundCell = false;
+        HighGroundTeam.TeammateDistance = 500.0f;
+        HighGroundTeam.bTeammateBuilding = true;
+        Check(ChooseTeamBuildSupport(HighGroundTeam, 0x00u).Support == ETeamBuildSupport::ProtectMate, "distant high-ground mates keep normal duo protection", __LINE__);
+        FTeamBuildSituation NoMate;
+        const FTeamBuildDecision Alone = ChooseTeamBuildSupport(NoMate, 0x55u);
+        Check(Alone.Support == ETeamBuildSupport::None && !Alone.bBuildPiece && !Alone.bBreakEnemyPiece, "no nearby mate: no team action", __LINE__);
     }
 
     void TestLoad100Bots()
@@ -2286,6 +2429,7 @@ namespace
             uint32_t Seed = 0;
             int32_t Counter = 0;
             FBuildStyle Style;
+            uint64_t ProfileSignature = 0;
             FBrainMemory Memory;
             FBotSnapshot Snapshot;
         };
@@ -2296,15 +2440,41 @@ namespace
         int32_t RoleDefense[3] = {};
         int32_t RoleHeal[3] = {};
         int32_t RoleShots[3] = {};
+        int32_t RoleDistinctProfiles[3] = {};
+        int32_t TeamProtections = 0;
+        int32_t TeamProtectMate = 0;
+        int32_t TeamCoverDowned = 0;
+        int32_t TeamCoverHealing = 0;
+        int32_t TeamHighGround = 0;
+        int32_t TeamBreaks = 0;
         for (int32_t Bot = 0; Bot < Bots; ++Bot)
         {
             Load[Bot].Seed = BuildSeedForBot(Bot, 0x5EED0000u);
             Load[Bot].Style = BuildStyleForBot(Load[Bot].Seed);
+            const int32_t RoleIndex = static_cast<int32_t>(BuildStyleRole(Load[Bot].Style));
+            const FBuildStyleCombatProfile Profile = BuildStyleCombatProfile(static_cast<EBuildStyleRole>(RoleIndex), Load[Bot].Style.Seed);
+            Load[Bot].ProfileSignature = static_cast<uint64_t>(Profile.EngageDistanceScale * 1000.0f) * 100000000ull
+                + static_cast<uint64_t>(Profile.PiecesBeforeShot) * 10000000ull + static_cast<uint64_t>(Profile.DefenseShare * 10000.0f) * 100ull
+                + static_cast<uint64_t>(Profile.HealShare * 10000.0f);
+            bool bNewProfile = true;
+            for (int32_t Other = 0; Other < Bot; ++Other)
+            {
+                if (static_cast<int32_t>(BuildStyleRole(Load[Other].Style)) == RoleIndex && Load[Other].ProfileSignature == Load[Bot].ProfileSignature)
+                {
+                    bNewProfile = false;
+                    break;
+                }
+            }
+            if (bNewProfile)
+            {
+                ++RoleDistinctProfiles[RoleIndex];
+            }
             Load[Bot].Snapshot.bEnemyPresent = true;
             Load[Bot].Snapshot.bHasPOI = true;
-            ++RoleCounts[static_cast<int32_t>(BuildStyleRole(Load[Bot].Style))];
+            ++RoleCounts[RoleIndex];
         }
         Check(RoleCounts[0] > 0 && RoleCounts[1] > 0 && RoleCounts[2] > 0, "load run has the three style roles", __LINE__);
+        Check(RoleDistinctProfiles[0] > 1 && RoleDistinctProfiles[1] > 1 && RoleDistinctProfiles[2] > 1, "each role has distinct per-bot profiles", __LINE__);
         double TotalBrainMs = 0.0;
         double TotalTickMs = 0.0;
         double MaxTickMs = 0.0;
@@ -2352,6 +2522,69 @@ namespace
                 Combat.bIndoors = (Bot % 19) == 0;
                 const FBuildFightLoopDecision Loop = ChooseBuildFightLoop(Situation, Combat, Style, 25.0f, 4500.0f);
                 const int32_t RoleIndex = static_cast<int32_t>(BuildStyleRole(Style));
+                FTeamBuildSituation TeamSituation;
+                TeamSituation.bTeammateNearby = true;
+                TeamSituation.TeammateDistance = 350.0f;
+                TeamSituation.bCanPay = Situation.Materials >= 30;
+                TeamSituation.bThreatKnown = true;
+                TeamSituation.bThreatNearby = true;
+                TeamSituation.MateEdgeSide = ((Bot & 1) != 0) ? 1 : 3;
+                switch ((Tick + Bot) % 6)
+                {
+                case 0:
+                    TeamSituation.bTeammateBuilding = true;
+                    break;
+                case 1:
+                    TeamSituation.bTeammateDown = true;
+                    TeamSituation.bThreatNearby = false;
+                    TeamSituation.bThreatKnown = false;
+                    break;
+                case 2:
+                    TeamSituation.bTeammateHealing = true;
+                    TeamSituation.bThreatNearby = false;
+                    TeamSituation.bThreatKnown = false;
+                    break;
+                case 3:
+                    TeamSituation.bTeammateBuilding = true;
+                    TeamSituation.bEnemyPieceBlocksMate = true;
+                    TeamSituation.bBlockingPieceIsCone = true;
+                    break;
+                case 4:
+                    TeamSituation.bTeammateBuilding = true;
+                    TeamSituation.bEnemyPieceBlocksSelf = true;
+                    TeamSituation.bBlockingPieceIsRamp = true;
+                    break;
+                default:
+                    TeamSituation.bSelfHighGround = true;
+                    TeamSituation.bTeammateHighGround = true;
+                    TeamSituation.bSameHighGroundCell = true;
+                    break;
+                }
+                const FTeamBuildDecision TeamDecision = ChooseTeamBuildSupport(TeamSituation, Style.Seed);
+                if (TeamDecision.bBuildPiece)
+                {
+                    ++TeamProtections;
+                }
+                if (TeamDecision.Support == ETeamBuildSupport::ProtectMate)
+                {
+                    ++TeamProtectMate;
+                }
+                else if (TeamDecision.Support == ETeamBuildSupport::CoverDowned)
+                {
+                    ++TeamCoverDowned;
+                }
+                else if (TeamDecision.Support == ETeamBuildSupport::CoverHealing)
+                {
+                    ++TeamCoverHealing;
+                }
+                else if (TeamDecision.Support == ETeamBuildSupport::HighGroundSpread)
+                {
+                    ++TeamHighGround;
+                }
+                else if (TeamDecision.Support == ETeamBuildSupport::BreakEnemyPiece)
+                {
+                    ++TeamBreaks;
+                }
                 ++RoleLoops[RoleIndex];
                 if (Loop.Mode == EBuildFightMode::Defense)
                 {
@@ -2409,6 +2642,11 @@ namespace
             RoleLoops[0], RoleDefense[0], RolePercent(RoleDefense[0], RoleLoops[0]), RoleHeal[0], RolePercent(RoleHeal[0], RoleLoops[0]), RoleShots[0],
             RoleLoops[2], RoleDefense[2], RolePercent(RoleDefense[2], RoleLoops[2]), RoleHeal[2], RolePercent(RoleHeal[2], RoleLoops[2]), RoleShots[2],
             RoleLoops[1], RoleDefense[1], RolePercent(RoleDefense[1], RoleLoops[1]), RoleHeal[1], RolePercent(RoleHeal[1], RoleLoops[1]), RoleShots[1]);
+        std::printf("Load style profiles: box %d bots distinct %d; cone-edit %d bots distinct %d; rush %d bots distinct %d; team protections %d (protect %d, downed %d, healing %d, high-ground %d), enemy breaks %d\n",
+            RoleCounts[0], RoleDistinctProfiles[0], RoleCounts[1], RoleDistinctProfiles[1], RoleCounts[2], RoleDistinctProfiles[2],
+            TeamProtections, TeamProtectMate, TeamCoverDowned, TeamCoverHealing, TeamHighGround, TeamBreaks);
+        Check(TeamProtections > 0 && TeamProtectMate > 0 && TeamCoverDowned > 0 && TeamCoverHealing > 0 && TeamHighGround > 0 && TeamBreaks > 0,
+            "load team support covers every support kind", __LINE__);
         Check(AvgBrainMs < 1.0, "load avg brain under 1 ms", __LINE__);
         Check(AvgTickMs < 0.05, "load avg tick under 0.05 ms", __LINE__);
         Check(AvgTickMs < BudgetMs, "load avg tick under budget", __LINE__);
@@ -3117,7 +3355,7 @@ void TestPass4SeasonGameplay()
     void TestPass5StabilityAndDiagnostics()
     {
         using namespace CustomBots;
-        Check(std::wstring(VersionName()) == L"2.10.0", "version 2.10.0", __LINE__);
+        Check(std::wstring(VersionName()) == L"2.11.0", "version 2.11.0", __LINE__);
         FMatchSummary Summary;
         Summary.MatchSeed = 0x5EED0000u;
         Summary.DurationSeconds = 612.0f;
@@ -3136,7 +3374,7 @@ void TestPass4SeasonGameplay()
         Summary.ObjectiveCompletions[static_cast<int32_t>(ESeasonObjective::Eliminations)] = 2;
         Summary.ObjectiveCompletions[static_cast<int32_t>(ESeasonObjective::Chest)] = 1;
         const std::wstring SummaryLine = FormatMatchSummaryLine(Summary).ToStdString();
-        Check(SummaryLine.find(L"v2.10.0") != std::wstring::npos, "summary line has version", __LINE__);
+        Check(SummaryLine.find(L"v2.11.0") != std::wstring::npos, "summary line has version", __LINE__);
         Check(SummaryLine.find(L"seed 0x5EED0000") != std::wstring::npos, "summary line has seed", __LINE__);
         Check(SummaryLine.find(L"duration 612s") != std::wstring::npos, "summary line has duration", __LINE__);
         Check(SummaryLine.find(L"100 bots") != std::wstring::npos, "summary line has bots", __LINE__);
@@ -3164,10 +3402,19 @@ void TestPass4SeasonGameplay()
         Bot.Objective = ESeasonObjective::Chest;
         Bot.ObjectiveProgress = 1;
         Bot.ObjectiveTarget = 2;
+        Bot.BuildStyleRole = static_cast<uint8_t>(EBuildStyleRole::ConeEdit);
+        Bot.EngageDistanceScale = 1.02f;
+        Bot.PiecesBeforeShot = 3;
+        Bot.HealThreshold = 47.0f;
+        Bot.BuildFightMode = static_cast<uint8_t>(EBuildFightMode::Defense);
+        Bot.TeamSupport = static_cast<uint8_t>(ETeamBuildSupport::ProtectMate);
+        Bot.TeamProtections = 4;
         const std::wstring BotLine = FormatBotStatusLine(Bot).ToStdString();
         Check(BotLine.find(L"bot Orlan_01 #5 team 12 state HUNT alive yes") != std::wstring::npos, "bot status identity", __LINE__);
         Check(BotLine.find(L"health 74 shield 25 materials 150 kills 2 builds 8 pickups 6 chests 1") != std::wstring::npos, "bot status counters", __LINE__);
         Check(BotLine.find(L"objective chest 1/2 in progress") != std::wstring::npos, "bot status objective", __LINE__);
+        Check(BotLine.find(L"buildstyle cone-edit engage 1.02 pieces 3 heal 47 buildfight defense team protect-mate protections 4") != std::wstring::npos,
+            "bot status style, profile and team support", __LINE__);
         Bot.bObjectiveComplete = true;
         Bot.ObjectiveProgress = 2;
         Check(FormatBotStatusLine(Bot).ToStdString().find(L"objective chest 2/2 done") != std::wstring::npos, "bot status objective done", __LINE__);

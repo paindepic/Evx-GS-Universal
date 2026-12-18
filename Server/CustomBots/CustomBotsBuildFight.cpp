@@ -842,34 +842,167 @@ namespace CustomBots
         return static_cast<EBuildStyleRole>(Hash % static_cast<uint32_t>(EBuildStyleRole::Count));
     }
 
-    FBuildStyleCombatProfile BuildStyleCombatProfile(EBuildStyleRole Role)
+    FBuildStyleCombatProfile BuildStyleCombatProfile(EBuildStyleRole Role, uint32_t Seed)
     {
-        FBuildStyleCombatProfile Profile;
-        Profile.Role = Role;
+        struct FRoleBounds
+        {
+            float MinScale;
+            float MaxScale;
+            int32_t MinPieces;
+            int32_t MaxPieces;
+            float MinDefense;
+            float MaxDefense;
+            float MinHeal;
+            float MaxHeal;
+        };
+        FRoleBounds Bounds;
         switch (Role)
         {
         case EBuildStyleRole::Box:
-            Profile.EngageDistanceScale = 0.85f;
-            Profile.PiecesBeforeShot = 3;
-            Profile.DefenseShare = 0.70f;
-            Profile.HealShare = 0.60f;
+            Bounds = { 0.82f, 0.88f, 3, 4, 0.66f, 0.74f, 0.56f, 0.64f };
             break;
         case EBuildStyleRole::Rush:
-            Profile.EngageDistanceScale = 1.15f;
-            Profile.PiecesBeforeShot = 1;
-            Profile.DefenseShare = 0.30f;
-            Profile.HealShare = 0.25f;
+            Bounds = { 1.12f, 1.18f, 1, 2, 0.26f, 0.34f, 0.21f, 0.29f };
             break;
         case EBuildStyleRole::ConeEdit:
         default:
-            Profile.Role = EBuildStyleRole::ConeEdit;
-            Profile.EngageDistanceScale = 1.00f;
-            Profile.PiecesBeforeShot = 2;
-            Profile.DefenseShare = 0.50f;
-            Profile.HealShare = 0.40f;
+            Role = EBuildStyleRole::ConeEdit;
+            Bounds = { 0.97f, 1.03f, 2, 3, 0.46f, 0.54f, 0.36f, 0.44f };
             break;
         }
+        const uint32_t Hash = Hash32(Seed ^ (static_cast<uint32_t>(Role) * 0x9E3779B1u) ^ 0x6D2B79F5u);
+        const float ScaleT = static_cast<float>((Hash >> 8) & 0xFFu) / 255.0f;
+        const float DefenseT = static_cast<float>((Hash >> 16) & 0xFFu) / 255.0f;
+        const float HealT = static_cast<float>((Hash >> 24) & 0xFFu) / 255.0f;
+        const int32_t PieceSpan = Bounds.MaxPieces - Bounds.MinPieces + 1;
+        FBuildStyleCombatProfile Profile;
+        Profile.Role = Role;
+        Profile.EngageDistanceScale = Bounds.MinScale + (Bounds.MaxScale - Bounds.MinScale) * ScaleT;
+        Profile.PiecesBeforeShot = Bounds.MinPieces + static_cast<int32_t>((Hash >> 4) % static_cast<uint32_t>(PieceSpan));
+        Profile.DefenseShare = Bounds.MinDefense + (Bounds.MaxDefense - Bounds.MinDefense) * DefenseT;
+        Profile.HealShare = Bounds.MinHeal + (Bounds.MaxHeal - Bounds.MinHeal) * HealT;
         return Profile;
+    }
+
+    const wchar_t* TeamBuildSupportName(ETeamBuildSupport Support)
+    {
+        switch (Support)
+        {
+        case ETeamBuildSupport::CoverDowned: return L"cover-downed";
+        case ETeamBuildSupport::CoverHealing: return L"cover-healing";
+        case ETeamBuildSupport::ProtectMate: return L"protect-mate";
+        case ETeamBuildSupport::BreakEnemyPiece: return L"break-enemy-piece";
+        case ETeamBuildSupport::HighGroundSpread: return L"high-ground-spread";
+        default: return L"none";
+        }
+    }
+
+    FTeamBuildDecision ChooseTeamBuildSupport(const FTeamBuildSituation& Situation, uint32_t Seed)
+    {
+        FTeamBuildDecision Decision;
+        const uint8_t MateSide = Situation.MateEdgeSide == 3 ? 1 : 3;
+        if (!Situation.bTeammateNearby)
+        {
+            return Decision;
+        }
+        if (Situation.bTeammateDown)
+        {
+            Decision.Support = ETeamBuildSupport::CoverDowned;
+            if (!Situation.bCanPay || Situation.bMateHasCover)
+            {
+                return Decision;
+            }
+            Decision.bBuildPiece = true;
+            if (Situation.bThreatNearby)
+            {
+                Decision.Pattern = EBuildPatternKind::RetreatBox;
+                Decision.bUseBox = true;
+                Decision.bProtectThreatSide = true;
+            }
+            else if (Situation.bThreatKnown && !Situation.bMateWallWouldBlockLine && !Situation.bOwnWallWouldBlockLine)
+            {
+                Decision.Pattern = EBuildPatternKind::SimpleWall;
+                Decision.bProtectThreatSide = true;
+            }
+            else
+            {
+                Decision.Pattern = EBuildPatternKind::ConeOnSelf;
+                Decision.bUseCone = true;
+                Decision.bAvoidMateLine = true;
+            }
+            return Decision;
+        }
+        if (Situation.bTeammateHealing)
+        {
+            Decision.Support = ETeamBuildSupport::CoverHealing;
+            if (!Situation.bCanPay || Situation.bMateHasCover)
+            {
+                return Decision;
+            }
+            Decision.bBuildPiece = true;
+            if (Situation.bThreatNearby)
+            {
+                Decision.Pattern = EBuildPatternKind::RetreatBox;
+                Decision.bUseBox = true;
+                Decision.bProtectThreatSide = true;
+            }
+            else if (Situation.bThreatKnown && !Situation.bMateWallWouldBlockLine && !Situation.bOwnWallWouldBlockLine)
+            {
+                Decision.Pattern = EBuildPatternKind::SimpleWall;
+                Decision.bProtectThreatSide = true;
+            }
+            else
+            {
+                Decision.Pattern = EBuildPatternKind::ConeOnSelf;
+                Decision.bUseCone = true;
+                Decision.bAvoidMateLine = true;
+            }
+            return Decision;
+        }
+        if (Situation.bEnemyPieceBlocksMate || Situation.bEnemyPieceBlocksSelf)
+        {
+            Decision.Support = ETeamBuildSupport::BreakEnemyPiece;
+            Decision.bBreakEnemyPiece = true;
+            Decision.bMatePieceFirst = Situation.bEnemyPieceBlocksMate;
+            Decision.Pattern = Situation.bBlockingPieceIsCone ? EBuildPatternKind::EnemyConeEdit
+                : Situation.bBlockingPieceIsRamp ? EBuildPatternKind::EnemyRampEdit : EBuildPatternKind::WallWindowEdit;
+            return Decision;
+        }
+        if (Situation.bTeammateHighGround && Situation.bSelfHighGround
+            && (Situation.bSameHighGroundCell || Situation.TeammateDistance <= 320.0f))
+        {
+            Decision.Support = ETeamBuildSupport::HighGroundSpread;
+            Decision.EdgeSide = MateSide;
+            Decision.bSpreadEdge = true;
+            Decision.bMoveToEdge = true;
+            Decision.bUseEdgeWall = Situation.bCanPay;
+            Decision.bUseCone = Situation.bCanPay && ((Seed >> 1) & 1u) == 0;
+            Decision.Pattern = Decision.bUseCone ? EBuildPatternKind::ConeOnSelf : EBuildPatternKind::SimpleWall;
+            Decision.bBuildPiece = Decision.bUseEdgeWall || Decision.bUseCone;
+            return Decision;
+        }
+        if (Situation.bTeammateBuilding)
+        {
+            Decision.Support = ETeamBuildSupport::ProtectMate;
+            if (!Situation.bCanPay || Situation.bMateHasCover)
+            {
+                return Decision;
+            }
+            Decision.bBuildPiece = true;
+            Decision.bProtectThreatSide = true;
+            if (!Situation.bThreatKnown || Situation.bMateWallWouldBlockLine || Situation.bOwnWallWouldBlockLine)
+            {
+                Decision.Pattern = EBuildPatternKind::ConeOnSelf;
+                Decision.bUseCone = true;
+                Decision.bAvoidMateLine = true;
+            }
+            else
+            {
+                Decision.Pattern = EBuildPatternKind::SimpleWall;
+            }
+            return Decision;
+        }
+        return Decision;
     }
 
     namespace
@@ -1243,7 +1376,7 @@ namespace CustomBots
         float BoxHealth, float TriggerDistance)
     {
         const EBuildStyleRole Role = BuildStyleRole(Style);
-        const FBuildStyleCombatProfile Profile = BuildStyleCombatProfile(Role);
+        const FBuildStyleCombatProfile Profile = BuildStyleCombatProfile(Role, Style.Seed);
         const float Reach = (TriggerDistance > 0.0f ? TriggerDistance : 0.0f) * Profile.EngageDistanceScale;
         const bool bHitByEnemy = Situation.bBeingShot || (State.bSameAttacker && State.TimeSinceDamage <= 2.0f);
         const bool bEnemyKnown = Situation.bEnemyVisible || bHitByEnemy || State.bEnemyRushing || State.bDamagedPieceNearby || State.bEnemyPieceBlocks;
@@ -1338,7 +1471,7 @@ namespace CustomBots
     {
         FBuildFightLoopDecision Loop;
         const EBuildStyleRole Role = BuildStyleRole(Style);
-        const FBuildStyleCombatProfile Profile = BuildStyleCombatProfile(Role);
+        const FBuildStyleCombatProfile Profile = BuildStyleCombatProfile(Role, Style.Seed);
         const float SafeBoxHealth = ClampFloat(BoxHealth > 40.0f ? BoxHealth : 40.0f, 1.0f, 100.0f);
         const bool bLowHealth = Situation.Health <= SafeBoxHealth;
         Loop.Mode = ChooseBuildFightMode(Situation, State, Style, BoxHealth, TriggerDistance);

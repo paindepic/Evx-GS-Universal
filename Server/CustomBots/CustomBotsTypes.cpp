@@ -2,6 +2,8 @@
 
 #include "CustomBots/CustomBotsTypes.h"
 
+#include "CustomBots/CustomBotsBuildFight.h"
+
 #include <cmath>
 #include <cwchar>
 #include <string>
@@ -49,7 +51,7 @@ namespace CustomBots
 
     const wchar_t* VersionName()
     {
-        return L"2.10.0";
+        return L"2.11.0";
     }
     const wchar_t* StateName(EBrainState State)
     {
@@ -315,6 +317,20 @@ namespace CustomBots
         AppendInt(Text, Status.ObjectiveTarget);
         Text += L" ";
         Text += Status.bObjectiveComplete ? L"done" : L"in progress";
+        Text += L" buildstyle ";
+        Text += BuildStyleRoleName(static_cast<EBuildStyleRole>(Status.BuildStyleRole));
+        Text += L" engage ";
+        AppendFixed(Text, Status.EngageDistanceScale, 2);
+        Text += L" pieces ";
+        AppendInt(Text, Status.PiecesBeforeShot);
+        Text += L" heal ";
+        AppendInt(Text, static_cast<int32_t>(Status.HealThreshold + 0.5f));
+        Text += L" buildfight ";
+        Text += BuildFightModeName(static_cast<EBuildFightMode>(Status.BuildFightMode));
+        Text += L" team ";
+        Text += TeamBuildSupportName(static_cast<ETeamBuildSupport>(Status.TeamSupport));
+        Text += L" protections ";
+        AppendInt(Text, Status.TeamProtections);
         return Text;
     }
 

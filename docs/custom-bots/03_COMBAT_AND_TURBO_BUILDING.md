@@ -780,7 +780,7 @@ mettre `boxEditEnabled: false` pour la désactiver. `BoxEditPoint` reste le
 helper de point de visée de la prise de boîte. La compilation et les tests
 portables sont faits par la CI ; aucun boot en match n'a été réalisé ici.
 
-## 6. Build fight (bibliothèque de patterns et boucle de combat, v2.10.0)
+## 6. Build fight (bibliothèque de patterns et boucle de combat, v2.11.0)
 
 Module `CustomBotsBuildFight.h/.cpp` et exécuteur `CustomBotsBuildFightTick`
 dans le contrôleur de base, détaillés dans
@@ -865,35 +865,57 @@ quantités réellement disponibles. Les nouveaux champs de décision
 (`bTunnel`, `bRetakeHeight`, `bOverheadCone`, `bSideWall`, `bBoxExit`,
 `MaterialKind`) restent purs et testés par le test portable unique.
 
-**Décisions de combat par style (v2.10.0)** : le profil pur
-`FBuildStyleCombatProfile` (`BuildStyleCombatProfile`) dérive du rôle existant
-sans nouveau style ni donnée en double : `Box` (prudent) engage à 0,85 × la
-portée, pose 3 pièces avant son premier tir, part de défense 0,70 et de soin
-0,60 (soin précoce dès 50 PV) ; `ConeEdit` (équilibré) 1,00 ×, 2 pièces,
-défense 0,50, soin 0,40 (46,7 PV) ; `Rush` (agressif) 1,15 ×, 1 pièce,
-défense 0,30, soin 0,25 (44,2 PV) ; tous se soignent à 40 PV ou sans
-bouclier. Dans un échange en construction : **ligne de vue** — un ennemi
-abrité ou une pièce ennemie fraîche déclenche `bSeekAngle` (tunnel rush,
-rampe/mur/tour boîte, rampe/mur/cône cône-édition, ou édition de la pièce
-bloquante) ; **fenêtre d'attaque** — `bAttackWindow` ouvre un tir unique dès
-que la ligne et la cadence le permettent, repose après le tir ou à 0,45 s,
-et `bShoot` exclut toute pièce bloquante ; **poursuite** — `bPursue` suit un
-ennemi qui fuit (échantillon 0,35 s, +80 uu) ou qui monte avec rampe, cône,
-tunnel ou niveau, mur latéral et poussée, en sortant d'une boîte fermée par
-`bBoxExit` ; **hauteur** — `bHoldHeight` garde le dessus avec cône, mur de
-bord et contre-rampe, `bDescend` seulement sous pression réelle ou stock
-sous 30 ; **sortie** — `bDisengage` et `ExitReason` (`NoMaterials`,
-`LowHealth`, `OutOfReach`, `ThirdParty`) vident la file et rendent la main au
-cerveau. Robustesse : aucun drapeau de construction sans matériau, aucune
-pièce sur un coéquipier ou tout autre joueur/bot (`IsPiecePlaceClear`),
-file bornée à 8 descripteurs. Preuves portables : grille de 15 décisions par
-style — boîte 13 défenses (86,7 %) et 3 soins (20,0 %), cône/édition 9
-défenses (60,0 %) et 2 soins (13,3 %), rush 7 défenses (46,7 %) et 1 soin
-(6,7 %) ; 18 patterns, 10 000 combinaisons et 7 modes inchangés. Test
-portable final : 100 bots, 1 800 ticks, 180 000 mises à jour cerveau, tick
-moyen 0,0108 ms, p99 0,0235 ms, max 0,0499 ms, 0 report ; sur 1 800 ticks,
-boîte 44,0 % de défenses et 16,6 % de soins, cône/édition 24,2 % et 14,3 %,
-rush 24,1 % et 13,9 % (tirs : 8 451, 13 965, 15 818).
+**Décisions de combat par style (v2.10.0, variation par bot v2.11.0)** : le
+profil pur `FBuildStyleCombatProfile` (`BuildStyleCombatProfile(Role, Seed)`)
+dérive du rôle existant et de la graine déjà portée par le style, sans
+nouveau style ni donnée en double ; deux bots du même rôle reçoivent une
+variation stable et reproductible, bornée au rôle : `Box` portée 0,82–0,88,
+3–4 pièces avant le premier tir, défense 0,66–0,74, soin 0,56–0,64 (seuil
+précoce 49,3–50,7 PV) ; `ConeEdit` portée 0,97–1,03, 2–3 pièces, défense
+0,46–0,54, soin 0,36–0,44 (46,0–47,3 PV) ; `Rush` portée 1,12–1,18,
+1–2 pièces, défense 0,26–0,34, soin 0,21–0,29 (43,5–44,8 PV) ; tous se
+soignent à 40 PV ou sans bouclier. Dans un échange en construction : **ligne
+de vue** — un ennemi abrité ou une pièce ennemie fraîche déclenche
+`bSeekAngle` (tunnel rush, rampe/mur/tour boîte, rampe/mur/cône
+cône-édition, ou édition de la pièce bloquante) ; **fenêtre d'attaque** —
+`bAttackWindow` ouvre un tir unique dès que la ligne et la cadence le
+permettent, repose après le tir ou à 0,45 s, et `bShoot` exclut toute pièce
+bloquante ; **poursuite** — `bPursue` suit un ennemi qui fuit (échantillon
+0,35 s, +80 uu) ou qui monte avec rampe, cône, tunnel ou niveau, mur latéral
+et poussée, en sortant d'une boîte fermée par `bBoxExit` ; **hauteur** —
+`bHoldHeight` garde le dessus avec cône, mur de bord et contre-rampe,
+`bDescend` seulement sous pression réelle ou stock sous 30 ; **sortie** —
+`bDisengage` et `ExitReason` (`NoMaterials`, `LowHealth`, `OutOfReach`,
+`ThirdParty`) vident la file et rendent la main au cerveau. Robustesse :
+aucun drapeau de construction sans matériau, aucune pièce sur un coéquipier
+ou tout autre joueur/bot (`IsPiecePlaceClear`), file bornée à 8 descripteurs.
+
+**Construction coordonnée en équipe (v2.11.0)** : la décision pure
+`ChooseTeamBuildSupport(Situation, Seed)` rend un `ETeamBuildSupport`
+(`None`, `CoverDowned`, `CoverHealing`, `ProtectMate`, `BreakEnemyPiece`,
+`HighGroundSpread`) et un `FTeamBuildDecision` ; le contrôleur
+(`CustomBotsTeamBuildTick`) réutilise la file de poses existante
+(`StartBuildingQueue`) pour poser murs, cônes ou boîte autour de l'équipier
+(ou sur sa propre case en hauteur) : équipier à terre ou qui se soigne →
+boîte sous menace proche, mur côté menace si la ligne reste libre, sinon
+cône sans bloquer la ligne ni le déplacement ; équipier en combat de
+construction à portée → mur côté menace ou cône si le mur couperait la
+ligne de tir de l'équipier ou du bot ; pièce ennemie qui gêne l'équipier ou
+le tir → `BreakEnemyPiece` (pièce de l'équipier prioritaire) cassée par la
+boucle de coups de pioche existante (`CustomBotsTeamBreakTick`, sans
+nouvelle arme ni nouvelle API) ; deux bots de même équipe en hauteur dans la
+même cellule ou à 320 uu ou moins → bords opposés (`HighGroundSpread`),
+mur de bord du côté libre et cône attribué par graine sans se marcher
+dessus. Compteur `CustomTeamProtections` incrémenté à chaque file de
+protection acceptée. Preuves portables v2.11.0 : 18 patterns, 10 000
+combinaisons, 7 modes et 3 rôles inchangés ; profils distincts dans le test
+100 bots : boîte 24/24, cône-édition 39/39, rush 37/37 ; 120 000 protections
+d'équipier (30 000 protect-mate, 30 000 cover-downed, 30 000 cover-healing,
+30 000 high-ground-spread) et 60 000 casses de pièce ennemie ; test portable
+final : 100 bots, 1 800 ticks, 180 000 mises à jour cerveau, cerveau moyen
+0,0001 ms/bot, tick moyen 0,0129 ms, p99 0,0180 ms, max 0,0651 ms, budget
+15 ms, 0 report ; décisions de style inchangées (boîte 44,0 % de défenses et
+16,6 % de soins, cône/édition 24,2 % et 14,3 %, rush 24,1 % et 13,9 %).
 
 ## 12. Chasse aux boss et sbires MANG (v1.4.0)
 

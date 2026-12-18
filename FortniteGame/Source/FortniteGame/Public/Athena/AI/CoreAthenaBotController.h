@@ -474,6 +474,14 @@ public:
     int32_t GetCustomRampFloors() const { return CustomRampFloors; }
     // The bot's build seed, fixed at creation (CustomBots::BuildSeedForBot).
     uint32_t GetCustomBotsSeed() const { return CustomBotsSeed; }
+    // Team build support (v2.11.0): live style-support state for botsstatus and the periodic debug log.
+    bool IsCustomBuildFightActive() const { return CustomBuildFightTarget.Get() != nullptr && CustomBuildFightMode != 0; }
+    bool IsHealingNow() const { return HealingItem != nullptr; }
+    uint8_t GetCustomBuildFightMode() const { return CustomBuildFightMode; }
+    uint8_t GetCustomTeamSupport() const { return CustomTeamSupport; }
+    uint8_t GetCustomTeamEdgeSide() const { return CustomTeamEdgeSide; }
+    int32_t GetCustomTeamProtections() const { return CustomTeamProtections; }
+    uint8_t GetCustomBuildFightHeightLevel() const { return static_cast<uint8_t>(CustomBuildFightHeightLevel); }
     void InitializeSkills(int32_t Level);
     // Spawns the warmup pawn at Location and possesses it.
     bool SpawnPawnAt(const FVector& Location, float Yaw, bool bSkydive);
@@ -948,6 +956,10 @@ private:
     // CustomBots build fight (combat.buildFightEnabled): runs the bot's seeded pattern book for the living-player
     // phase, starts the current beat's queue (true) and lets RangeAttack rush during the move beat.
     bool CustomBotsBuildFightTick(float Now, bool bHeadingForSafeZone);
+    // Team build support (v2.11.0): duo cover, downed/healing cover and high-ground edge spread through the existing
+    // build queue; team break reuses the existing harvest swing loop on the blocking enemy piece.
+    void CustomBotsTeamBuildTick(float Now, bool bHeadingForSafeZone);
+    bool CustomBotsTeamBreakTick(float Now);
     bool CustomBotsBuildFightPushActive(float Now, const AFortPawn* Target) const;
     // Fills the pure buildfight situation (health/shield, distance, height, terrain, held weapon, blocking and damaged
     // pieces, edited wall, roof over the bot) for the pattern choice and the per-tick combat loop.
@@ -1273,6 +1285,14 @@ private:
     float CustomBuildFightPursueCheckAt = 0.0f;
     bool bCustomBuildFightEnemyFleeing = false;
     float CustomBuildFightHealThreshold = 0.0f;
+    // Team build support (v2.11.0): last support decision, distributed high-ground edge, protection count, selected
+    // blocking enemy piece reused by the existing harvest swing loop.
+    float NextCustomTeamBuildAt = 0.0f;
+    int32_t CustomTeamProtections = 0;
+    TWeakObjectPtr<ABuildingSMActor> CustomTeamBreakPiece;
+    uint8_t CustomTeamSupport = 0;
+    uint8_t CustomTeamEdgeSide = 1;
+    bool bCustomTeamBreaking = false;
     // Hardening (v2.8.0): next style pattern after a blocked cell, queue progress timeout, immediate restore, action gap.
     int32_t CustomBuildFightForcedSlot = -1;
     float CustomBuildFightLastActionAt = 0.0f;

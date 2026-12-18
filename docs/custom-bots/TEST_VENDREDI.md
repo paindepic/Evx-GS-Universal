@@ -309,6 +309,63 @@ visible, ce qui était attendu et la ligne de journal correspondante.
 
 ---
 
+## Bêta v2.11.0 — protocole de test en jeu d'Orlan (dans l'ordre, court)
+
+Builds exacts : **10.40**, **12.41**, **13.40**, **14.60**, puis **14.30**
+s'il est disponible. `bots_config.json` par défaut (`debug: false`), journal
+serveur ouvert. Objectif : **équipe, duo et identité de style par bot**
+(mêmes 7 modes, 18 patterns, 10 000 combinaisons, mêmes file de poses et
+mêmes commandes). Test portable final avant ces essais : 100 bots, 1 800
+ticks, 180 000 mises à jour cerveau, cerveau moyen 0,0001 ms/bot, tick moyen
+0,0129 ms, p99 0,0180 ms, max 0,0651 ms, 0 report ; profils distincts par
+rôle : boîte 24/24, cône-édition 39/39, rush 37/37 ; 120 000 protections
+d'équipier (30 000 `protect-mate`, 30 000 `cover-downed`, 30 000
+`cover-healing`, 30 000 `high-ground-spread`) et 60 000 casses de pièce
+ennemie.
+
+1. **Protection du duo** — l'équipier construit face à un ennemi : le bot
+   pose un mur côté menace (ou un cône si le mur couperait la ligne de tir de
+   l'équipier ou du bot), sans bloquer son tir ni son déplacement. À noter :
+   bot passif, mur dans la ligne de tir de l'équipier, pièce posée sur
+   l'équipier, file bloquée ou pièce impossible à poser.
+2. **Couverture d'un équipier à terre ou qui se soigne** — menace proche :
+   boîte autour de l'équipier avant la réanimation ou le soin ; menace connue
+   avec ligne libre : mur côté menace ; menace inconnue : cône sans bloquer la
+   ligne. La réanimation et le soin existants reprennent ensuite. À noter :
+   réanimation ou soin lancé à découvert, boîte incomplète, bot qui reste
+   planté sans geste.
+3. **Casser une pièce adverse** — une pièce ennemie gêne le tir de
+   l'équipier ou du bot : le bot sélectionne la pièce de l'équipier en
+   priorité et la casse à la pioche par la boucle de coups existante (cône,
+   rampe ou mur), sans nouvelle arme, puis reprend son combat. À noter :
+   mauvaise pièce cassée, bot qui tire dans la pièce, blocage sans fin, arme
+   changée ou perdue.
+4. **Défense à deux en hauteur** — deux bots de la même équipe montent en
+   hauteur : ils ne se marchent pas dessus, prennent des bords opposés, se
+   répartissent mur de bord et cône et se couvrent mutuellement. À noter :
+   bots superposés, même bord ou même pièce, mur latéral manquant.
+5. **Identité de style par bot** — deux bots du même rôle n'engagent plus
+   exactement pareil : portée, pièces avant le premier tir et seuil de soin
+   varient légèrement et restent dans les bornes du rôle (`Box` 0,82–0,88 /
+   3–4 pièces / 49,3–50,7 PV ; `ConeEdit` 0,97–1,03 / 2–3 / 46,0–47,3 PV ;
+   `Rush` 1,12–1,18 / 1–2 / 43,5–44,8 PV) ; 40 PV ou sans bouclier restent
+   soignés pour tous. À noter : deux bots identiques, valeur hors bornes ou
+   qui change en cours de manche pour un même bot.
+6. **Lisibilité** — avec `debug: true`, la ligne périodique existante
+   `Battle Royale bots: ...` montre `buildstyle`, `engage`, `pieces`, `heal`,
+   `buildfight`, `team` et `protections` sans nouvelle ligne ni spam ;
+   `cheat botsstatus <index|nom>` affiche les mêmes champs et le nombre de
+   protections d'équipier. À noter : champ manquant, phrase de log cassée,
+   ligne à chaque tick ou canal supplémentaire.
+7. **Non-régression 10.40 / 12.41 / 13.40 / 14.60** — les 7 modes, les 18
+   patterns, la file de poses, les décisions de combat de la v2.10.0 et les
+   commandes existantes restent identiques ; aucun avertissement d'accesseur
+   nouveau, pas de crash ni de bot figé. À noter : style illisible, premier
+   tir avant les pièces du rôle, soin manquant à 40 PV, régression de
+   performance ou plantage.
+
+---
+
 ## Bêta v2.10.0 — protocole de test en jeu d'Orlan (dans l'ordre, court)
 
 Builds exacts : **10.40**, **12.41**, **13.40**, **14.60**, puis **14.30**
