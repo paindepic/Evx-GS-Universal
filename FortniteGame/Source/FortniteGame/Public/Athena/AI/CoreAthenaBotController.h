@@ -33,6 +33,7 @@ class UFortItemDefinition;
 class UObject;
 class UFortWeaponItemDefinition;
 class FCoreAthenaBotManager;
+namespace CustomBots { struct FBuildFightSituation; }
 
 // What the server's process has read from files so far (GetProcessIoCounters' ReadTransferCount: the game's paks, which a
 // synchronous load reads on the game thread, and the async loader's reads) and its page faults (GetProcessMemoryInfo's
