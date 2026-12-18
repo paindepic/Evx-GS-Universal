@@ -1,7 +1,7 @@
 # 05 — Escouade, commandes de debug et outils
 
 > [!WARNING]
-> **Projet en bêta — en construction et en test. Rien n'est garanti.** Les fonctionnalités décrites ici peuvent être incomplètes ou changer ; le comportement en jeu n'est pas garanti.
+> **Version 3.0.0 — version finale de CustomBots. Rien n'est garanti.** Les fonctionnalités décrites ici peuvent être incomplètes ou changer ; le comportement en jeu n'est pas garanti.
 
 Code : `CustomBotsTeam.h/.cpp`, `CustomBotsRuntime.h/.cpp` et
 `UFortCheatManager::TestBot` (`FortCheatManager.cpp`). Paramètres : section
@@ -463,7 +463,7 @@ comportement en jeu non vérifié ici.
   (`World`) et routée par `CoreCommands` ; aucune ligne périodique n'est
   ajoutée et `debug` reste désactivé par défaut.
 - **Bilan de manche** : `OnMatchEnded` écrit une seule ligne
-  `CustomBots: match summary: v3.0.0-beta.2, seed 0x..., duration ...s, N bots,
+  `CustomBots: match summary: v3.0.0, seed 0x..., duration ...s, N bots,
   objectives X/Y [...], kills ..., builds ..., storm deaths ..., winner ...,
   states [...], ... brain updates, avg ... ms, max ... ms, ... overruns;
   counters: ...`.

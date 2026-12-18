@@ -1,6 +1,6 @@
 # Plan — Création et mise en service des bots custom
 
-> **Projet en bêta — en cours de construction et de test. Rien n'est garanti.**
+> **Version 3.0.0 — version finale de CustomBots. Rien n'est garanti.**
 
 Document de planification. Aucun code C++ n'est modifié par ce plan.
 Référence technique : `docs/custom-bots/01_BRAIN_AND_STATES.md` à
@@ -8,6 +8,22 @@ Référence technique : `docs/custom-bots/01_BRAIN_AND_STATES.md` à
 
 ## 0. Statut d'intégration (mis à jour)
 
+- **Version finale v3.0.0 — finalisation de la journée build fight** :
+  relecture finale (arbre propre, aucun fichier non suivi, aucun TODO/FIXME
+  ajouté par la journée, aucun code mort ni drapeau de test) ; version `3.0.0`
+  dans le code, les tests, README, docs et plans ; statut et bannières
+  passés à « version finale 3.0.0 » ; protocole `v3.0.0` ajouté en tête de
+  `TEST_VENDREDI.md` (bêta.2 en historique) avec la liste exacte des quatre
+  commandes (`reloadbotsconfig`, `reloadbots`, `testbot`, `cheat botsstatus`)
+  et les points fragiles conservés (carburant, pouvoirs Marvel, pêche,
+  drones, objectifs 12.x, édition de cône/rampe adverse, réparation,
+  détection intérieur/toit) ; compteurs inchangés (28 patterns, 15 540
+  combinaisons, 555 variantes par type, 7 modes, 3 rôles) ; test portable
+  final vert (100 bots, 1 800 ticks, 180 000 mises à jour cerveau, cerveau
+  moyen 0,0003 ms/bot, tick moyen 0,0299 ms, p99 0,0730 ms, max 0,1618 ms,
+  budget 15 ms, 0 report) ; release `v3.0.0` avec `Core.dll`, `CoreClient.dll`
+  et `CoreRedirect.dll`. Comportement en jeu non vérifié ici (aucun boot
+  headless).
 - **Bêta v3.0.0-beta.2 — contre-audit de l'audit final** :
   relecture ligne par ligne du commit `6ef95d0e` ; un usage résiduel
   de l'ancien mur dans le journal d'échec de `CustomBotsWallEditTick`

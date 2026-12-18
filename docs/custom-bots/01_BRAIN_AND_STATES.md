@@ -1,7 +1,7 @@
 # 01 — Cerveau, états et cadence CPU (Evx / CustomBots)
 
 > [!WARNING]
-> **Projet en bêta — en construction et en test. Rien n'est garanti.** Les fonctionnalités décrites ici peuvent être incomplètes ou changer ; le comportement en jeu n'est pas garanti.
+> **Version 3.0.0 — version finale de CustomBots. Rien n'est garanti.** Les fonctionnalités décrites ici peuvent être incomplètes ou changer ; le comportement en jeu n'est pas garanti.
 
 Ce document analyse d'abord comment `Server/` (`Core.dll`, cible du projet
 `Server` de `Evx.sln`) s'appuie sur le tick, les événements `ProcessEvent`, le cycle de
@@ -909,9 +909,9 @@ Intégration des exécuteurs (mise à jour) :
   coin de boîte, couverture de sortie, surcroît de hauteur) et quatre
   contre-constructions (anti-boîte, anti-tunnel, contre-rampe, anti-cône)
   rejoignent les styles optionnels et les décisions existantes, avec 28
-  patterns et 15 540 combinaisons au total ; la v3.0.0-beta.2 clôt le contre-audit
-  de l'audit final sans changer ces compteurs (28 patterns, 15 540 combinaisons, 7 modes,
-  3 rôles) ;
+  patterns et 15 540 combinaisons au total ; la v3.0.0 finalise la journée de
+  build fight sans changer ces compteurs (28 patterns, 15 540 combinaisons,
+  555 variantes par type, 7 modes, 3 rôles) ;
 - **réaction aux joueurs, tirs et bruit (v1.8.0)** : tirs captés par les
   délégués natifs `OnWeaponEquippedDelegate` / `OnLocalAmmoChanged` et par le
   balayage `AmmoCount` de secours, bruits de pas lus dans `NoiseEvents`,
