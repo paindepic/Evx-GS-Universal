@@ -7,7 +7,7 @@
   <a href="https://discord.gg/coreuni"><img alt="Discord Core" src="https://img.shields.io/badge/Discord-coreuni-5865F2?style=for-the-badge&amp;logo=discord&amp;logoColor=white" /></a>
   <a href="https://github.com/paindepic/Evx-GS-Universal/releases/latest"><img alt="Dernière release" src="https://img.shields.io/github/v/release/paindepic/Evx-GS-Universal?style=for-the-badge&amp;label=release&amp;color=22d3ee" /></a>
   <a href="LICENSE"><img alt="Licence GPL-3.0" src="https://img.shields.io/badge/licence-GPL--3.0-a78bfa?style=for-the-badge" /></a>
-  <a href="#-statut-du-projet"><img alt="Statut : version finale 3.0.0" src="https://img.shields.io/badge/statut-version%20finale%203.0.0-22c55e?style=for-the-badge" /></a>
+  <a href="#-statut-du-projet"><img alt="Statut : version finale 3.0.1" src="https://img.shields.io/badge/statut-version%20finale%203.0.1-22c55e?style=for-the-badge" /></a>
 </p>
 
 <p align="center">
@@ -21,14 +21,14 @@
 **EvolutionX (Evx)** est un **mod de [Core V2](https://github.com/PongooDev/CoreV2)** pour Fortnite. Il reprend le gameserver communautaire de PongooDev et ajoute une couche **CustomBots AI** : des bots qui analysent la situation, prennent des décisions, construisent vite et se battent comme de vrais joueurs.
 
 > [!WARNING]
-> **Version 3.0.0 — version finale de CustomBots. Rien n'est garanti.**
+> **Version 3.0.1 — version finale de CustomBots. Rien n'est garanti.**
 > EvolutionX est un projet expérimental en développement actif. Des fonctionnalités peuvent être incomplètes, instables ou non vérifiées en jeu, et le comportement peut changer à tout moment. Utilisez-le à vos risques : aucune garantie de stabilité, de compatibilité ou de fonctionnement n'est fournie.
 
 ### 🚧 Statut du projet
 
 | Statut | À retenir |
 | --- | --- |
-| **Version finale** | Version `v3.0.0` (CustomBots AI), prête pour les tests en jeu. |
+| **Version finale** | Version `v3.0.1` (CustomBots AI), prête pour les tests en jeu. |
 | **En test** | Le code compile (CI) et les modules purs sont testés, mais le comportement complet en match n'est pas garanti. |
 | **Rien n'est garanti** | Des bugs, des plantages ou des fonctionnalités incomplètes sont possibles. |
 
@@ -127,14 +127,14 @@ Tests des modules CustomBots (Linux/WSL, g++, sans le jeu) : `bash tools/tests/c
 **EvolutionX (Evx)** is a **mod of [Core V2](https://github.com/PongooDev/CoreV2)** for Fortnite. It builds on PongooDev's community gameserver and adds a **CustomBots AI** layer: bots that read the situation, make decisions, build fast and fight like real players.
 
 > [!WARNING]
-> **Version 3.0.0 — CustomBots final release. Nothing is guaranteed.**
+> **Version 3.0.1 — CustomBots final release. Nothing is guaranteed.**
 > EvolutionX is an experimental project in active development. Features may be incomplete, unstable or not verified in game, and behaviour may change at any time. Use it at your own risk: no guarantee of stability, compatibility or working behaviour is provided.
 
 ### 🚧 Project status
 
 | Status | What to know |
 | --- | --- |
-| **Final release** | Version `v3.0.0` (CustomBots AI), ready for in-game testing. |
+| **Final release** | Version `v3.0.1` (CustomBots AI), ready for in-game testing. |
 | **In testing** | The code builds (CI) and the pure modules are tested, but full match behaviour is not guaranteed. |
 | **Nothing is guaranteed** | Bugs, crashes and incomplete features are possible. |
 

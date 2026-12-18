@@ -1,6 +1,6 @@
 # Plan — Création et mise en service des bots custom
 
-> **Version 3.0.0 — version finale de CustomBots. Rien n'est garanti.**
+> **Version 3.0.1 — version finale de CustomBots. Rien n'est garanti.**
 
 Document de planification. Aucun code C++ n'est modifié par ce plan.
 Référence technique : `docs/custom-bots/01_BRAIN_AND_STATES.md` à
@@ -8,6 +8,18 @@ Référence technique : `docs/custom-bots/01_BRAIN_AND_STATES.md` à
 
 ## 0. Statut d'intégration (mis à jour)
 
+- **Correctif v3.0.1 — démarrage serveur packé 12.41** :
+  `ResolveRuntime` scindé en `ResolveRuntimeStart()` (modèle d'objets et
+  `GEngine`/`GIsRunning`, `ResolveEngineReadiness` avant les finders longs) et
+  `ResolveRuntimeRest()` (le reste), `ResolveRuntime()` les enchaînant comme
+  avant ; `Server/Boot.cpp` résout `UEngine::Init` puis appelle
+  `Packed::HoldEngineInit` avant le reste des finders runtime et serveur, car
+  sur 12.41 (CL-12905909) le hold de #831 arrivait 55 ms après la création de
+  GEngine (moteur lancé en client, aucun `Server ready`). « unsupported
+  version » absent des trois logs et du code ; les deux `Redirect_log`
+  montrent une boucle `oauth/token` (backend/login à vérifier). Test portable
+  vert, compilation MSVC par la CI, release `v3.0.1`. Boot 12.41 en jeu non
+  vérifié ici.
 - **Version finale v3.0.0 — finalisation de la journée build fight** :
   relecture finale (arbre propre, aucun fichier non suivi, aucun TODO/FIXME
   ajouté par la journée, aucun code mort ni drapeau de test) ; version `3.0.0`

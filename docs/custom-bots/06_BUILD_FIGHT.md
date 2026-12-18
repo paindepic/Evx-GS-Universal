@@ -1,7 +1,7 @@
-# 06 — Build fight : bibliothèque de patterns et boucle de combat (v3.0.0)
+# 06 — Build fight : bibliothèque de patterns et boucle de combat (v3.0.1)
 
 > [!WARNING]
-> **Version 3.0.0 — version finale de CustomBots. Rien n'est garanti.** Les fonctionnalités décrites ici peuvent être incomplètes ou changer ; le comportement en jeu n'est pas garanti.
+> **Version 3.0.1 — version finale de CustomBots. Rien n'est garanti.** Les fonctionnalités décrites ici peuvent être incomplètes ou changer ; le comportement en jeu n'est pas garanti.
 
 Code : `CustomBotsBuildFight.h/.cpp` (bibliothèque et décisions pures) et
 l'exécuteur `CustomBotsBuildFightTick` du contrôleur

@@ -1,7 +1,7 @@
 # 01 — Cerveau, états et cadence CPU (Evx / CustomBots)
 
 > [!WARNING]
-> **Version 3.0.0 — version finale de CustomBots. Rien n'est garanti.** Les fonctionnalités décrites ici peuvent être incomplètes ou changer ; le comportement en jeu n'est pas garanti.
+> **Version 3.0.1 — version finale de CustomBots. Rien n'est garanti.** Les fonctionnalités décrites ici peuvent être incomplètes ou changer ; le comportement en jeu n'est pas garanti.
 
 Ce document analyse d'abord comment `Server/` (`Core.dll`, cible du projet
 `Server` de `Evx.sln`) s'appuie sur le tick, les événements `ProcessEvent`, le cycle de

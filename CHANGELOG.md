@@ -1,6 +1,15 @@
 # Changelog — Evx (EvolutionX)
 
-> **Version 3.0.0 — version finale de CustomBots. Rien n'est garanti.**
+> **Version 3.0.1 — version finale de CustomBots. Rien n'est garanti.**
+
+## [v3.0.1] — 18 décembre 2026 — correctif de démarrage serveur packé (12.41)
+
+### Correctif — le serveur 12.41 tenait UEngine::Init trop tard
+
+- **Cause (`Server_log_3996`, `v3.0.0-beta.2` build-70 / `6481bbe`)** : sur 12.41 (CL-12905909, packé), `Finder::ResolveRuntime()` a pris 4,4 s (`runtime resolved` à 23.795) et le moteur a créé GEngine puis appelé `UEngine::Init` avant que `Packed::HoldEngineInit` n'ait posé le hold (crochets posés à 23.826/23.828, erreur `Packed exe: the engine was created before Core could hold its Init` à 23.850). Le moteur a démarré comme client, le hold de `UEngine::Start` n'a jamais pris et `AtStart`/`InstallHooks` n'ont pas été joués à temps : aucun `Server ready`, processus demi-client (« Crash »).
+- **Correction** : `ResolveRuntime` est scindé en `ResolveRuntimeStart()` (modèle d'objets + `GEngine`/`GIsRunning`, avec `ResolveEngineReadiness` avant les finders longs) et `ResolveRuntimeRest()` (le reste) ; `ResolveRuntime()` les enchaîne comme avant pour Client et Redirect. `Server/Boot.cpp` appelle `ResolveEngineInit()` puis `Packed::HoldEngineInit()` entre les deux, puis `ResolveRuntimeRest()` et `ResolveServer()` pendant que le moteur est retenu à `UEngine::Init`.
+- **« unsupported version »** : ce texte n'apparaît ni dans les trois logs fournis ni dans Evx, Core-Launcher ou Core-Backend. Les deux `Redirect_log` (clients 12.41, pids 9720/13200, 17:56:05→17:57:09) montrent `versioncheck` puis uniquement `/account/api/oauth/token` en boucle toutes les ~2 s (hôtes `.ol` et `.ak`), sans session ni requête de jeu : à vérifier côté backend 127.0.0.1:5595 (backend arrêté, `allowedBuilds` excluant 12.41, ou deux clients du même compte qui s'expulsent). Le log serveur joint vient de `v3.0.0-beta.2` (build-70), pas de `v3.0.0` (build-71).
+- **Vérification** : `bash tools/tests/custombots/run_tests.sh` vert (version `3.0.1` dans le bilan), `git diff --check` ; compilation MSVC non disponible ici, validée par la CI Windows et release `v3.0.1` avec `Core.dll`, `CoreClient.dll` et `CoreRedirect.dll`. Boot 12.41 en jeu non vérifié ici (aucun boot headless).
 
 ## [v3.0.0] — 18 décembre 2026 — version finale de la journée build fight
 

@@ -245,6 +245,11 @@ namespace Finder
     bool IsReadable(const void* Pointer, size_t Size);
     uintptr_t LogCategory(const wchar_t* CategoryName);
 
+    // The object model and the engine's own globals (GEngine, GIsRunning): the first half of ResolveRuntime, enough to
+    // hold UEngine::Init on a packed build before the engine exists. False only when the exe's code can't be read.
+    bool ResolveRuntimeStart();
+    // The rest of ResolveRuntime; false when any runtime address is missing.
+    bool ResolveRuntimeRest();
     bool ResolveRuntime();
     bool ResolveServer();
     bool ResolveObjectGetWorld();

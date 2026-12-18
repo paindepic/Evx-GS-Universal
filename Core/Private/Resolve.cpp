@@ -2666,7 +2666,7 @@ bool Finder::ResolveMalloc()
     return true;
 }
 
-bool Finder::ResolveRuntime()
+bool Finder::ResolveRuntimeStart()
 {
     MissingCount = 0;
     Memcury::Scanner::SetTargetModule(nullptr);
@@ -2690,18 +2690,32 @@ bool Finder::ResolveRuntime()
         ObjectLayout::Current.bSoftObjectPaths = true;
         Log::Info(L"Object layout: asset paths are FSoftObjectPath");
     }
+
+    // Here rather than with the rest of ResolveRuntime: the server holds UEngine::Init as soon as GEngine is known.
+    // On 12.41 (CL-12905909) the other runtime finders and ResolveServer ran past the engine's creation by 55 ms, so
+    // the hold #831 put after ResolveRuntime came too late.
+    ResolveEngineReadiness();
+    return true;
+}
+
+bool Finder::ResolveRuntimeRest()
+{
     ResolveMemory();
     ResolveLogging();
     ResolveOutputDevices();
     ResolveCoreUtilities();
     ResolvePreInitGlobals();
-    ResolveEngineReadiness();
     ResolveGameThreadTick();
     ResolveRequestingExit();
     ResolveCreateDefaultObject();
 
     Log::Info(L"Finder: runtime resolved, {} missing", MissingCount);
     return MissingCount == 0;
+}
+
+bool Finder::ResolveRuntime()
+{
+    return ResolveRuntimeStart() && ResolveRuntimeRest();
 }
 
 static bool IsVTableStore(uintptr_t Store)

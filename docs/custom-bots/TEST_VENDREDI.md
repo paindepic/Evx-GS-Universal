@@ -1,7 +1,7 @@
 # Checklist — test CustomBots du vendredi (Orlan)
 
 > [!WARNING]
-> **Version 3.0.0 — version finale de CustomBots. Rien n'est garanti.**
+> **Version 3.0.1 — version finale de CustomBots. Rien n'est garanti.**
 
 Manche de référence avec `bots_config.json` par défaut (ou
 `bots_config.example.json`), `debug` à `false`. Garder le journal serveur
@@ -309,11 +309,13 @@ visible, ce qui était attendu et la ligne de journal correspondante.
 
 ---
 
-## Version 3.0.0 — protocole final de test en jeu d'Orlan (dans l'ordre, court)
+## Version 3.0.1 — protocole final de test en jeu d'Orlan (dans l'ordre, court)
+
+> Correctif v3.0.1 : seul le démarrage serveur packé 12.41 change (`ResolveRuntime` scindé, hold de `UEngine::Init` avant les finders longs) ; le protocole ci-dessous est inchangé, avec la version `3.0.1` attendue dans le bilan.
 
 Builds exacts : **10.40**, **12.41**, **13.40**, **14.60**, puis **14.30**
 s'il est disponible. `bots_config.json` par défaut (`debug: false`), journal
-serveur ouvert. Objectif : **version finale 3.0.0** (28 patterns,
+serveur ouvert. Objectif : **version finale 3.0.1** (28 patterns,
 15 540 combinaisons, 555 variantes par type, 7 modes, 3 rôles ; commandes
 `reloadbotsconfig`, `reloadbots`, `testbot` et `cheat botsstatus`). Test
 portable final avant ces essais : 100 bots, 1 800 ticks, 180 000 mises à
@@ -330,7 +332,7 @@ boîte 359 (59 constructions étendues, 26 contre-constructions), cône-édition
 1. **Non-régression 10.40 / 12.41 / 13.40 / 14.60** — partie complète avec
    bots actifs, combat, construction et tempête : aucun crash, aucun bot
    figé, aucune boucle de pièces, budget respecté, pas d'avertissement
-   d'accesseur nouveau, version `3.0.0` dans le bilan et
+   d'accesseur nouveau, version `3.0.1` dans le bilan et
    `cheat botsstatus`. À noter : style illisible, premier tir avant les pièces
    du rôle, soin manquant à 40 PV, régression de performance ou plantage.
 2. **Combat en construction complet** — cône de contact avant le premier tir,

@@ -1,7 +1,7 @@
 # 03 — Combat, Turbo-Build et prise de boîte
 
 > [!WARNING]
-> **Version 3.0.0 — version finale de CustomBots. Rien n'est garanti.** Les fonctionnalités décrites ici peuvent être incomplètes ou changer ; le comportement en jeu n'est pas garanti.
+> **Version 3.0.1 — version finale de CustomBots. Rien n'est garanti.** Les fonctionnalités décrites ici peuvent être incomplètes ou changer ; le comportement en jeu n'est pas garanti.
 
 Code : `CustomBotsCombat.h/.cpp`. Paramètres : section `combat` de
 `bots_config.json`. Mémoire de cible stockée dans `FCombatMemory`
@@ -779,7 +779,7 @@ mettre `boxEditEnabled: false` pour la désactiver. `BoxEditPoint` reste le
 helper de point de visée de la prise de boîte. La compilation et les tests
 portables sont faits par la CI ; aucun boot en match n'a été réalisé ici.
 
-## 6. Build fight (bibliothèque de patterns et boucle de combat, v3.0.0)
+## 6. Build fight (bibliothèque de patterns et boucle de combat, v3.0.1)
 
 Module `CustomBotsBuildFight.h/.cpp` et exécuteur `CustomBotsBuildFightTick`
 dans le contrôleur de base, détaillés dans
