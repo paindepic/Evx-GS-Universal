@@ -13626,7 +13626,7 @@ void FCoreAthenaBotController::CustomBotsResetBuildFight()
     NextCustomBuildFightActionAt = 0.0f;
     CustomBuildFightMode = 0;
     CustomBuildFightHeightLevel = 0;
-    b    bCustomBuildFightContactConePlaced = false;
+    bCustomBuildFightContactConePlaced = false;
     bCustomBuildFightOverheadConePlaced = false;
     bCustomBuildFightConeBuilding = false;
     bCustomBuildFightBoxClosed = false;
