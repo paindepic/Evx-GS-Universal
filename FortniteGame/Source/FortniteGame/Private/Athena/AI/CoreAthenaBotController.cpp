@@ -14083,7 +14083,7 @@ bool FCoreAthenaBotController::CustomBotsBuildFightAction(float Now, AFortPawn* 
         int32_t MaterialKind = DamagedName.Contains(L"PBWA_W") ? 0 : DamagedName.Contains(L"PBWA_S") ? 1 : DamagedName.Contains(L"PBWA_M") ? 2 : -1;
         if (MaterialKind < 0)
         {
-            MaterialKind = ChooseBuildMaterial(Materials[0], Materials[1], Materials[2], BuildingPieceCostOf(0), false, false);
+            MaterialKind = CustomBots::ChooseBuildMaterial(Materials[0], Materials[1], Materials[2], BuildingPieceCostOf(0), false, false);
         }
         if (MaterialKind < 0)
         {
@@ -14092,7 +14092,7 @@ bool FCoreAthenaBotController::CustomBotsBuildFightAction(float Now, AFortPawn* 
         const int32_t Cost = BuildingPieceCostOf(MaterialKind);
         if (Materials[MaterialKind] < Cost)
         {
-            MaterialKind = ChooseBuildMaterial(Materials[0], Materials[1], Materials[2], Cost, false, false);
+            MaterialKind = CustomBots::ChooseBuildMaterial(Materials[0], Materials[1], Materials[2], Cost, false, false);
             if (MaterialKind < 0 || Materials[MaterialKind] < Cost)
             {
                 return false;
