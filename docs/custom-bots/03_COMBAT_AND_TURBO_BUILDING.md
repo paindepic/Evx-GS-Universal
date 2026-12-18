@@ -780,29 +780,26 @@ mettre `boxEditEnabled: false` pour la désactiver. `BoxEditPoint` reste le
 helper de point de visée de la prise de boîte. La compilation et les tests
 portables sont faits par la CI ; aucun boot en match n'a été réalisé ici.
 
-## 6. Build fight (patterns par graine, v1.9.0)
+## 6. Build fight (bibliothèque de patterns, v2.6.0)
 
 Module `CustomBotsBuildFight.h/.cpp` et exécuteur `CustomBotsBuildFightTick`
 dans le contrôleur de base, détaillés dans
-[`06_BUILD_FIGHT.md`](06_BUILD_FIGHT.md). En résumé : chaque bot reçoit une
-graine à la création et 12 patterns par bot générés à la demande depuis la
-graine (`BuildPatternForSeed` : murs, rampes, planchers, toits, cônes ;
-ordre, offsets, hauteur, orientation, timing). `ChooseBuildFight`
-analyse santé, distance, hauteur de l'ennemi, cible visible ou encaissée,
-dégâts récents, arme, sniper et matériaux, puis choisit une famille selon la
-phase par vivants : légère (mur simple, rampe courte, remplacement) ou
-complète (rampe puis mur, boîte rare sous 25 PV, mur au premier tir, rampe en
-tirant, rampe et mur de loin, combat en saut majoritaire, sniper posté).
-Chaque beat est une file `StartBuildingQueue` aux délais courts suivie d'une
-fenêtre `Push`/`PushJump` honorée par `RangeAttack`, qui continue de tirer et
-pousse le bot vers l'ennemi ; en saut, une erreur de visée en l'air fait
-rater des balles. Les murs avant sont gardés quand `boxEditEnabled` est vrai
-et que l'édition est disponible sur le build ; sinon ils sont ignorés. Les
-logs de debug par pattern ont été retirés en v1.11.1.
-Paramètres : `buildFightEnabled`, `buildFightAggression`,
-`buildFightTriggerDistance`, `buildFightMinMaterials`,
-`buildFightTurtleHealth`, `buildFightBoxChance`, `buildSeed`,
-`buildPhaseLightAlive`, `buildPhaseFullAlive` (section `combat`).
+[`06_BUILD_FIGHT.md`](06_BUILD_FIGHT.md). En résumé : la bibliothèque contient
+18 patterns (murs, double mur-rampe, rampes, plafond, plancher, cônes, boîte,
+tour, rush, ralentissement, éditions, repose et réparation) et
+10 000 combinaisons communes/rares/épiques. Chaque bot tire de la graine de
+manche et de son index un sous-ensemble ordonné qui garde toujours une boîte,
+un rush, un cône et les actions d'édition/réparation. `ChooseBuildPattern`
+analyse santé, bouclier, distance, hauteur, pente, intérieur/toit,
+arme tenue, matériaux et pièce bloquante, puis choisit un pattern du style.
+Le bois reste prioritaire ; pierre et métal prennent le relais quand le bois
+manque ou que l'ennemi est loin ou lourdement armé, avec changement de
+matériau sous 30 pièces. Chaque pattern devient une file
+`StartBuildingQueue` aux délais courts suivie d'une fenêtre
+`Push`/`PushJump` honorée par `RangeAttack`. Les éditions, la repose
+immédiate du mur édité en défense, l'édition d'un cône ou d'une rampe adverse
+et la réparation d'une pièce endommagée passent par les accesseurs natifs
+existants. Les logs de debug par pattern restent absents.
 
 ## 12. Chasse aux boss et sbires MANG (v1.4.0)
 

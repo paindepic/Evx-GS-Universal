@@ -2,46 +2,37 @@
 
 #include <cstdint>
 
-// CustomBots build fight (docs/custom-bots/06_BUILD_FIGHT.md).
-// Pure decisions and a deterministic grammar: no engine calls and no allocation on the hot path.
-// Each bot gets a seed at creation and uses 12 patterns generated from it on demand.
+// CustomBots build pattern library (docs/custom-bots/06_BUILD_FIGHT.md).
+// Pure decisions and geometry: no engine calls and no allocation on the hot path.
 namespace CustomBots
 {
-    // The 12 patterns generated for each bot from its seed.
-    constexpr int32_t BuildPatternBookSize = 12;
     constexpr int32_t BuildPatternMaxSteps = 4;
     constexpr int32_t BuildPatternMaxPieces = 8;
-    struct FBuildStep;
-    // One building level is 384 uu (the player building grid). A rush ramp never passes the build's height limit
-    // (maxRampFloors, 1 to 3 levels by default, capped at MaxBuildHeightLevels).
+    constexpr int32_t BuildStyleMaxPatterns = 16;
+    constexpr int32_t BuildPatternComboCount = 10000;
+    constexpr int32_t BuildPatternKindCount = 18;
+    constexpr int32_t BuildMaterialMinPieces = 30;
+    constexpr int32_t BuildPieceCost = 10;
+    // One building level is 384 uu (the player building grid). A rush ramp never passes the build's height limit.
     constexpr float BuildLevelHeight = 384.0f;
     constexpr int32_t MaxBuildHeightLevels = 3;
 
-    // The highest ramp level the build allows, clamped to 1..MaxBuildHeightLevels.
     int32_t MaxRushRampLevelsForBuild(int32_t MaxFloors);
-    // Whether the rush ramp can go up one more level from CurrentLevel.
     bool CanRaiseRushRamp(int32_t CurrentLevel, int32_t MaxLevel);
-    // The climb stops once the target height is reached or the build's max height is reached; the bot then engages.
     bool ShouldStopRushRamp(bool bTargetHeightReached, int32_t CurrentLevel, int32_t MaxLevel);
-    // Height in world units of a ramp stack of Levels levels.
     float RushRampHeightUnits(int32_t Levels);
-    // Levels needed to reach HeightDelta, never more than the build's max height (0 when no ramp is needed).
     int32_t RushRampLevelsToTarget(float HeightDelta, int32_t MaxFloors);
-    // One chained rush step (ramp + wall + floor) at Level, or no piece when the height limit is reached.
-    FBuildStep BuildRushRampStep(int32_t Level, int32_t MaxLevel, bool bEnemyAbove, int32_t Variant);
-    // (defined after FBuildStep below)
+
+    struct FBuildStep;
 
     // Material reserve: the bot farms when its total is under HarvestTarget or when one of wood, stone or metal
     // is under MinPerKind, never while fighting or rotating to the circle.
     int32_t TotalMaterials(int32_t Wood, int32_t Stone, int32_t Metal);
     int32_t MostNeededMaterial(int32_t Wood, int32_t Stone, int32_t Metal, int32_t MinPerKind);
     bool NeedsMaterials(int32_t Wood, int32_t Stone, int32_t Metal, int32_t HarvestTarget, int32_t MinPerKind, bool bInCombat, bool bNeedsRotation);
-    // Enough materials in one kind to pay for Pieces pieces (for a rush step: ramp + wall + floor).
     bool CanAffordRushStep(int32_t Wood, int32_t Stone, int32_t Metal, int32_t PieceCost, int32_t Pieces);
-    // A rush without enough for one ramp leaves the build to fight on the ground instead of standing dry.
     bool ShouldFallBackToGroundFight(int32_t Wood, int32_t Stone, int32_t Metal, int32_t PieceCost, bool bShotgunRush);
 
-    // Build pacing is based on the number of living players (players + bots), never on a timer.
     enum class EBuildPhase : uint8_t
     {
         None = 0,
@@ -51,20 +42,49 @@ namespace CustomBots
     };
     EBuildPhase BuildPhaseForAlive(int32_t AlivePlayers, int32_t LightAlive, int32_t FullAlive);
 
-    enum class EBuildFamily : uint8_t
+    // The 18 patterns of the library. The first 12 build pieces, the next 6 act on an existing piece.
+    enum class EBuildPatternKind : uint8_t
     {
         SimpleWall = 0,
-        ShortRamp,
-        WallReplace,
-        RampWallHighGround,
-        LowHealthBox,
-        FirstHitWall,
-        RampHeightFire,
-        FarRampWall,
-        JumpFight,
-        SniperPosted,
+        WallRamp,          // double mur-rampe
+        RampToEnemy,
+        RampUp,
+        RampReturn,
+        CeilingBlock,
+        FloorUnder,
+        ConeOnSelf,
+        ConeOnEnemy,
+        RetreatBox,        // 4 walls + ramp or cone
+        DefensiveTower,    // wall, ramp, floor, wall
+        RushRampWallRamp,  // continuous ramp-wall-ramp, 2 to 3 levels cap
+        WallWindowEdit,
+        EnemyConeEdit,
+        EnemyRampEdit,
+        RestoreEditedWall,
+        RepairDamaged,
+        SlowEnemy,         // wall between the bot and the enemy, then lateral ramp
         Count
     };
+    const wchar_t* PatternKindName(EBuildPatternKind Kind);
+    const wchar_t* PatternKindLabel(EBuildPatternKind Kind);
+
+    enum class EBuildAction : uint8_t
+    {
+        None = 0,
+        EditWallWindow,
+        EditEnemyCone,
+        EditEnemyRamp,
+        RestoreEditedWall,
+        RepairDamaged
+    };
+
+    enum class EPatternRarity : uint8_t
+    {
+        Common = 0,
+        Rare,
+        Epic
+    };
+    const wchar_t* PatternRarityName(EPatternRarity Rarity);
 
     enum class EBuildPieceKind : uint8_t
     {
@@ -76,15 +96,7 @@ namespace CustomBots
         Count
     };
 
-    enum class EBuildOrientation : uint8_t
-    {
-        Forward = 0,
-        Right,
-        Back,
-        Left,
-        Count
-    };
-
+    // Orientation turns walls (forward/right/back/left) and ramps (forward/right/back/left).
     enum class EBuildMove : uint8_t
     {
         Hold = 0,
@@ -92,9 +104,7 @@ namespace CustomBots
         PushJump
     };
 
-    // One piece of a step, relative to the bot's cell and the way to the enemy:
-    // Forward cells towards the enemy, Right cells to the right, Level grid levels up.
-    // Orientation turns walls (forward/right/back/left) and flips the side of offsets.
+    // One piece relative to the bot's cell: Forward cells towards the enemy, Right cells to the right, Level levels up.
     struct FBuildPieceSpec
     {
         EBuildPieceKind Kind = EBuildPieceKind::Wall;
@@ -115,52 +125,130 @@ namespace CustomBots
 
     struct FBuildPattern
     {
-        // Index in the bot's 12 patterns, 0 to BuildPatternBookSize - 1.
+        // Combination index in the 10000-pattern library, 0 to BuildPatternComboCount - 1.
         int32_t Id = 0;
         uint32_t Seed = 0;
-        EBuildFamily Family = EBuildFamily::SimpleWall;
+        EBuildPatternKind Kind = EBuildPatternKind::SimpleWall;
+        EPatternRarity Rarity = EPatternRarity::Common;
         EBuildPhase MinPhase = EBuildPhase::Light;
+        EBuildAction Action = EBuildAction::None;
         int32_t TargetHeight = 1;
         uint8_t Orientation = 0;
         int32_t Order = 0;
         int32_t TimingIndex = 0;
         float Timing = 0.08f;
+        int32_t Variant = 0;
         FBuildStep Steps[BuildPatternMaxSteps];
         int32_t NumSteps = 0;
     };
 
-    // The bot's seed at creation: the low byte is its slot (0-255), so two bots of a lobby never share a lane.
-    uint32_t BuildSeedForBot(int32_t BotIndex, uint32_t MatchSeed);
+    // Pure builders: one per pattern. Variant selects offsets/order/timing; the height cap bounds every ramp climb.
+    FBuildPattern BuildSimpleWallPattern(uint32_t Seed, int32_t Variant);
+    FBuildPattern BuildWallRampPattern(uint32_t Seed, int32_t Variant);
+    FBuildPattern BuildRampToEnemyPattern(uint32_t Seed, int32_t Variant);
+    FBuildPattern BuildRampUpPattern(uint32_t Seed, int32_t Variant);
+    FBuildPattern BuildRampReturnPattern(uint32_t Seed, int32_t Variant);
+    FBuildPattern BuildCeilingBlockPattern(uint32_t Seed, int32_t Variant);
+    FBuildPattern BuildFloorUnderPattern(uint32_t Seed, int32_t Variant);
+    FBuildPattern BuildConeOnSelfPattern(uint32_t Seed, int32_t Variant);
+    FBuildPattern BuildConeOnEnemyPattern(uint32_t Seed, int32_t Variant);
+    FBuildPattern BuildRetreatBoxPattern(uint32_t Seed, int32_t Variant);
+    FBuildPattern BuildDefensiveTowerPattern(uint32_t Seed, int32_t Variant);
+    FBuildPattern BuildRushRampWallRampPattern(uint32_t Seed, int32_t Variant, int32_t MaxLevels);
+    FBuildPattern BuildWallWindowEditPattern(uint32_t Seed, int32_t Variant);
+    FBuildPattern BuildEnemyConeEditPattern(uint32_t Seed, int32_t Variant);
+    FBuildPattern BuildEnemyRampEditPattern(uint32_t Seed, int32_t Variant);
+    FBuildPattern BuildRestoreEditedWallPattern(uint32_t Seed, int32_t Variant);
+    FBuildPattern BuildRepairDamagedPattern(uint32_t Seed, int32_t Variant);
+    FBuildPattern BuildSlowEnemyPattern(uint32_t Seed, int32_t Variant);
 
-    // Deterministic generation of pattern Index (0 to BuildPatternBookSize - 1) from a seed.
+    // One combination of the 10000-combination library, deterministic and allocation-free.
+    EPatternRarity PatternRarityOfCombo(int32_t ComboIndex);
+    EBuildPatternKind PatternKindOfCombo(int32_t ComboIndex);
+    FBuildPattern BuildPatternForCombo(uint32_t Seed, int32_t ComboIndex);
+    // Pattern of the bot's own style at Index (0 to Style.PatternCount - 1).
+    uint32_t BuildSeedForBot(int32_t BotIndex, uint32_t MatchSeed);
     FBuildPattern BuildPatternForSeed(uint32_t Seed, int32_t Index);
+
+    // One bot's subset and preferred order, drawn from the match seed and its index.
+    struct FBuildStyle
+    {
+        uint32_t Seed = 0;
+        int32_t PatternCount = 0;
+        EBuildPatternKind Order[BuildStyleMaxPatterns] = {};
+        int32_t Combos[BuildStyleMaxPatterns] = {};
+        EPatternRarity Rarities[BuildStyleMaxPatterns] = {};
+        int32_t MaterialOrder[3] = { 0, 1, 2 };
+    };
+    // Every style keeps at least one box, one rush and one cone; two bots get different subsets/orders.
+    FBuildStyle BuildStyleForBot(uint32_t Seed);
+    bool StyleHasPattern(const FBuildStyle& Style, EBuildPatternKind Kind);
+    int32_t FindStylePattern(const FBuildStyle& Style, EBuildPatternKind Kind);
+
+    enum class EHeldWeapon : uint8_t
+    {
+        None = 0,
+        Shotgun,
+        Rifle,
+        Sniper,
+        Explosive,
+        Pickaxe
+    };
 
     struct FBuildFightSituation
     {
         float Health = 100.0f;
+        float Shield = 0.0f;
         float EnemyDistance = 0.0f;
+        float HeightDelta = 0.0f;
+        float Slope = 0.0f;
         bool bEnemyVisible = false;
         bool bBeingShot = false;
         bool bHasWeapon = false;
         bool bHasSniper = false;
-        int32_t Materials = 0;
+        bool bHasShotgun = false;
+        bool bHasHealItem = false;
         bool bShotgunRush = false;
-        float HeightDelta = 0.0f;
+        bool bEnemyAbove = false;
+        bool bEnemyRushing = false;
+        bool bEnemyHeavyArmed = false;
+        bool bIndoors = false;
+        bool bOnRoof = false;
+        bool bDamagedPieceNearby = false;
+        bool bEditedWallOpen = false;
+        bool bEnemyWallBlocks = false;
+        bool bEnemyConeBlocks = false;
+        bool bEnemyRampBlocks = false;
+        EHeldWeapon HeldWeapon = EHeldWeapon::None;
+        int32_t Materials = 0;
+        int32_t Wood = 0;
+        int32_t Stone = 0;
+        int32_t Metal = 0;
     };
 
     struct FBuildFightDecision
     {
         bool bEngage = false;
         int32_t PatternIndex = -1;
+        int32_t ComboIndex = -1;
         uint32_t Seed = 0;
-        EBuildFamily Family = EBuildFamily::SimpleWall;
+        EBuildPatternKind Kind = EBuildPatternKind::SimpleWall;
+        EPatternRarity Rarity = EPatternRarity::Common;
+        EBuildAction Action = EBuildAction::None;
+        int32_t MaterialKind = -1;
         float NextDecisionDelay = 0.2f;
         float PatternCooldown = 0.25f;
     };
 
-    // Picks one of the bot's own 12 patterns for the current living-player phase.
-    // Light phase: simple wall, short ramp or wall replacement. Full phase: all families, with jump fights the most
-    // frequent and the low-health box rare (health <= BoxHealth and Roll < BoxChance).
-    FBuildFightDecision ChooseBuildFight(const FBuildFightSituation& Situation, uint32_t Seed, int32_t PatternCounter, EBuildPhase Phase,
-        int32_t Aggression, float TriggerDistance, int32_t MinMaterials, float BoxHealth, float BoxChance, float Roll);
+    // Wood first; stone or metal when wood is short or the enemy is far/heavy. Below 30 pieces of a material the bot
+    // changes material, and returns -1 when no material can pay the cost (it builds without).
+    int32_t ChooseBuildMaterial(int32_t Wood, int32_t Stone, int32_t Metal, int32_t Cost, bool bEnemyFar, bool bEnemyHeavyArmed);
+
+    // Picks a style pattern from the situation: distance, height, terrain, health/shield, held weapon, materials and
+    // the match seed. Roll is in [0, 1) and only breaks ties for variety. No engine call.
+    FBuildFightDecision ChooseBuildPattern(const FBuildFightSituation& Situation, const FBuildStyle& Style, int32_t PatternCounter,
+        EBuildPhase Phase, int32_t Aggression, float TriggerDistance, int32_t MinMaterials, float BoxHealth, float BoxChance, float Roll);
+
+    // Rush step helper (ramp + wall + floor) at Level, capped by the build height limit.
+    FBuildStep BuildRushRampStep(int32_t Level, int32_t MaxLevel, bool bEnemyAbove, int32_t Variant);
 }

@@ -2,6 +2,51 @@
 
 > **Projet en bêta — en construction et en test. Rien n'est garanti.**
 
+## [v2.6.0] — 18 décembre 2026 — bibliothèque de patterns de build
+
+### Build patterns et build fight (v2.6.0)
+
+- **Bibliothèque de 18 patterns purs** (`CustomBotsBuildFight.h/.cpp`) :
+  mur simple, double mur-rampe, rampe vers l'ennemi, rampe vers le haut,
+  rampe en retour, plafond bloquant, plancher sous soi, cône sur soi, cône
+  sur l'ennemi au contact, boîte de retraite (4 murs + rampe ou cône), tour
+  défensive (mur, rampe, plancher, mur), rush rampe-mur-rampe continu
+  (2 à 3 niveaux, plafond du build respecté), édition de mur pour une fenêtre
+  de tir, édition de cône adverse, édition de rampe adverse, repose
+  immédiate du mur édité en défense, réparation d'une pièce endommagée sous
+  tir et ralentissement (mur puis rampe latérale).
+- **10 000 combinaisons** communes, rares et épiques (environ 70 %, 22 % et
+  8 %), générées sans allocation à partir de la graine et d'un index de
+  combinaison ; toutes les pièces ont une face, un niveau et un ordre
+  déterministes.
+- **Style par bot** : chaque bot tire de la graine de manche et de son index
+  un sous-ensemble ordonné de 14 à 16 patterns, qui garde toujours une boîte,
+  un rush, un cône et les actions d'édition/repose/réparation. Deux bots ne
+  partagent ni le même ordre ni les mêmes combinaisons.
+- **Choix pur selon la situation** (`ChooseBuildPattern`) : distance, hauteur
+  de l'ennemi, pente, intérieur/toit, PV et bouclier (boîte à 40 PV ou sans
+  bouclier), arme tenue (pompe, fusil, sniper, explosif), pièce bloquante
+  (mur, cône, rampe), pièce endommagée, matériaux et graine/counter.
+- **Matériaux** : le bois reste prioritaire ; pierre et métal prennent le
+  relais quand le bois manque ou que l'ennemi est loin ou lourdement armé ;
+  sous 30 pièces d'un matériau, le bot change de matériau ou construit avec
+  ce qui reste ; seuils de récolte existants conservés.
+- **Branchement réel** : `StartBuildingQueue` accepte le matériau choisi par
+  la bibliothèque ; les rampes acceptent les quatre orientations
+  (`RampForward`, `RampRight`, `RampBack`, `RampLeft`) avec la même grille,
+  les mêmes contrôles de case claire, de support, de hauteur et de coût ; les
+  actions d'édition, de repose et de réparation utilisent les accesseurs
+  natifs existants (`ReplaceBuildingActor`, `NeedsRepair`, `RepairBuilding`)
+  sans nouvelle API versionnée, sous `WITH_SERVER_CODE`.
+- **Test portable** : `TestBuildFight` vérifie chaque pattern, les matériaux
+  et les plafonds ; `TestBuildPatternLibrary` vérifie les 10 000 combinaisons,
+  leur répartition de rareté, les styles, la variété entre bots et le choix
+  par situation. Mesure 100 bots : 1 800 ticks, 180 000 mises à jour cerveau,
+  tick moyen 0,0235 ms, p99 0,0311 ms, max 0,0520 ms, budget 15 ms, 0 report
+  (moyenne sous le seuil de 0,05 ms).
+- **Documentation** : `06_BUILD_FIGHT.md` réécrit, `03_COMBAT_AND_TURBO_BUILDING.md`,
+  README, `TEST_VENDREDI.md` (bêta v2.6.0) et CHANGELOG à jour.
+
 ## [v2.5.0] — 18 décembre 2026 — release candidate de la nuit
 
 ### Bilan de la nuit (passes 1 à 5)

@@ -83,9 +83,8 @@ namespace CustomBots
         bool bBoxEditEnemyWalls = true;
         // Edits a triangle when the build has a triangle class, else falls back to the window edit.
         bool bBoxEditTriangle = true;
-        // Build fight: each bot gets a seed at creation and uses 12 patterns generated on demand from it.
-        // Families: ramp+wall high ground, rare low-health box, first-hit wall, ramp height while firing,
-        // far ramp+wall, jump fight (most frequent), posted sniper.
+        // Build fight: each bot gets a seed at creation and draws its subset and order from the 10 000-combination
+        // pattern library (box, rush, cone, walls, ramps, ceilings, tower, edits and repair).
         bool bBuildFightEnabled = true;
         // 1 to 10: reach and determination (higher widens the engage distance and shortens the pause between patterns).
         int32_t BuildFightAggression = 8;

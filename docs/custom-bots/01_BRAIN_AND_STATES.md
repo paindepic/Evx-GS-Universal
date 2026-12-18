@@ -873,13 +873,13 @@ Intégration des exécuteurs (mise à jour) :
   Tremplin, Grappin, **Bulle protectrice** via l'`AbilitySet` du gadget) et
   `CustomBotsTrapTick` pose les pièges au sol, sur un mur entre le bot et
   l'ennemi ou sous un plafond (`TrapKindOf`, doc 04) ;
-- **construction par bot (v1.9.0)** : graine à la création, 12 patterns par
-  bot générés à la demande depuis la graine (`BuildPatternForSeed`), familles
-  (rampe puis mur, boîte rare, mur au premier tir, rampe en tirant, rampe et
-  mur de loin, combat en saut majoritaire, sniper posté), phases par vivants
-  (`buildPhaseLightAlive` 50, `buildPhaseFullAlive` 20) et test de charge
-  99 bots (doc 06) ; les logs de debug par pattern ont été retirés en
-  v1.11.1 ;
+- **construction par bot (v2.6.0)** : bibliothèque de 18 patterns et 10 000
+  combinaisons communes/rares/épiques (`BuildPatternForCombo`,
+  `ChooseBuildPattern`), style ordonné de 14 à 16 patterns tiré par bot
+  (toujours une boîte, un rush, un cône et les actions d'édition/repose/
+  réparation), matériaux bois prioritaire puis pierre/métal, phases par
+  vivants (`buildPhaseLightAlive` 50, `buildPhaseFullAlive` 20) et test de
+  charge 100 bots (doc 06) ; les logs de debug par pattern restent retirés ;
 - **réaction aux joueurs, tirs et bruit (v1.8.0)** : tirs captés par les
   délégués natifs `OnWeaponEquippedDelegate` / `OnLocalAmmoChanged` et par le
   balayage `AmmoCount` de secours, bruits de pas lus dans `NoiseEvents`,

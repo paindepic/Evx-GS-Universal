@@ -309,6 +309,43 @@ visible, ce qui était attendu et la ligne de journal correspondante.
 
 ---
 
+## Bêta v2.6.0 — protocole de test en jeu d'Orlan (dans l'ordre, court)
+
+Builds exacts : **10.40**, **12.41**, **13.40**, **14.60**, puis **14.30**
+s'il est disponible. `bots_config.json` par défaut (`debug: false`), journal
+serveur ouvert. Objectif : les **patterns de build** et le **build fight**.
+
+1. **Rush rampe-mur-rampe** — un bot à la pompe monte en enchaînant rampe,
+   mur et rampe, sans dépasser 3 niveaux (1 152 uu), puis s'arrête et tire
+   dès que l'ennemi est en dessous et visible. À noter : rampe dans le vide,
+   montée sans fin, bot bloqué au sommet, mur manquant.
+2. **Double mur-rampe et ralentissement** — au contact ou sous tir, un mur
+   monte entre le bot et l'ennemi, suivi d'une rampe latérale ; aucun mur
+   dans un allié, aucune pièce sans support. À noter : mur dans un
+   coéquipier, rampe latérale dans le décor ou en travers du passage.
+3. **Tour, plafond, plancher et cônes** — ennemi surélevé : plafond
+   au-dessus du bot ou tour (mur, rampe, plancher, mur) ; toit ou pente :
+   plancher sous soi ; contact : cône sur l'ennemi ou cône sur soi ; le cône
+   arrive toujours après les murs. À noter : pièce flottante, cône avant les
+   murs, plancher sous un allié.
+4. **Boîte de retraite et styles variés** — à 40 PV ou sans bouclier, le bot
+   pose 4 murs puis une rampe ou un cône ; deux bots côte à côte n'ont pas le
+   même ordre ni le même enchaînement de patterns. À noter : boîte
+   incomplète, bot enfermé sans issue, patterns identiques d'un bot à l'autre.
+5. **Édition, repose et réparation** — un mur plein entre le bot et l'ennemi
+   s'édite en fenêtre ou triangle pour tirer ; touché, le bot repose
+   immédiatement le mur plein ; un cône ou une rampe adverse bloquant est
+   édité ou retiré ; une pièce fissurée proche est réparée sous tir. À noter :
+   mur édité jamais reposé, réparation sans matériaux, pièce ennemie non
+   touchée, oscillation édition/repose.
+6. **Matériaux et budget** — bois utilisé en priorité ; avec moins de 30
+   pièces de bois, le bot passe à la pierre ou au métal, sinon construit avec
+   ce qu'il reste ou reste au sol ; `match summary` et
+   `cheat botsstatus` restent lisibles en une ligne, sans spam. À noter :
+   construction sans matériaux, pattern impossible à payer, spam de logs.
+
+---
+
 ## Bêta v2.5.0 — protocole de test en jeu d'Orlan (dans l'ordre, court)
 
 Builds exacts : **10.40**, **12.41**, **13.40**, **14.60**, puis **14.30**

@@ -222,6 +222,10 @@ enum class ECoreOrientedConstructionBuildingType : uint8_t
     WallLeft,
     // A ramp rising towards the forward edge (BR's ramp, PBWA_*1_StairW).
     RampForward,
+    // Side and back ramps: same stair class, turned so the climb goes right, back or left.
+    RampRight,
+    RampBack,
+    RampLeft,
     // A cone roof on the cell (BR's cone, PBWA_*1_RoofC), a level up.
     Roof,
     // A flat floor on the cell (PBWA_*1_Floor).
@@ -944,11 +948,13 @@ private:
     // phase, starts the current beat's queue (true) and lets RangeAttack rush during the move beat.
     bool CustomBotsBuildFightTick(float Now, bool bHeadingForSafeZone);
     bool CustomBotsBuildFightPushActive(float Now, const AFortPawn* Target) const;
+    // Executes one edit/restore/repair pattern of the build library on the piece in front of the bot.
+    bool CustomBotsBuildFightAction(float Now, AFortPawn* Target, int32_t Action);
     void CustomBotsResetBuildFight();
     // Starts a build: the origin cell is the bot's, forward the grid axis nearest the way to Towards. Pieces the bot can't
     // afford or whose place isn't clear are left out; false when none is left.
     bool StartBuildingQueue(float Now, const FVector& Towards, const TArray<FCoreAthenaBotBuildDescriptor>& Descriptors, float InitialDelay, float SameDelay, float SameDeviation,
-        float DifferentDelay, float DifferentDeviation, const wchar_t* Reason, bool bToUnstick = false);
+        float DifferentDelay, float DifferentDeviation, const wchar_t* Reason, bool bToUnstick = false, int32_t PreferredMaterial = -1);
     // UFortAthenaAIBotBuildingComponent's tick: the next piece once its delay is up. True while a build is under way (the
     // bot stands and holds fire: UFortAthenaBTTask_Build's BlockWeaponActions).
     bool TickBuildingQueue(float Now);
@@ -1222,6 +1228,7 @@ private:
     int32_t CustomBotsSkillLevel = 1;
     int32_t CustomBuildFightPatternId = -1;
     int32_t CustomBuildFightPatternCounter = 0;
+    int32_t CustomBuildFightMaterialKind = -1;
     uint8_t CustomBuildFightNumSteps = 0;
     uint8_t CustomBuildFightStepIndex = 0;
     bool bCustomBuildFightStepQueued = false;
